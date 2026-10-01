@@ -91,7 +91,17 @@ module Support
       names = @rows.map { |_, _, n, _| n }
       dup = names.tally.select { |_, c| c > 1 }.keys
       return "check ID 重複：#{dup.first(3).inspect}" unless dup.empty?
-      return nil unless File.file?(manifest_path)
+      # **manifest 缺失必須 fail closed。**
+      #
+      # 原本寫 `return nil unless File.file?(…)`——把「沒有 manifest」當成
+      # 「沒有問題」。移走 3a.txt 之後整套不變量就失效了，而且 exit 0
+      # （2026-10-01 review P1 以隔離變異證實）。
+      #
+      # 要建立新 manifest 只有一條路：明確帶 OMOS_DUMP_MANIFEST=1。
+      unless File.file?(manifest_path)
+        return "manifest 不存在：#{manifest_path}" \
+               "（要建立請明確執行 OMOS_DUMP_MANIFEST=1）"
+      end
 
       expected = File.readlines(manifest_path, chomp: true).reject(&:empty?)
       missing = expected - names
@@ -114,7 +124,9 @@ module Support
       end
       # 產生／更新 manifest 是**刻意**的動作，要明確帶環境變數。
       # 這樣「新增檢查」不會自動被接受，一定要有人決定更新 manifest。
-      if ENV["OMOS_DUMP_MANIFEST"]
+      # 必須**恰等於** "1"。原本只判非 nil，於是 OMOS_DUMP_MANIFEST=0 或空字串
+      # 也會覆寫 manifest，與交付包宣稱的「明確帶 =1」不一致（review P2）。
+      if ENV["OMOS_DUMP_MANIFEST"] == "1"
         FileUtils.mkdir_p(File.dirname(manifest_path))
         File.write(manifest_path, @rows.map { |_, _, n, _| n }.join("\n") + "\n")
         puts "manifest 已寫入 #{manifest_path}（#{@rows.size} 項）"
