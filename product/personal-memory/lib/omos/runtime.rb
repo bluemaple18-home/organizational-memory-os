@@ -127,52 +127,38 @@ module OMOS
 
     # --- 寫入路徑 --------------------------------------------------------
 
-    # materializer 用的建立路徑。
+    # Record materialization 入口。**目前一律 fail closed。**
     #
-    # **注意措辭**：這不是「只有 materializer 能走」——任何呼叫端都能自己填
-    # `via: MATERIALIZER_VIA`。原始碼層的 method 級斷言（conformance_3a）
-    # 守的是「產品碼裡不得出現第三個呼叫點」，不是執行期的阻擋。
+    # Owner 裁決 2026-10-01：所有 `PersonalMemoryRecord` 建立一律回
+    # `PMR_RECORD_MATERIALIZATION_UNAVAILABLE`。
     #
-    # `write_row` 是公開入口，**不接受 PersonalMemoryRecord**（見下）。Record 的
-    # 唯一合法來源是 Candidate → materializer，而 materializer 需要一條能真的
-    # 寫進去的路。這支就是那條路，以 `via:` 做來源宣告。
+    # **沒有 receipt resolver，也沒有 materializer。** 這不是「有保護但成功
+    # 路徑未驗證」——是這兩個東西還不存在。原本的 `write_row_via` ＋
+    # `MATERIALIZER_VIA` 是一個**沒有 consumer 的 seam**：它讓 Record 寫得
+    # 進去，而 receipt 只被 `present?` 檢查（evaluator:227/228/247/248），
+    # 等於任何呼叫端都能自己宣告「已驗證、已接受」。已移除。
     #
-    # `via:` 不是安全機制——呼叫端當然可以自己填。真正的保護是 A3／A4：
-    # materializer 會要求 receipt 解析得到、綁定正確、未被重放。這裡只負責
-    # **讓「誰在寫 Record」在原始碼層看得見**，conformance 另有斷言檢查
-    # 除了 materializer 與測試之外沒有第三個呼叫點。
-    MATERIALIZER_VIA = :materializer
+    # 為什麼可以直接關掉：**產品裡沒有任何地方建立 Record。**
+    # `lib/`／`exe/`／`skills/` 全域搜尋只有註解與錯誤訊息提到它，唯一真的
+    # 建立的是測試。所以 fail closed 不會弄壞任何現有功能——Candidate
+    # （存入）與 B 線都不受影響。
+    #
+    # 什麼時候會有真的 materializer：A6／E 方案定案、且 receipt issuance
+    # 有真實 consumer 之後，A5＋A3＋A4 一起開卡。
+    # 見 CARD-PERSONAL-READ-AUTHORITY-DEFERRED 的 D6。
+    RECORD_UNAVAILABLE = "PMR_RECORD_MATERIALIZATION_UNAVAILABLE"
 
-    def write_row_via(via:, kind:, resource:, idempotency_key:, surface:,
-                      supersedes_ref: nil, binding: nil)
-      unless via == MATERIALIZER_VIA
-        raise Rejected.new("PMR_RECORD_WRITE_VIA_INVALID", via.inspect)
-      end
-
-      write_row_unchecked(kind: kind, resource: resource, idempotency_key: idempotency_key,
-                          surface: surface, supersedes_ref: supersedes_ref, binding: binding)
+    def materialize_record(**)
+      raise Rejected.new(RECORD_UNAVAILABLE,
+                         "Record 需要 Candidate → verification → acceptance → " \
+                         "materializer；receipt issuance 與 materializer 都尚未實作，" \
+                         "因此目前無法建立任何 PersonalMemoryRecord")
     end
 
-    # A1（CARD 待開）：**generic write 不得建立 PersonalMemoryRecord。**
-    #
-    # 修正前任何呼叫端都能自己組一份 Record，把 governance.verification_status
-    # 與 acceptance_status 填成 PASS／ACCEPTED，再隨便填兩個 receipt ref
-    # ——evaluator 只做 `present?`，不解析。repo 自己的 conformance_3a 就是
-    # 這條路徑，而且當成**正常成功案例**在跑（見 test/support.rb 的 record_body）。
-    #
-    # Record 的唯一合法來源**應該**是 Candidate → verification → acceptance →
-    # materializer。
-    #
-    # **現況**：generic `write_row` 已經擋住，但 `write_row_via` 仍可直接呼叫，
-    # 而 receipt 只做 `present?` 不解析（evaluator:227/228/247/248）。
-    # 所以 Record **還不是不可偽造的**——conformance_3a 有一條
-    # 【已知缺口 A3 未完成】明確記錄這件事。A3／A4 完成後才談得上 fail closed。
+    # generic write 也走同一個答案。**不區分「入口用錯」與「功能不存在」**
+    # ——區分會暗示其中一條路走得通，而現在兩條都走不通。
     def write_row(kind:, resource:, idempotency_key:, surface:, supersedes_ref: nil, binding: nil)
-      if kind == "PersonalMemoryRecord"
-        raise Rejected.new("PMR_RECORD_REQUIRES_MATERIALIZER",
-                           "PersonalMemoryRecord 只能由 Candidate → materializer 建立；" \
-                           "generic write 不得直接產生正式記憶")
-      end
+      materialize_record if kind == "PersonalMemoryRecord"
 
       write_row_unchecked(kind: kind, resource: resource, idempotency_key: idempotency_key,
                           surface: surface, supersedes_ref: supersedes_ref, binding: binding)

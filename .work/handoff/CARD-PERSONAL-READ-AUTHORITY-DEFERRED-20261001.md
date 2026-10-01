@@ -22,6 +22,45 @@ reader**，不是它們沒價值。寫成 DEFERRED 而不是刪掉，是為了�
 | D4 | metadata-first Store seam（只取 metadata，授權後才以 authorized-ID 取內容） | 目前沒有第二個**合法** reader，也沒有跨程序／共享 Store 的 confidentiality boundary；tuple 不符的列以取出後 projection 處理。不應阻塞 B1 |
 | D5 | Store access spy 常開 ＋「授權失敗時 content access count == 0」 | 同 D4 |
 
+## D6｜receipt resolver 與 materializer（2026-10-01 追加）
+
+**這是「尚未實作」的事實，不是「有保護但成功路徑未驗證」。**
+
+| 事實 | 位置 |
+|---|---|
+| evaluator 對兩個 receipt **只做 `present?`**，不解析 | `personal_memory_resource_evaluator.rb:227／228／247／248` |
+| **沒有任何東西簽發 receipt**（verification 或 acceptance） | `lib/`、`governance/scripts/lib/` 全域搜尋無結果 |
+| 契約只要求 `*_receipt_ref` 存在，**沒有定義形狀或簽發方式** | `ai-work-record-boundary.yaml:84-85` |
+| A6（PersonalAcceptance）BLOCKED 等 E 方案裁決 | 4b 卡 |
+
+### 現在怎麼處理
+
+Owner 裁決 2026-10-01（選項 A ＋形狀修正）：
+
+- **不**建立永遠失敗的 receipt resolver
+- **不**宣稱 A3 完成
+- 只在 Record materialization 入口明確 fail closed：
+  **所有** `PersonalMemoryRecord` 建立一律回
+  `PMR_RECORD_MATERIALIZATION_UNAVAILABLE`
+- Candidate 與 B 線不受影響
+
+已移除的東西：原本的 `write_row_via` ＋ `MATERIALIZER_VIA` 是一個
+**沒有 consumer 的 seam** —— 它讓 Record 寫得進去，而 receipt 只被
+`present?` 檢查，等於任何呼叫端都能自己宣告「已驗證、已接受」。
+
+為什麼可以直接關掉：**產品裡沒有任何地方建立 Record。**
+`lib/`／`exe/`／`skills/` 全域搜尋只有註解與錯誤訊息提到它，唯一真的建立的
+是測試。所以 fail closed 不會弄壞任何現有功能。
+
+### 重新啟動的觸發條件
+
+**兩個都成立**才一起開 A5＋A3＋A4：
+
+- A6／E 方案**定案**
+- receipt issuance 有**真實 consumer**
+
+不得只因為「想讓 Record 能建立」就先做半套——那會重新打開偽造路徑。
+
 ## 重新啟動的觸發條件
 
 **任一成立即重啟本卡**：

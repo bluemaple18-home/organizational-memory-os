@@ -52,25 +52,40 @@ Dir.mktmpdir("omos-3a") do |dir|
   # 沒有建立任何 Candidate——evaluator 只做 present? 不解析。那條路徑等於讓
   # 任何呼叫端自己宣告「已驗證、已接受」。
   rt.write_row(kind: "MemorySupportLink", resource: F.link_body(L1, R1), idempotency_key: "k-l1", surface: CLI)
+  # Owner 裁決 2026-10-01（選項 A ＋形狀修正）：**所有** Record 建立一律回
+  # PMR_RECORD_MATERIALIZATION_UNAVAILABLE。不區分「入口用錯」與「功能不
+  # 存在」——區分會暗示其中一條路走得通。
+  #
+  # 上一版有一條「合法路徑（materializer 專用入口）仍要能寫進去」的正例。
+  # 那條已退休：`write_row_via` ＋ `MATERIALIZER_VIA` 是一個沒有 consumer
+  # 的 seam，它讓 Record 寫得進去，而 receipt 只被 present? 檢查，等於任何
+  # 呼叫端都能自己宣告「已驗證、已接受」。整個 seam 已移除。
   C.expect_rejected("generic write 不得建立 PersonalMemoryRecord",
-                    "PMR_RECORD_REQUIRES_MATERIALIZER", store) do
-    rt.write_row(kind: "PersonalMemoryRecord", resource: F.record_body(R1, L1, verification_receipt: Support::Fixtures::FORGED_VERIFICATION_RECEIPT, acceptance_receipt: Support::Fixtures::FORGED_ACCEPTANCE_RECEIPT),
+                    OMOS::Runtime::RECORD_UNAVAILABLE, store) do
+    rt.write_row(kind: "PersonalMemoryRecord",
+                 resource: F.record_body(R1, L1,
+                                         verification_receipt: F::FORGED_VERIFICATION_RECEIPT,
+                                         acceptance_receipt: F::FORGED_ACCEPTANCE_RECEIPT),
                  idempotency_key: "k-1", surface: CLI)
   end
-
-  # 合法路徑（materializer 專用入口）仍要能寫進去，否則上面那條證明不了
-  # 「被擋的是 generic write」而不是「Record 整個寫不進去」。
-  rt.write_row_via(via: OMOS::Runtime::MATERIALIZER_VIA,
-                   kind: "PersonalMemoryRecord", resource: F.record_body(R1, L1, verification_receipt: Support::Fixtures::FORGED_VERIFICATION_RECEIPT, acceptance_receipt: Support::Fixtures::FORGED_ACCEPTANCE_RECEIPT),
-                   idempotency_key: "k-1", surface: CLI)
-  row_in_db = store.db.get_first_value("SELECT kind FROM memory_rows WHERE row_id = ?", [R1])
-  C.check("經 materializer 入口寫入後以 SELECT 從實際資料表讀回", row_in_db.to_s,
-          row_in_db == "PersonalMemoryRecord")
-  C.expect_rejected("materializer 入口的 via 不對一律拒絕",
-                    "PMR_RECORD_WRITE_VIA_INVALID", store) do
-    rt.write_row_via(via: :i_am_the_model, kind: "PersonalMemoryRecord",
-                     resource: F.record_body(R2, L2, verification_receipt: Support::Fixtures::FORGED_VERIFICATION_RECEIPT, acceptance_receipt: Support::Fixtures::FORGED_ACCEPTANCE_RECEIPT), idempotency_key: "k-via", surface: CLI)
+  C.expect_rejected("materialize_record 入口本身也一律拒絕（沒有 materializer）",
+                    OMOS::Runtime::RECORD_UNAVAILABLE, store) do
+    rt.materialize_record(kind: "PersonalMemoryRecord", resource: {}, idempotency_key: "k-x",
+                          surface: CLI)
   end
+  C.check("Record 整個寫不進去：資料表裡沒有任何 PersonalMemoryRecord",
+          store.db.get_first_value(
+            "SELECT COUNT(*) FROM memory_rows WHERE kind = 'PersonalMemoryRecord'"
+          ).to_s,
+          store.db.get_first_value(
+            "SELECT COUNT(*) FROM memory_rows WHERE kind = 'PersonalMemoryRecord'"
+          ).zero?)
+  # 舊 seam 真的不存在了，不是改名或留著沒接。
+  C.check("write_row_via／MATERIALIZER_VIA 已從產品碼移除（不是留著沒接）",
+          [rt.respond_to?(:write_row_via),
+           OMOS::Runtime.const_defined?(:MATERIALIZER_VIA)].inspect,
+          !rt.respond_to?(:write_row_via) &&
+          !OMOS::Runtime.const_defined?(:MATERIALIZER_VIA))
 
   # A1 的結構面：**產品碼裡不得有第三個 Record 寫入點。**
   #
@@ -149,30 +164,46 @@ Dir.mktmpdir("omos-3a") do |dir|
   end
   C.check("只有已知的入口能呼叫 write_row_unchecked／write_row_via（Ripper AST，非正規式）",
           offenders.inspect, offenders.empty?)
-  C.check("public write_row 仍然擋得住 Record（錯碼不得被改掉）",
+  # 錯碼是對外契約的一部分，不得被改掉。Owner 裁決後統一成
+  # PMR_RECORD_MATERIALIZATION_UNAVAILABLE——**不區分「入口用錯」與
+  # 「功能不存在」**，因為區分會暗示其中一條路走得通。
+  # **釘字面值**，不是引用常數。引用常數的話，把常數的值改掉所有檢查會
+  # 跟著移動而不轉紅（本輪變異 N4 當場證實）。錯碼是對外契約，Host 與
+  # 使用者看到的是這個字串。
+  C.check("Record 拒絕錯碼的字面值鎖定為 PMR_RECORD_MATERIALIZATION_UNAVAILABLE",
+          OMOS::Runtime::RECORD_UNAVAILABLE,
+          OMOS::Runtime::RECORD_UNAVAILABLE == "PMR_RECORD_MATERIALIZATION_UNAVAILABLE")
+
+  C.check("Record 的拒絕錯碼不得被改掉（對外契約）",
+          File.read(File.join(lib_root, "omos/runtime.rb"))
+              .include?(OMOS::Runtime::RECORD_UNAVAILABLE).to_s,
+          File.read(File.join(lib_root, "omos/runtime.rb"))
+              .include?(OMOS::Runtime::RECORD_UNAVAILABLE))
+  C.check("舊錯碼 PMR_RECORD_REQUIRES_MATERIALIZER 已不再使用（不留兩套語彙）",
           File.read(File.join(lib_root, "omos/runtime.rb"))
               .include?("PMR_RECORD_REQUIRES_MATERIALIZER").to_s,
-          File.read(File.join(lib_root, "omos/runtime.rb"))
-              .include?("PMR_RECORD_REQUIRES_MATERIALIZER"))
+          !File.read(File.join(lib_root, "omos/runtime.rb"))
+               .include?("PMR_RECORD_REQUIRES_MATERIALIZER"))
 
-  # A2／P1-2：**偽造的 receipt 目前仍會被接受——這是已知缺口，不是通過。**
+  # 偽造 receipt 這條路現在走不通——**但不是因為 receipt 被解析了**。
   #
-  # evaluator 第 227／228／247／248 行只做 `present?`，不解析。所以任何非空
-  # 字串都算「有 receipt」。A3 落地後這一條必須翻面成「被拒」。
+  # Owner 裁決 2026-10-01：Record 建立一律 fail closed。所以偽造走不通的原因
+  # 是「Record 整個建不出來」，**不是**「receipt 驗過了」。
   #
-  # 在那之前把它寫成**明確標記的缺口**，而不是讓它安靜地綠：
-  # 用的 fixture 常數就叫 FORGED_…，下面這條 check 也直接說它是缺口。
-  # 先建一條指向 R3 的合法 support link，確保被拒時只可能是 receipt 的事。
+  # evaluator 第 227／228／247／248 行**仍然只做 `present?`**，不解析。
+  # receipt resolver 與 materializer 都**尚未實作**——那是 DEFERRED 事實
+  # （見 DEFERRED 卡 D6），不是「有保護但成功路徑未驗證」。
+  # A5＋A3＋A4 一起落地時，這兩條要換成真正的解析正例與反例。
   r_forge = "urn:omos:personal-memory:record:01900000-0000-7000-8000-0000000000f1"
   l_forge = "urn:omos:personal-memory:support-link:01900000-0000-7000-8000-0000000000f2"
   rt.write_row(kind: "MemorySupportLink", resource: F.link_body(l_forge, r_forge),
                idempotency_key: "k-l-forge", surface: CLI)
   forged_result = begin
-    rt.write_row_via(via: OMOS::Runtime::MATERIALIZER_VIA, kind: "PersonalMemoryRecord",
-                     resource: F.record_body(r_forge, l_forge,
-                                             verification_receipt: "urn:omos:verification-receipt:總之我編的",
-                                             acceptance_receipt: "urn:omos:personal-acceptance:也是我編的"),
-                     idempotency_key: "k-forged", surface: CLI)
+    rt.write_row(kind: "PersonalMemoryRecord",
+                 resource: F.record_body(r_forge, l_forge,
+                                         verification_receipt: "urn:omos:verification-receipt:總之我編的",
+                                         acceptance_receipt: "urn:omos:personal-acceptance:也是我編的"),
+                 idempotency_key: "k-forged", surface: CLI)
     "ACCEPTED"
   rescue OMOS::Runtime::Rejected => e
     e.message.to_s[0, 90]
@@ -189,9 +220,9 @@ Dir.mktmpdir("omos-3a") do |dir|
   C.check("record_body 省略 receipt keyword 必須 ArgumentError（不得有 permissive 預設）",
           missing_kw, missing_kw.include?("missing keyword"))
 
-  C.check("【已知缺口 A3 未完成】偽造 receipt 目前仍被接受（evaluator 只做 present?）",
-          forged_result, forged_result == "ACCEPTED")
-  C.check("支撐上一條的事實：evaluator 對 receipt 只做 present? 不解析",
+  C.check("偽造 receipt 走不通，原因是 Record 建立不可用（不是 receipt 被解析）",
+          forged_result, forged_result.include?(OMOS::Runtime::RECORD_UNAVAILABLE))
+  C.check("【DEFERRED D6：receipt resolver 未實作】evaluator 對 receipt 仍只做 present? 不解析",
           File.read(File.join(OMOS::Contract::ARTIFACT_ROOT,
                               "governance/scripts/lib/personal_memory_resource_evaluator.rb"))
               .scan(/present\?\(governance\["(?:verification_receipt_ref|personal_acceptance_ref)"\]\)/).size.to_s,
@@ -376,66 +407,86 @@ Dir.mktmpdir("omos-3a") do |dir|
   end
 
   # --- 治理：被拒絕的寫入不得落地（直接查資料表）---
+  #
+  # **載具換掉了。** 這幾條原本拿 `write_row_via` 寫 Record 當載具，
+  # 但 Record 現在整個寫不進去（Owner 裁決：一律
+  # PMR_RECORD_MATERIALIZATION_UNAVAILABLE），用它當載具只會測到那個閘門。
+  #
+  # 分成兩類處理：
+  #   · 測 **evaluator 對 Record 本體的判斷** → 直接呼叫 Contract.resource_problem，
+  #     不經過寫入路徑。A4 落地後這些規則才會再被寫入路徑用到，覆蓋不能先掉。
+  #   · 測 **write 自己的守衛**（row id 模板、CLI 宣稱 binding、遠端 surface、
+  #     idempotency、supersedes）→ 換用 MemorySupportLink，那些邏輯與 kind 無關。
   before = store.db.get_first_value("SELECT COUNT(*) FROM memory_rows")
 
-  C.expect_rejected("無 support link 的本體被拒", "PMR_ROW_RESOURCE_FAILS_RESOURCE_CONTRACT", store) do
-    body = F.record_body(R2, L2, verification_receipt: Support::Fixtures::FORGED_VERIFICATION_RECEIPT, acceptance_receipt: Support::Fixtures::FORGED_ACCEPTANCE_RECEIPT).merge("support_link_refs" => [])
-    rt.write_row_via(via: OMOS::Runtime::MATERIALIZER_VIA, kind: "PersonalMemoryRecord", resource: body, idempotency_key: "k-bad1", surface: CLI)
-  end
-  C.expect_rejected("未驗證／未接受的本體被拒", "PMR_ROW_RESOURCE_FAILS_RESOURCE_CONTRACT", store) do
-    body = F.record_body(R2, L1, verification_receipt: Support::Fixtures::FORGED_VERIFICATION_RECEIPT, acceptance_receipt: Support::Fixtures::FORGED_ACCEPTANCE_RECEIPT)
-    body["governance"] = body["governance"].merge("verification_status" => "NOT_CHECKED")
-    rt.write_row_via(via: OMOS::Runtime::MATERIALIZER_VIA, kind: "PersonalMemoryRecord", resource: body, idempotency_key: "k-bad2", surface: CLI)
-  end
+  # evaluator 對 Record 本體的判斷（不經寫入路徑）
+  no_link = F.record_body(R2, L2, verification_receipt: F::FORGED_VERIFICATION_RECEIPT,
+                          acceptance_receipt: F::FORGED_ACCEPTANCE_RECEIPT)
+                .merge("support_link_refs" => [])
+  C.check("evaluator：無 support link 的 Record 本體不合契約",
+          Contract_problem = OMOS::Contract.resource_problem("PersonalMemoryRecord", no_link,
+                                                             store.rows).to_s[0, 50],
+          !OMOS::Contract.resource_problem("PersonalMemoryRecord", no_link, store.rows).nil?)
+  unverified = F.record_body(R2, L1, verification_receipt: F::FORGED_VERIFICATION_RECEIPT,
+                             acceptance_receipt: F::FORGED_ACCEPTANCE_RECEIPT)
+  unverified["governance"] = unverified["governance"].merge("verification_status" => "NOT_CHECKED")
+  C.check("evaluator：未驗證的 Record 本體不合契約",
+          OMOS::Contract.resource_problem("PersonalMemoryRecord", unverified,
+                                          store.rows).to_s[0, 50],
+          !OMOS::Contract.resource_problem("PersonalMemoryRecord", unverified, store.rows).nil?)
+
+  # write 自己的守衛（載具＝MemorySupportLink）
   C.expect_rejected("非 UUIDv7 的 row id 被拒", "PMR_ROW_ID_NOT_MATCHING_ID_TEMPLATE", store) do
-    bad = "urn:omos:personal-memory:record:01900000-0000-4000-8000-000000000009"
-    rt.write_row_via(via: OMOS::Runtime::MATERIALIZER_VIA, kind: "PersonalMemoryRecord", resource: F.record_body(bad, L1, verification_receipt: Support::Fixtures::FORGED_VERIFICATION_RECEIPT, acceptance_receipt: Support::Fixtures::FORGED_ACCEPTANCE_RECEIPT), idempotency_key: "k-bad3", surface: CLI)
+    bad = "urn:omos:personal-memory:support-link:01900000-0000-4000-8000-000000000009"
+    rt.write_row(kind: "MemorySupportLink", resource: F.link_body(bad, R1),
+                 idempotency_key: "k-bad3", surface: CLI)
   end
   C.expect_rejected("CLI 宣稱 host binding 被拒", "PMR_CLI_OPERATION_CLAIMS_HOST_BINDING", store) do
-    rt.write_row_via(via: OMOS::Runtime::MATERIALIZER_VIA, kind: "PersonalMemoryRecord", resource: F.record_body(R2, L1, verification_receipt: Support::Fixtures::FORGED_VERIFICATION_RECEIPT, acceptance_receipt: Support::Fixtures::FORGED_ACCEPTANCE_RECEIPT), idempotency_key: "k-bad4",
-                 surface: CLI, binding: { "executor_ref" => "Codex" })
+    rt.write_row(kind: "MemorySupportLink", resource: F.link_body(F.link_id("c1"), R1),
+                 idempotency_key: "k-bad4", surface: CLI,
+                 binding: { "executor_ref" => "Codex" })
   end
   C.expect_rejected("遠端 surface 被拒", "PMR_SURFACE_FORBIDDEN", store) do
-    rt.write_row_via(via: OMOS::Runtime::MATERIALIZER_VIA, kind: "PersonalMemoryRecord", resource: F.record_body(R2, L1, verification_receipt: Support::Fixtures::FORGED_VERIFICATION_RECEIPT, acceptance_receipt: Support::Fixtures::FORGED_ACCEPTANCE_RECEIPT), idempotency_key: "k-bad5",
-                 surface: "HTTP_TUNNEL")
+    rt.write_row(kind: "MemorySupportLink", resource: F.link_body(F.link_id("c2"), R1),
+                 idempotency_key: "k-bad5", surface: "HTTP_TUNNEL")
   end
 
   after = store.db.get_first_value("SELECT COUNT(*) FROM memory_rows")
   C.check("被拒絕的寫入完全沒有落地（資料表筆數未變）", "#{before} → #{after}", before == after)
 
-  # --- idempotency 與不可變性 ---
-  rt.write_row(kind: "MemorySupportLink", resource: F.link_body(L2, R2), idempotency_key: "k-l2", surface: CLI)
-  rt.write_row_via(via: OMOS::Runtime::MATERIALIZER_VIA, kind: "PersonalMemoryRecord", resource: F.record_body(R2, L2, verification_receipt: Support::Fixtures::FORGED_VERIFICATION_RECEIPT, acceptance_receipt: Support::Fixtures::FORGED_ACCEPTANCE_RECEIPT), idempotency_key: "k-2",
-               supersedes_ref: R1, surface: CLI)
+  # --- idempotency 與不可變性（載具＝MemorySupportLink）---
+  sup_a = F.link_id("d1")
+  sup_b = F.link_id("d2")
+  rt.write_row(kind: "MemorySupportLink", resource: F.link_body(sup_a, R2),
+               idempotency_key: "k-d1", surface: CLI)
+  rt.write_row(kind: "MemorySupportLink", resource: F.link_body(sup_b, R2),
+               idempotency_key: "k-d2", supersedes_ref: sup_a, surface: CLI)
   count_before_replay = store.db.get_first_value("SELECT COUNT(*) FROM memory_rows")
-  result = rt.write_row_via(via: OMOS::Runtime::MATERIALIZER_VIA, kind: "PersonalMemoryRecord", resource: F.record_body(R2, L2, verification_receipt: Support::Fixtures::FORGED_VERIFICATION_RECEIPT, acceptance_receipt: Support::Fixtures::FORGED_ACCEPTANCE_RECEIPT), idempotency_key: "k-2",
-                        supersedes_ref: R1, surface: CLI)
+  result = rt.write_row(kind: "MemorySupportLink", resource: F.link_body(sup_b, R2),
+                        idempotency_key: "k-d2", supersedes_ref: sup_a, surface: CLI)
   count_after_replay = store.db.get_first_value("SELECT COUNT(*) FROM memory_rows")
   C.check("逐欄相同的重放是 no-op（不產生第二列）",
-        "replayed=#{result[:replayed]} #{count_before_replay}→#{count_after_replay}",
-        result[:replayed] && count_before_replay == count_after_replay)
+          "replayed=#{result[:replayed]} #{count_before_replay}→#{count_after_replay}",
+          result[:replayed] && count_before_replay == count_after_replay)
 
   C.expect_rejected("同 id 同 key 但改動 supersedes_ref 被拒", "PMR_IN_PLACE_ROW_OVERWRITE", store) do
-    rt.write_row_via(via: OMOS::Runtime::MATERIALIZER_VIA, kind: "PersonalMemoryRecord", resource: F.record_body(R2, L2, verification_receipt: Support::Fixtures::FORGED_VERIFICATION_RECEIPT, acceptance_receipt: Support::Fixtures::FORGED_ACCEPTANCE_RECEIPT), idempotency_key: "k-2", surface: CLI)
+    rt.write_row(kind: "MemorySupportLink", resource: F.link_body(sup_b, R2),
+                 idempotency_key: "k-d2", surface: CLI)
   end
-  # 先把合法的 support link 寫進去（這一筆本來就該落地），
-  # 再單獨驗「第二次取代」那一筆被拒且不落地——共用的 expect_rejected 會
-  # 同時斷言資料表筆數不變，所以合法寫入不能放在 block 內。
-  rt.write_row(kind: "MemorySupportLink", resource: F.link_body(L3, R3), idempotency_key: "k-l3", surface: CLI)
   C.expect_rejected("同一列被第二次取代被拒", "PMR_SUPERSEDES_TARGET_ALREADY_SUPERSEDED", store) do
-    rt.write_row_via(via: OMOS::Runtime::MATERIALIZER_VIA, kind: "PersonalMemoryRecord", resource: F.record_body(R3, L3, verification_receipt: Support::Fixtures::FORGED_VERIFICATION_RECEIPT, acceptance_receipt: Support::Fixtures::FORGED_ACCEPTANCE_RECEIPT),
-                 idempotency_key: "k-3", supersedes_ref: R1, surface: CLI)
+    rt.write_row(kind: "MemorySupportLink", resource: F.link_body(F.link_id("d3"), R2),
+                 idempotency_key: "k-d3", supersedes_ref: sup_a, surface: CLI)
   end
 
   # --- 資料庫本身擋住改寫與刪除（trigger 層）---
   overwrite_blocked = begin
-    store.db.execute("UPDATE memory_rows SET kind='X' WHERE row_id=?", [R1])
+    store.db.execute("UPDATE memory_rows SET kind='X' WHERE row_id=?", [L1])
     false
   rescue SQLite3::ConstraintException, SQLite3::SQLException => e
     e.message.include?("in_place_record_overwrite")
   end
   erasure_blocked = begin
-    store.db.execute("DELETE FROM memory_rows WHERE row_id=?", [R1])
+    store.db.execute("DELETE FROM memory_rows WHERE row_id=?", [L1])
     false
   rescue SQLite3::ConstraintException, SQLite3::SQLException => e
     e.message.include?("history_erasure")
@@ -513,12 +564,15 @@ Dir.mktmpdir("omos-3a") do |dir|
 
   # --- 重啟持久化：全新連線重新開啟，讀得回 ---
   reopened = OMOS::Runtime.open(path)
-  persisted = reopened.store.db.get_first_value("SELECT kind FROM memory_rows WHERE row_id = ?", [R2])
+  # 載具改用 support link：Record 現在建不出來（Owner 裁決一律 fail closed），
+  # 而這條驗的是「重開連線讀得回」，與 kind 無關。
+  persisted = reopened.store.db.get_first_value("SELECT kind FROM memory_rows WHERE row_id = ?",
+                                                [L1])
   version_after = reopened.store.schema_version
   wal_after = reopened.store.journal_mode
   rows_after = reopened.store.rows.size
   reopened.store.close
-  C.check("關閉後重新開啟仍讀得回", persisted.to_s, persisted == "PersonalMemoryRecord")
+  C.check("關閉後重新開啟仍讀得回", persisted.to_s, persisted == "MemorySupportLink")
   C.check("重啟後 schema_version 不變", version_after, version_after == "0.1.0")
   C.check("重啟後仍是 WAL", wal_after, wal_after.to_s.casecmp("wal").zero?)
   C.check("重啟後列數一致", rows_after, rows_after == count_after_rollback)
