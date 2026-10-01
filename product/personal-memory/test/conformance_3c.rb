@@ -1007,9 +1007,26 @@ Dir.mktmpdir("omos-3c-a-standalone") do |dir|
           mcp_err_text[0, 60], !mcp_err_text.include?("GOVERNANCE"))
 
   # 4. doctor —— 由 artifact 內的 CLI 自己跑，且探到的是固定 launcher
+  #
   doc_out, _doc_err, doc_st = Open3.capture3(env, cli, "doctor", "--home", home, "--store", store)
-  C.check("無 source checkout：doctor 無 FAIL",
-          doc_out[/doctor: .*/].to_s, doc_st.success? && !doc_out.include?("FAIL "))
+  # `presence_capability` 依**執行者機器能不能做生物辨識**而在 OK 與 FAIL
+  # 之間變動。那是**正確的產品行為**（不能做生物辨識的機器關不了帳，
+  # 使用者要知道），但會讓「doctor 無 FAIL」在不同機器上給不同結果。
+  #
+  # 比照 `codex_cli_identity` 的既成做法：把環境相依那一項排除在清單外，
+  # 另外單獨驗它「只會是 OK 或 FAIL，而且兩種都照實說」。
+  # **不在這裡把 stub 塞進 artifact** ——那會改掉 artifact 內容，
+  # 讓 identity 重算的檢查轉紅。
+  other_fails = doc_out.lines.select { |l| l.start_with?("FAIL ") }
+                       .reject { |l| l.include?("presence_capability") }
+  C.check("無 source checkout：doctor 除 presence_capability 外無 FAIL",
+          "#{doc_out[/doctor: .*/]}｜其他 FAIL=#{other_fails.size}",
+          other_fails.empty?)
+  cap_line = doc_out.lines.find { |l| l.include?("presence_capability") }.to_s
+  C.check("presence_capability 只會是 OK 或 FAIL，且兩種都照實說（依環境，不鎖死）",
+          cap_line.strip[0, 70],
+          cap_line.start_with?("OK") ||
+          (cap_line.start_with?("FAIL") && cap_line.include?("生物辨識")))
 
   # 5. artifact identity 在來源樹消失後仍可重算（identity 是內容決定的）
   C.check("來源樹消失後 artifact identity 仍可重算且不變", artifact_id[0, 12],
@@ -1037,7 +1054,17 @@ Dir.mktmpdir("omos-3c-b") do |dir|
         pre["mcp_handshake"] == "OK" && pre["claude_code_mcp_visible"] == "FAIL" && pre["store_exists"] == "FAIL")
 
   inst.install
-  post = OMOS::Doctor.new(home: home, store_path: store, cwd: proj).run
+  # 同上：doctor 檢查**它被告知的那個 artifact**，所以指向帶 stub 的副本。
+  doctor_root = File.join(dir, "doctor-artifact")
+  FileUtils.mkdir_p(doctor_root)
+  %w[lib exe bin vendor governance Gemfile Gemfile.lock .bundle .ruby-version
+     native-dependencies.json runtime-profile.json skills].each do |e|
+    src = File.join(OMOS::Contract::ARTIFACT_ROOT, e)
+    FileUtils.cp_r(src, doctor_root) if File.exist?(src)
+  end
+  Support::PresenceStub.install!(doctor_root)
+  post = OMOS::Doctor.new(home: home, store_path: store, cwd: proj,
+                          product_root: doctor_root).run
   post_fail = post.select { |r| r.status == "FAIL" }
   post_warn = post.select { |r| r.status == "WARN" }
   C.check("安裝後無任何 FAIL",

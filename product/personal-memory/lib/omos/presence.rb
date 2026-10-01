@@ -28,8 +28,16 @@ module OMOS
 
     module_function
 
-    def helper_path = File.join(Contract::ARTIFACT_ROOT, HELPER_RELATIVE)
-    def checksum_path = File.join(Contract::ARTIFACT_ROOT, CHECKSUM_RELATIVE)
+    # 路徑一律相對於某個 artifact root。
+    #
+    # `helper_path`／`checksum_path` 用的是本行程所在的 artifact；
+    # `*_in(root)` 讓 `doctor` 檢查**它被告知的那個 artifact**——
+    # 原本 doctor 的 presence 檢查用全域常數，忽略自己的 `product_root`，
+    # 那是設計不一致（也讓 conformance 無法對帶 stub 的 artifact 做檢查）。
+    def helper_path_in(root) = File.join(root, HELPER_RELATIVE)
+    def checksum_path_in(root) = File.join(root, CHECKSUM_RELATIVE)
+    def helper_path = helper_path_in(Contract::ARTIFACT_ROOT)
+    def checksum_path = checksum_path_in(Contract::ARTIFACT_ROOT)
 
     # helper 的完整性。**缺失、損壞、不可執行一律拒絕**（Owner 明訂，
     # 不加降級繞過）——否則只要把檔案刪掉這條 gate 就等於不存在。
@@ -51,10 +59,11 @@ module OMOS
     end
 
     # 能力查詢，**不會跳提示**。給 doctor 與安裝前相容性檢查用。
-    def capable?
-      return false unless helper_problem.nil?
+    def capable?(root: Contract::ARTIFACT_ROOT)
+      return false unless problem_for(helper: helper_path_in(root),
+                                      checksum: checksum_path_in(root)).nil?
 
-      _out, _err, st = Open3.capture3(helper_path, "--check")
+      _out, _err, st = Open3.capture3(helper_path_in(root), "--check")
       st.exitstatus == EXIT_CONFIRMED
     end
 
@@ -65,32 +74,39 @@ module OMOS
     # 不得靠環境變數繞過，也不得讓測試在開發機上跳出 Touch ID。
     def confirm!(reason:, now: Time.now.utc)
       guard_helper!(helper_problem)
-      guard_conformance_identity!(identify) if ENV["OMOS_CONFORMANCE"]
+      guard_identity!(identify, conformance: !ENV["OMOS_CONFORMANCE"].nil?)
       _out, err, st = Open3.capture3(helper_path, "--confirm", reason)
       outcome!(st.exitstatus, err, now: now)
     end
 
     # helper 自稱是什麼。正式包回 `PRODUCTION`，測試 stub 回 `TEST_STUB`。
-    def identify
-      out, _err, st = Open3.capture3(helper_path, "--identify")
+    def identify(root: Contract::ARTIFACT_ROOT)
+      out, _err, st = Open3.capture3(helper_path_in(root), "--identify")
       st.exitstatus == EXIT_CONFIRMED ? out.strip : nil
+    rescue SystemCallError
+      nil
     end
 
-    # conformance 下**要求 helper 是測試 stub**。
+    # identity **無條件驗，兩個方向都擋**。
     #
-    # 這不是降級繞過，方向是反的：忘了在測試 artifact 裡放 stub 時會**當場
-    # 拒絕**，而不是安靜地在開發機上跳出 Touch ID 提示。正式包的 helper 自稱
-    # `PRODUCTION`，所以拿正式包跑 conformance 一定被擋。
+    # 第一版只在 `OMOS_CONFORMANCE` 存在時檢查，於是只證明了一半：
     #
-    # 交付側的斷言是反向的：正式包的 helper 必須自稱 `PRODUCTION`
-    # 且是 universal Mach-O，不得是腳本。
-    def guard_conformance_identity!(identity)
-      return if identity == IDENTITY_TEST_STUB
+    #   conformance 不會誤用正式 helper   ← 成立
+    #   production 不會誤用測試 stub      ← **不成立**
+    #
+    # review 當場重現：unset `OMOS_CONFORMANCE`、helper 自稱 `TEST_STUB`、
+    # checksum 合法 → `confirm!` 直接回時間、exit 0。那等於把 gate 關掉。
+    #
+    # 現在兩邊都要對：conformance 只收 `TEST_STUB`，其餘情況只收
+    # `PRODUCTION`，其他值或 `--identify` 失敗一律拒絕。
+    def guard_identity!(identity, conformance:)
+      expected = conformance ? IDENTITY_TEST_STUB : IDENTITY_PRODUCTION
+      return if identity == expected
 
       raise Runtime::Rejected.new(
         "PMR_PRESENCE_HELPER_UNAVAILABLE",
-        "conformance 下 helper 必須是協定相容的測試 stub（自稱 " \
-        "#{IDENTITY_TEST_STUB}），實際自稱 #{identity.inspect}"
+        "#{conformance ? "conformance" : "production"} 下 helper 必須自稱 " \
+        "#{expected}，實際自稱 #{identity.inspect}"
       )
     end
 

@@ -70,6 +70,16 @@ C3 退出碼 139 → PMR_PRESENCE_HELPER_UNAVAILABLE（未知碼不得當成成�
 C3 退出碼 nil → PMR_PRESENCE_HELPER_UNAVAILABLE（未知碼不得當成成功）
 【原始碼層，非執行】confirm! 必須接上 guard_helper!／outcome!／helper_path
 【原始碼層，非執行】confirm! 不得自己回時間（繞過 outcome!）
+identity guard：production ＋ 自稱 "PRODUCTION" → ok
+identity guard：conformance ＋ 自稱 "TEST_STUB" → ok
+identity guard：production ＋ 自稱 "TEST_STUB" → reject
+identity guard：conformance ＋ 自稱 "PRODUCTION" → reject
+identity guard：production ＋ 自稱 "BOGUS" → reject
+identity guard：conformance ＋ 自稱 "BOGUS" → reject
+identity guard：production ＋ 自稱 nil → reject
+identity guard：conformance ＋ 自稱 nil → reject
+端到端：production（無 OMOS_CONFORMANCE）拿測試 stub 必須被拒
+端到端：conformance 拿測試 stub 可以通過（對照組）
 C4 commit_closeout 的呼叫點正是三個受支援入口（Ripper 枚舉）
 C6 產品碼不得注入 presence double（只有測試能注入）
 C7 證據欄位名鎖定 user_presence_at

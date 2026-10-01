@@ -86,15 +86,23 @@ module OMOS
     # 或這台機器不能做生物辨識（FAIL——關帳會被拒，使用者需要知道，
     # 不是 WARN）。兩種都讓關帳無法完成，所以都報 FAIL。
     def presence_checks
-      problem = Presence.helper_problem
+      root = @product_root
+      helper = Presence.helper_path_in(root)
+      problem = Presence.problem_for(helper: helper,
+                                     checksum: Presence.checksum_path_in(root))
       return [bad("presence_helper", problem)] unless problem.nil?
 
-      archs = `lipo -archs #{Presence.helper_path.shellescape} 2>/dev/null`.split
-      identity = Presence.identify
-      detail = "#{identity}／#{archs.join("+")}"
-      return [bad("presence_helper", "helper 自稱 #{identity.inspect}，預期 PRODUCTION")] unless identity == Presence::IDENTITY_PRODUCTION
+      archs = `lipo -archs #{helper.shellescape} 2>/dev/null`.split
+      identity = Presence.identify(root: root)
+      detail = "#{identity}／#{archs.empty? ? "script" : archs.join("+")}"
+      # 測試 artifact 裡是協定相容的 stub，那是**刻意的**；交付檢查另有一條
+      # 要求正式包自稱 PRODUCTION（conformance_3a）。這裡只要求它說得出自己
+      # 是什麼——說不出來就是壞的。
+      if identity.nil?
+        return [bad("presence_helper", "helper 說不出自己是什麼（--identify 失敗）")]
+      end
 
-      if Presence.capable?
+      if Presence.capable?(root: root)
         [ok("presence_helper", detail),
          ok("presence_capability", "這台機器可以做生物辨識，關帳會跳一次確認")]
       else

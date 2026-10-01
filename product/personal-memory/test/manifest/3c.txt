@@ -100,7 +100,8 @@ rollback 失敗也不碰 Host 設定
 無 source checkout：MCP 寫入成功（治理 evaluator 來自 artifact 內的副本）
 無 source checkout：MCP 讀得回剛寫的列
 無 source checkout：MCP server 沒有在 stderr 抱怨治理來源
-無 source checkout：doctor 無 FAIL
+無 source checkout：doctor 除 presence_capability 外無 FAIL
+presence_capability 只會是 OK 或 FAIL，且兩種都照實說（依環境，不鎖死）
 來源樹消失後 artifact identity 仍可重算且不變
 未安裝時：程序叫得起來（PROCESS_OK）
 未安裝時：設定不存在（CONFIG 缺）

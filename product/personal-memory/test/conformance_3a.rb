@@ -13,6 +13,7 @@
 # 三者確認。journal 通過切片 1 validator 只是最後一項附加證據。
 
 require "tmpdir"
+require "open3"
 require "shellwords"
 require "ripper"
 require "json"
@@ -766,6 +767,72 @@ Dir.mktmpdir("omos-3a") do |dir|
     C.check("【原始碼層，非執行】confirm! 不得自己回時間（繞過 outcome!）",
             confirm_body.scan(/now\.utc\.iso8601/).size.to_s,
             !confirm_body.match?(/now\.utc\.iso8601/))
+
+    # identity guard **兩個方向都要擋**。
+    #
+    # 第一版只在 OMOS_CONFORMANCE 存在時驗，於是只證明了一半：
+    # conformance 不會誤用正式 helper（成立），但 **production 不會誤用測試
+    # stub（不成立）** ——review 當場重現 unset OMOS_CONFORMANCE ＋ 自稱
+    # TEST_STUB ＋ checksum 合法時，confirm! 直接回時間 exit 0。
+    { ["PRODUCTION", false] => :ok, ["TEST_STUB", true] => :ok,
+      ["TEST_STUB", false] => :reject, ["PRODUCTION", true] => :reject,
+      ["BOGUS", false] => :reject, ["BOGUS", true] => :reject,
+      [nil, false] => :reject, [nil, true] => :reject }.each do |(identity, conf), want|
+      got = begin
+        OMOS::Presence.guard_identity!(identity, conformance: conf)
+        :ok
+      rescue OMOS::Runtime::Rejected
+        :reject
+      end
+      label = conf ? "conformance" : "production"
+      C.check("identity guard：#{label} ＋ 自稱 #{identity.inspect} → #{want}",
+              got.to_s, got == want)
+    end
+
+    # reviewer 指定的端到端反證：**拿測試 artifact、移除 OMOS_CONFORMANCE**。
+    # 用 subprocess 做，因為本行程的 OMOS_CONFORMANCE 不能動
+    # （support.rb 在最上面就設了，而它是其他 guard 的依據）。
+    stub_artifact = File.join(pdir, "stub-artifact")
+    FileUtils.mkdir_p(File.join(stub_artifact, "lib"))
+    FileUtils.cp_r(File.join(OMOS::Contract::ARTIFACT_ROOT, "lib/omos"),
+                   File.join(stub_artifact, "lib"))
+    # `governance/` 一定要一起複製：`Contract` 沒有本地 governance 時會往
+    # repo 根找，而複製出來的 artifact 位置不同，會 LoadError。
+    FileUtils.cp_r(File.join(OMOS::Contract::ARTIFACT_ROOT, "governance"), stub_artifact)
+    Support::PresenceStub.install!(stub_artifact)
+    probe = File.join(pdir, "probe.rb")
+    File.write(probe, <<~RUBY)
+      require "bundler/setup"
+      require "omos/runtime"
+      require "omos/presence"
+      begin
+        OMOS::Presence.confirm!(reason: "x")
+        puts "ACCEPTED"
+      rescue OMOS::Runtime::Rejected => e
+        puts e.code
+      end
+    RUBY
+    probe_run = lambda do |env_extra|
+      # 清掉 bundler 在本行程設的 RUBYOPT／RUBYLIB——繼承過去會讓子行程把
+      # probe 的路徑當成 `-r` 的參數。probe 自己 require bundler/setup。
+      env = ENV.to_h.merge("BUNDLE_GEMFILE" =>
+                             File.join(OMOS::Contract::ARTIFACT_ROOT, "Gemfile"))
+      env["RUBYOPT"] = nil
+      env["RUBYLIB"] = nil
+      # **要 unset 的 key 必須留在 hash 裡並設成 nil。** 從 hash 刪掉只會讓
+      # 子行程繼承父行程的值（Open3 預設是合併，不是取代）——第一版就是
+      # 這樣寫，導致 production 探針其實帶著 OMOS_CONFORMANCE 跑。
+      env_extra.each { |k, v| env[k] = v }
+      out, = Open3.capture2(env, RbConfig.ruby,
+                            "-I#{File.join(stub_artifact, "lib")}", probe)
+      out.strip
+    end
+    prod_probe = probe_run.call("OMOS_CONFORMANCE" => nil)
+    C.check("端到端：production（無 OMOS_CONFORMANCE）拿測試 stub 必須被拒",
+            prod_probe, prod_probe == "PMR_PRESENCE_HELPER_UNAVAILABLE")
+    conf_probe = probe_run.call("OMOS_CONFORMANCE" => "1")
+    C.check("端到端：conformance 拿測試 stub 可以通過（對照組）",
+            conf_probe, conf_probe == "ACCEPTED")
 
     # C4 三個受支援入口都匯入 Runtime#commit_closeout（Ripper 枚舉）
     callers = []
