@@ -416,4 +416,65 @@ Dir.mktmpdir("omos-3b") do |dir|
   C.check("host_config 無任何寫入呼叫（安裝屬 3c）", writes.inspect, writes.empty?)
 end
 
+# B2 前置接線：此組為 library 接線測試，非 capture MCP 工具的交付驗收。
+# 正向授權使用明示替身；真正的 authority 仍由 A 線提供。
+require "omos/inbox"
+Dir.mktmpdir("omos-b2-import-binding") do |dir|
+  path = File.join(dir, "personal.db")
+  src = File.join(dir, "capture.md")
+  File.write(src, "B2 接線測試，尚未代表 MCP capture 已交付。")
+  rt = OMOS::Runtime.open(path)
+  binding = OMOS::SessionStart.produce(
+    host: "Claude Code", native_session_id: "b2-binding", cwd: dir,
+    project_ref: "urn:omos:project:b2", runtime_scope_mode: "EMPLOYEE_PRIVATE"
+  )
+  args = { memory_kind: "DECISION", owner_ref: F::EMP, tenant_id: "t-acme",
+           surface: OMOS::Runtime::SURFACES[:mcp], binding: binding }
+  # 強制模擬沒有公開接縫，避免未來 A 交付後這個負例失去意義。
+  rt.singleton_class.send(:undef_method, :authorize_capture!) if rt.respond_to?(:authorize_capture!)
+  missing = begin
+    OMOS::Inbox.import(rt, path, src, **args)
+    nil
+  rescue OMOS::EvidenceSnapshot::Rejected => e
+    e.code
+  end
+  C.check("B2 未有 capture 授權接縫時零 snapshot／row", missing.to_s,
+          missing == "INBOX_CAPTURE_AUTHORIZATION_UNAVAILABLE" &&
+          !Dir.exist?(OMOS::EvidenceSnapshot.root(path)) && rt.store.rows.empty?)
+
+  rt.define_singleton_method(:authorize_capture!) do |**|
+    raise OMOS::Runtime::Rejected, "B2_TEST_AUTHORITY_DENIED"
+  end
+  ["DECISION", nil].each do |kind|
+    refused = begin
+      OMOS::Inbox.import(rt, path, src, **args.merge(memory_kind: kind))
+      nil
+    rescue OMOS::Runtime::Rejected => e
+      e.code
+    end
+    C.check("B2 授權拒絕先於 snapshot（kind=#{kind.inspect}）", refused.to_s,
+            refused == "B2_TEST_AUTHORITY_DENIED" &&
+            !Dir.exist?(OMOS::EvidenceSnapshot.root(path)) && rt.store.rows.empty?)
+  end
+
+  events = []
+  rt.define_singleton_method(:authorize_capture!) do |**auth|
+    events << [:authorize, auth, Dir.exist?(OMOS::EvidenceSnapshot.root(path))]
+  end
+  original_write = rt.method(:write_row)
+  rt.define_singleton_method(:write_row) do |**kw|
+    events << [:write, kw[:binding], kw[:surface]]
+    original_write.call(**kw)
+  end
+  result = OMOS::Inbox.import(rt, path, src, **args)
+  C.check("B2 接線先呼叫授權再捕捉、兩次寫入完整傳遞 binding", "測試替身，不代表正式 authority",
+          events.first == [:authorize, args.reject { |k, _| k == :memory_kind }, false] &&
+          events.drop(1) == Array.new(2) { [:write, binding, OMOS::Runtime::SURFACES[:mcp]] } &&
+          result[:status] == "CANDIDATE_PROPOSED")
+  C.check("B2 接線仍只產生 SupportLink 與 PROPOSED Candidate", "",
+          rt.store.rows.map { |r| r[:kind] }.sort == %w[MemorySupportLink PersonalMemoryCandidate] &&
+          rt.store.rows.find { |r| r[:kind] == "PersonalMemoryCandidate" }[:resource]["candidate_status"] == "PROPOSED")
+  rt.store.close
+end
+
 C.report!
