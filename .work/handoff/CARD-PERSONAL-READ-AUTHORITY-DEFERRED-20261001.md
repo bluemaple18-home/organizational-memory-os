@@ -18,8 +18,8 @@ reader**，不是它們沒價值。寫成 DEFERRED 而不是刪掉，是為了�
 |---|---|---|
 | D1 | `actor_action_policy` 15 格決策表（5 actor × 3 mode，含 `required_conditions`） | 產品只有一種 actor（EMPLOYEE）。沒有 manager／admin／reviewer／policy system |
 | D2 | `CONDITIONAL` 未證明即 DENY 的條件證據來源（`source_acl_allows_requester`、`review_assignment`、`policy_bound_system`…） | 這些條件在本產品都還沒有證據來源 |
-| D3 | scope narrowing 上限判定（`effective_scope` 是 ceiling，row 比上限寬即 DENY） | 單一 owner 下沒有需要收窄的對象 |
-| D4 | metadata-first Store seam（只取 metadata，授權後才以 authorized-ID 取內容） | 單一 owner 下**沒有不可讀的列**，所以危害是條件性的；不應阻塞 B1 |
+| D3 | scope narrowing 上限判定（`effective_scope` 是 ceiling，row 比上限寬即 DENY） | 目前只有一種 visibility mode 在用，讀取路徑也沒有實際發生 scope 收窄。**注意 D3 的觸發不綁第二種 reader**，見下方 |
+| D4 | metadata-first Store seam（只取 metadata，授權後才以 authorized-ID 取內容） | 目前沒有第二個**合法** reader，也沒有跨程序／共享 Store 的 confidentiality boundary；tuple 不符的列以取出後 projection 處理。不應阻塞 B1 |
 | D5 | Store access spy 常開 ＋「授權失敗時 content access count == 0」 | 同 D4 |
 
 ## 重新啟動的觸發條件
@@ -30,6 +30,18 @@ reader**，不是它們沒價值。寫成 DEFERRED 而不是刪掉，是為了�
 - Store 被**共享**（多人讀同一個 store）
 - 出現**組織端讀取**路徑
 - 需要 ACL／reviewer／policy-system 的**證據**
+
+**D3 另有自己的觸發條件，不等第二種 reader**：
+
+- 出現**第二種 visibility mode**（目前實際只用到一種），或
+- 讀取路徑**實際使用 project scope narrowing**
+
+同一個 owner 只要開始讀非 `EMPLOYEE_PRIVATE` 的資料，或 session 的
+`effective_scope` 真的發生收窄，D3 就該重啟——那時「比上限寬即 DENY」
+就有實際對象了。
+
+> D4 的理由**不是**「沒有不可讀的列」。bounded 卡自己承認 store 可能被
+> 汙染或誤併，所以 tuple 不符的列是**可能存在**的。兩張卡在這點上不得矛盾。
 
 ## 已知的事實，留給重啟時用
 

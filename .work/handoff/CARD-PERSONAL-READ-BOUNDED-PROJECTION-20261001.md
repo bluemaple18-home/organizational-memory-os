@@ -1,14 +1,19 @@
 # CARD｜Personal 讀取 — bounded projection（最小範圍）
 
 ```
-status      待 Owner 裁決（未開始實作）
-opened      2026-10-01
-owner       A 線
-blocks      B1（personal_memory_read 回內容）
-replaces    CARD-PERSONAL-READ-AUTHORITY-SPEC-FREEZE-20261001（已刪除，見 §1）
+status                 待 Owner 裁決（未開始實作）
+opened                 2026-10-01
+owner                  A 線
+blocks                 B1（personal_memory_read 回內容）
+proposed_replacement   CARD-PERSONAL-READ-AUTHORITY-SPEC-FREEZE-20261001
+effective_after        OWNER_SIGNED
 ```
 
 ## 1. 為什麼把凍結卡砍掉
+
+> **控制語意**：本卡**提議**取代凍結卡，在 Owner 簽核前**尚未生效**。
+> 凍結卡的檔案已從工作樹移除（git 歷史仍可追：`a9ecd53`），
+> 但那是檔案操作，不代表替代關係已成立。
 
 凍結卡（17 條規則、15 格 actor 決策表、metadata-first Store、access spy）
 **自己就是問題**。
@@ -45,6 +50,10 @@ reviewer 已確認這個判斷（2026-10-01）。
    —— A-seam v1 的交付包講了後者，那是假的：`store.rows` 會 SELECT 並 parse
    全部 `resource_json`，只是沒回傳。
 6. **不**加入 actor role、15 格決策表、ACL、metadata-first API、access spy。
+7. **projection 實作留在 Runtime。** B1 只消費 seam，**不得**在 MCP server
+   重做 tuple filter——那會變成第二份 authority。
+8. Runtime 接收**完整的 `identity:` tuple**，不拆成兩個可任意拼接的參數。
+   （A-seam v1 只收 `owner:`，漏掉 tenant 邊界，就是拆開造成的。）
 
 `(employee_owner_ref, tenant_id)` 保留的理由是 **bounded integrity guard**：
 既有 row 與 install receipt 都用這個 tuple，防的是 store 被汙染或誤併，
