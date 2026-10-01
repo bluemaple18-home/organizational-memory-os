@@ -4,6 +4,8 @@ schema_version 由 migration 鏈產生
 migration receipt 已寫入
 generic write 不得建立 PersonalMemoryRecord
 materialize_record 入口本身也一律拒絕（沒有 materializer）
+write_row_unchecked 直接呼叫也一律拒絕（最深入口）
+Runtime 每個收 kind: 的 public method 都拒絕 Record（枚舉，非列舉）
 Record 整個寫不進去：資料表裡沒有任何 PersonalMemoryRecord
 write_row_via／MATERIALIZER_VIA 已從產品碼移除（不是留著沒接）
 只有已知的入口能呼叫 write_row_unchecked／write_row_via（Ripper AST，非正規式）

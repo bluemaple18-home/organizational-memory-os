@@ -73,6 +73,38 @@ Dir.mktmpdir("omos-3a") do |dir|
     rt.materialize_record(kind: "PersonalMemoryRecord", resource: {}, idempotency_key: "k-x",
                           surface: CLI)
   end
+  # review P1：`write_row_unchecked` 是 public 且原本沒有 guard，外部呼叫端
+  # 可直接繞過上面兩條路寫進偽造 Record（實測落地成功）。
+  C.expect_rejected("write_row_unchecked 直接呼叫也一律拒絕（最深入口）",
+                    OMOS::Runtime::RECORD_UNAVAILABLE, store) do
+    rt.write_row_unchecked(kind: "PersonalMemoryRecord",
+                           resource: F.record_body(R2, L1,
+                                                   verification_receipt: F::FORGED_VERIFICATION_RECEIPT,
+                                                   acceptance_receipt: F::FORGED_ACCEPTANCE_RECEIPT),
+                           idempotency_key: "k-unchecked", surface: CLI)
+  end
+
+  # **結構性斷言**：不是逐一列舉我記得的入口，而是從程式碼枚舉。
+  # 第四個收 kind: 的 public method 出現時，這條會自動轉紅。
+  kind_entries = OMOS::Runtime.public_instance_methods(false).select do |m|
+    OMOS::Runtime.instance_method(m).parameters
+                 .any? { |t, name| %i[key keyreq].include?(t) && name == :kind }
+  end.sort
+  leaked = kind_entries.reject do |m|
+    begin
+      rt.public_send(m, kind: "PersonalMemoryRecord", resource: {},
+                     idempotency_key: "k-enum-#{m}", surface: CLI)
+      false
+    rescue OMOS::Runtime::Rejected => e
+      e.code == OMOS::Runtime::RECORD_UNAVAILABLE
+    rescue StandardError
+      false
+    end
+  end
+  C.check("Runtime 每個收 kind: 的 public method 都拒絕 Record（枚舉，非列舉）",
+          "入口=#{kind_entries.inspect} 漏的=#{leaked.inspect}",
+          !kind_entries.empty? && leaked.empty?)
+
   C.check("Record 整個寫不進去：資料表裡沒有任何 PersonalMemoryRecord",
           store.db.get_first_value(
             "SELECT COUNT(*) FROM memory_rows WHERE kind = 'PersonalMemoryRecord'"

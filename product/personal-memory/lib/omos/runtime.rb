@@ -155,17 +155,29 @@ module OMOS
                          "因此目前無法建立任何 PersonalMemoryRecord")
     end
 
-    # generic write 也走同一個答案。**不區分「入口用錯」與「功能不存在」**
-    # ——區分會暗示其中一條路走得通，而現在兩條都走不通。
+    # generic write 也走同一個答案（由 `write_row_unchecked` 的 guard 負責）。
+    # **不區分「入口用錯」與「功能不存在」**——區分會暗示其中一條路走得通。
+    #
+    # 這裡**刻意不再放第二個 guard**：變異證明它是冗餘的（拿掉之後仍然擋得住，
+    # 因為最深入口還在擋）。兩個 guard 會讓人以為兩個都承重，而實際上只有
+    # 深的那個是。
     def write_row(kind:, resource:, idempotency_key:, surface:, supersedes_ref: nil, binding: nil)
-      materialize_record if kind == "PersonalMemoryRecord"
-
       write_row_unchecked(kind: kind, resource: resource, idempotency_key: idempotency_key,
                           surface: surface, supersedes_ref: supersedes_ref, binding: binding)
     end
 
+    # **最深的共用入口，guard 放這裡。**
+    #
+    # 上一版只在 `write_row` 與 `materialize_record` 擋，但這支是 public，
+    # 外部呼叫端可以直接繞過兩者寫進偽造 Record——review 當場實測落地成功。
+    # 「所有 Record 建立一律 fail closed」因此不成立。
+    #
+    # 教訓：宣稱「所有 X」時要**從程式碼枚舉真正的入口**，不是從記憶裡列。
+    # conformance 另有結構性斷言：Runtime 每一個收 `kind:` 的 public method
+    # 都必須拒絕 Record——第四個入口出現時會自動轉紅。
     def write_row_unchecked(kind:, resource:, idempotency_key:, surface:,
                             supersedes_ref: nil, binding: nil)
+      materialize_record if kind == "PersonalMemoryRecord"
       authorize!(surface, binding)
 
       identity_field = Contract.row_identity_field(kind)
