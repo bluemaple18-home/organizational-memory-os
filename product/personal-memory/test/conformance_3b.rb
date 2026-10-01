@@ -103,8 +103,8 @@ Dir.mktmpdir("omos-3b") do |dir|
 
   tools = client.rpc("tools/list")
   names = (tools&.dig("result", "tools") || []).map { |t| t["name"] }.sort
-  C.check("tools/list 暴露三個 tool", names.inspect,
-        names == %w[personal_memory_closeout personal_memory_read personal_memory_write])
+  C.check("tools/list 暴露四個 tool（含 capture）", names.inspect,
+        names == %w[personal_memory_capture personal_memory_closeout personal_memory_read personal_memory_write])
 
   # binding 不再是 tool 參數——模型連提供的欄位都沒有。
   write_schema = (tools&.dig("result", "tools") || []).find { |t| t["name"] == "personal_memory_write" }
@@ -174,7 +174,7 @@ Dir.mktmpdir("omos-3b") do |dir|
   codex_tools = codex_client.rpc("tools/list")
   codex_names = (codex_tools&.dig("result", "tools") || []).map { |t| t["name"] }.sort
   C.check("Codex 額外暴露 SessionStart bind tool", codex_names.inspect,
-          codex_names == %w[personal_memory_bind_session personal_memory_closeout personal_memory_read personal_memory_write])
+          codex_names == %w[personal_memory_bind_session personal_memory_capture personal_memory_closeout personal_memory_read personal_memory_write])
 
   pre_bind = codex_client.read
   C.check("Codex bind 前 read fail closed", pre_bind.is_a?(Hash) ? pre_bind["code"] : pre_bind.to_s,
@@ -416,8 +416,102 @@ Dir.mktmpdir("omos-3b") do |dir|
   C.check("host_config 無任何寫入呼叫（安裝屬 3c）", writes.inspect, writes.empty?)
 end
 
-# B2 前置接線：此組為 library 接線測試，非 capture MCP 工具的交付驗收。
-# 正向授權使用明示替身；真正的 authority 仍由 A 線提供。
+# B1：真 MCP stdio 消費 A 的 bounded projection，沒有第二份 tuple filter。
+# 每個 MCP 子進程皆以專屬 HOME 讀 install receipt，避免接觸真人安裝。
+require "omos/inbox"
+Dir.mktmpdir("omos-b1-projected-read") do |dir|
+  home = Support::FakeHome.seed_install_receipt(File.join(dir, "home"))
+  path = File.join(dir, "personal.db")
+  state_dir = File.join(dir, "state")
+  rt = OMOS::Runtime.open(path)
+  fixtures = [
+    [F::EMP, F::TENANT, "本安裝可讀的繁中記憶", "own"],
+    ["urn:omos:employee:another", F::TENANT, "另一位使用者的內容", "other-owner"],
+    [F::EMP, "another-tenant", "另一個 tenant 的內容", "other-tenant"]
+  ].map do |owner, tenant, text, name|
+    source = File.join(dir, "#{name}.md")
+    File.write(source, text)
+    result = OMOS::Inbox.import(rt, path, source, memory_kind: "DECISION",
+                                owner_ref: owner, tenant_id: tenant)
+    { id: result[:candidate_id], text: text }
+  end
+  read_count = lambda do
+    rt.store.db.get_first_value("SELECT COUNT(*) FROM operation_journal WHERE kind = 'STORE_READ'")
+  end
+  receipt_path = File.join(home, ".omos/personal-memory/install-receipt.json")
+  good_receipt = File.read(receipt_path)
+
+  ["Claude Code", "Codex"].each do |host|
+    sid = "b1-#{host.delete(' ')}"
+    _, _, hook_status = Support.run_session_start(
+      host: host, session_id: sid, cwd: dir, state_dir: state_dir, home: home
+    )
+    raise "B1 #{host} 測試 hook 失敗" unless hook_status.success?
+
+    client = Support::MCPClient.new(path, home: home, host: host, cwd: dir,
+                                    state_dir: state_dir, session_id: sid)
+    begin
+      if host == "Codex"
+        before = read_count.call
+        denied = client.read
+        C.check("B1 #{host} bind 前拒絕且不留 STORE_READ", denied.inspect,
+                denied.is_a?(Hash) && denied["code"] == "MCP_HOST_BIND_REQUIRED" &&
+                read_count.call == before)
+        _, bound = client.call_tool("personal_memory_bind_session", {}, meta: { "threadId" => sid })
+        raise "B1 Codex bind 失敗" unless bound.is_a?(Hash) && bound["status"] == "BOUND"
+      end
+
+      schema = client.rpc("tools/list").dig("result", "tools")
+                     .find { |t| t["name"] == "personal_memory_read" }.fetch("inputSchema")
+      C.check("B1 #{host} read schema 不接受模型身分參數", schema.inspect,
+              schema.fetch("properties", {}).empty? && schema.fetch("required", []).empty?)
+      before = read_count.call
+      rows = client.read
+      own = rows.is_a?(Array) && rows.find { |r| r["row_id"] == fixtures[0][:id] }
+      C.check("B1 #{host} 真 stdio 讀到 Candidate 原文與 resource", "",
+              own.is_a?(Hash) && own["kind"] == "PersonalMemoryCandidate" &&
+              own.dig("resource", "content", "statement_or_structured_content") == fixtures[0][:text])
+      C.check("B1 #{host} 不回傳其他 owner 或 tenant 的內容與列", "",
+              rows.is_a?(Array) && rows.size == 2 &&
+              fixtures.drop(1).none? { |f| JSON.generate(rows).include?(f[:id]) || JSON.generate(rows).include?(f[:text]) })
+      C.check("B1 #{host} 真 stdio 成功讀取只增加一筆 STORE_READ", "",
+              read_count.call == before + 1)
+
+      _, injected = client.call_tool("personal_memory_read", {
+        "identity" => { "employee_owner_ref" => "urn:omos:employee:another", "tenant_id" => F::TENANT },
+        "owner" => "urn:omos:employee:another", "tenant_id" => "another-tenant"
+      })
+      C.check("B1 #{host} arguments 不能覆寫 receipt identity", "", injected == rows)
+    ensure
+      client.close
+    end
+  end
+
+  # 重啟 server 才重新 load receipt；所有變更只發生在沙箱 HOME。
+  [
+    ["缺 receipt", nil, "MCP_MISSING_INSTALL_IDENTITY"],
+    ["壞 JSON", "{", "MCP_MISSING_INSTALL_IDENTITY"],
+    ["缺 owner", JSON.generate({ "personal_identity" => { "tenant_id" => F::TENANT } }), "PMR_READ_IDENTITY_INCOMPLETE"],
+    ["缺 tenant", JSON.generate({ "personal_identity" => { "employee_owner_ref" => F::EMP } }), "PMR_READ_IDENTITY_INCOMPLETE"]
+  ].each do |label, bytes, code|
+    bytes.nil? ? FileUtils.rm_f(receipt_path) : File.write(receipt_path, bytes)
+    before = read_count.call
+    client = Support::MCPClient.new(path, home: home, host: "Claude Code", cwd: dir,
+                                    state_dir: state_dir, session_id: "b1-ClaudeCode")
+    begin
+      reply = client.read
+      C.check("B1 receipt #{label} 拒絕且不讀內容／不留 STORE_READ", "",
+              reply.is_a?(Hash) && reply["code"] == code && read_count.call == before &&
+              fixtures.none? { |f| JSON.generate(reply).include?(f[:text]) })
+    ensure
+      client.close
+    end
+  end
+  File.write(receipt_path, good_receipt)
+  rt.store.close
+end
+
+# B2 library 接線：使用 A 的真實授權；觀測 wrapper 不替代判定。
 require "omos/inbox"
 Dir.mktmpdir("omos-b2-import-binding") do |dir|
   path = File.join(dir, "personal.db")
@@ -430,36 +524,33 @@ Dir.mktmpdir("omos-b2-import-binding") do |dir|
   )
   args = { memory_kind: "DECISION", owner_ref: F::EMP, tenant_id: "t-acme",
            surface: OMOS::Runtime::SURFACES[:mcp], binding: binding }
-  # 強制模擬沒有公開接縫，避免未來 A 交付後這個負例失去意義。
-  rt.singleton_class.send(:undef_method, :authorize_capture!) if rt.respond_to?(:authorize_capture!)
   missing = begin
-    OMOS::Inbox.import(rt, path, src, **args)
+    OMOS::Inbox.import(rt, path, src, **args.merge(surface: "UNKNOWN"))
     nil
-  rescue OMOS::EvidenceSnapshot::Rejected => e
+  rescue OMOS::Runtime::Rejected => e
     e.code
   end
-  C.check("B2 未有 capture 授權接縫時零 snapshot／row", missing.to_s,
-          missing == "INBOX_CAPTURE_AUTHORIZATION_UNAVAILABLE" &&
+  C.check("B2 未知 surface 經真授權拒絕且零 snapshot／row", missing.to_s,
+          missing == "PMR_SURFACE_NOT_IN_CLOSED_ENUM" &&
           !Dir.exist?(OMOS::EvidenceSnapshot.root(path)) && rt.store.rows.empty?)
 
-  rt.define_singleton_method(:authorize_capture!) do |**|
-    raise OMOS::Runtime::Rejected, "B2_TEST_AUTHORITY_DENIED"
-  end
   ["DECISION", nil].each do |kind|
     refused = begin
-      OMOS::Inbox.import(rt, path, src, **args.merge(memory_kind: kind))
+      OMOS::Inbox.import(rt, path, src, **args.merge(memory_kind: kind, binding: nil))
       nil
     rescue OMOS::Runtime::Rejected => e
       e.code
     end
     C.check("B2 授權拒絕先於 snapshot（kind=#{kind.inspect}）", refused.to_s,
-            refused == "B2_TEST_AUTHORITY_DENIED" &&
+            refused == "PMR_MCP_OPERATION_MISSING_HOST_BINDING" &&
             !Dir.exist?(OMOS::EvidenceSnapshot.root(path)) && rt.store.rows.empty?)
   end
 
   events = []
+  original_authorize = rt.method(:authorize_capture!)
   rt.define_singleton_method(:authorize_capture!) do |**auth|
     events << [:authorize, auth, Dir.exist?(OMOS::EvidenceSnapshot.root(path))]
+    original_authorize.call(**auth)
   end
   original_write = rt.method(:write_row)
   rt.define_singleton_method(:write_row) do |**kw|
@@ -467,14 +558,106 @@ Dir.mktmpdir("omos-b2-import-binding") do |dir|
     original_write.call(**kw)
   end
   result = OMOS::Inbox.import(rt, path, src, **args)
-  C.check("B2 接線先呼叫授權再捕捉、兩次寫入完整傳遞 binding", "測試替身，不代表正式 authority",
-          events.first == [:authorize, args.reject { |k, _| k == :memory_kind }, false] &&
+  C.check("B2 接線先呼叫授權再捕捉、兩次寫入完整傳遞 binding", "真 Runtime 授權",
+          events.first == [:authorize, { surface: args[:surface], binding: binding }, false] &&
           events.drop(1) == Array.new(2) { [:write, binding, OMOS::Runtime::SURFACES[:mcp]] } &&
           result[:status] == "CANDIDATE_PROPOSED")
   C.check("B2 接線仍只產生 SupportLink 與 PROPOSED Candidate", "",
           rt.store.rows.map { |r| r[:kind] }.sort == %w[MemorySupportLink PersonalMemoryCandidate] &&
           rt.store.rows.find { |r| r[:kind] == "PersonalMemoryCandidate" }[:resource]["candidate_status"] == "PROPOSED")
   rt.store.close
+end
+
+# B2 真 stdio：不假冒 CLI、不替換 Runtime 授權，也不使用真人 HOME。
+["Claude Code", "Codex"].each do |host|
+  Dir.mktmpdir("omos-b2-mcp") do |dir|
+    home = Support::FakeHome.seed_install_receipt(File.join(dir, "home"))
+    path = File.join(dir, "personal.db")
+    state = File.join(dir, "state")
+    sid = "b2-#{host.delete(' ')}"
+    Support.run_session_start(host: host, session_id: sid, cwd: dir, state_dir: state, home: home)
+    client = Support::MCPClient.new(path, home: home, host: host, cwd: dir,
+                                    state_dir: state, session_id: sid)
+    rt = OMOS::Runtime.open(path)
+    args = { "text" => "B2 #{host} 的原始記憶", "profile" => "MARKDOWN_TEXT_V1", "memory_kind" => "DECISION" }
+    begin
+      schema = client.rpc("tools/list").dig("result", "tools")
+                     .find { |t| t["name"] == "personal_memory_capture" }.fetch("inputSchema")
+      C.check("B2 #{host} capture schema 不提供身分或 provenance", "",
+              schema["properties"].keys.sort == %w[memory_kind profile text] &&
+              schema.dig("properties", "profile", "enum") == ["MARKDOWN_TEXT_V1"])
+      if host == "Codex"
+        denied = client.call_tool("personal_memory_capture", args).last
+        C.check("B2 Codex 未 bind capture 零 snapshot／row", denied.inspect,
+                denied.is_a?(Hash) && denied["code"] == "MCP_HOST_BIND_REQUIRED" &&
+                !Dir.exist?(OMOS::EvidenceSnapshot.root(path)) && rt.store.rows.empty?)
+        client.call_tool("personal_memory_bind_session", {}, meta: { "threadId" => sid })
+      end
+      # 每一個拒絕都檢查整個 snapshot 目錄及 SQLite，不能只看回應碼。
+      [
+        ["未准入 profile", args.merge("profile" => "PLAIN_TEXT_V1")],
+        ["空來源", args.merge("text" => "")],
+        ["transient kind", args.merge("memory_kind" => "CURRENT_TASK_STATUS")]
+      ].each do |label, bad|
+        raw, reply = client.call_tool("personal_memory_capture", bad)
+        rejected = raw&.key?("error") || raw&.dig("result", "isError") ||
+                   (reply.is_a?(Hash) && reply["status"] == "REJECTED")
+        C.check("B2 #{host} #{label} 零 snapshot／row", "",
+                rejected && !Dir.exist?(OMOS::EvidenceSnapshot.root(path)) && rt.store.rows.empty?)
+      end
+      _, captured = client.call_tool("personal_memory_capture", args.merge(
+        "owner_ref" => "urn:omos:employee:spoof", "tenant_id" => "spoof",
+        "provenance" => { "executor_ref" => "spoof", "executor_session_ref" => "spoof" }
+      ))
+      C.check("B2 #{host} 真 MCP capture 產生 PROPOSED Candidate", captured.inspect,
+              captured.is_a?(Hash) && captured["status"] == "CANDIDATE_PROPOSED")
+      raise "B2 capture 未成功" unless captured.is_a?(Hash) && captured["content_sha256"]
+      envelope = JSON.parse(File.read(File.join(
+        OMOS::EvidenceSnapshot.dir_for(path, captured["content_sha256"]), OMOS::EvidenceSnapshot::ENVELOPE
+      )))
+      expected_binding = OMOS::SessionStart.produce(
+        host: host, native_session_id: sid, cwd: dir,
+        project_ref: "urn:omos:project:b2", runtime_scope_mode: "EMPLOYEE_PRIVATE"
+      )
+      C.check("B2 #{host} receipt 身分與真實 binding provenance 不受 arguments 覆寫", "",
+              envelope["employee_owner_ref"] == F::EMP && envelope["tenant_id"] == F::TENANT &&
+              envelope.dig("origin", "kind") == "MCP_TEXT" &&
+              envelope.dig("origin", "capture_surface") == OMOS::Runtime::SURFACES[:mcp] &&
+              envelope.dig("origin", "executor_ref") == host &&
+              envelope.dig("origin", "executor_session_ref") == expected_binding["executor_session_ref"])
+      rows = client.read
+      candidate = rows.find { |r| r["row_id"] == captured["candidate_id"] }&.fetch("resource")
+      C.check("B2 #{host} capture 後 B1 讀回原文且未升格", "",
+              rows.size == 2 && candidate&.dig("content", "statement_or_structured_content") == args["text"] &&
+              candidate["candidate_status"] == "PROPOSED" &&
+              candidate.dig("governance", "verification_status") == "NOT_RUN" &&
+              candidate.dig("governance", "acceptance_status") == "PENDING")
+      _, again = client.call_tool("personal_memory_capture", args)
+      C.check("B2 #{host} 重試不重複建立 row／snapshot", again.inspect,
+              again["candidate_id"] == captured["candidate_id"] && again["replayed"] == true &&
+              again["snapshot_replayed"] == true && rt.store.rows.size == 2 &&
+              Dir.children(OMOS::EvidenceSnapshot.root(path)).size == 1)
+    ensure
+      client.close
+    end
+    # server 重啟後缺失／不完整 receipt 的 capture 也必須 fail closed。
+    receipt = File.join(home, ".omos/personal-memory/install-receipt.json")
+    [nil, { "personal_identity" => { "tenant_id" => F::TENANT } }].each_with_index do |body, i|
+      body.nil? ? FileUtils.rm_f(receipt) : File.write(receipt, JSON.generate(body))
+      client = Support::MCPClient.new(path, home: home, host: host, cwd: dir,
+                                      state_dir: state, session_id: sid)
+      begin
+        client.call_tool("personal_memory_bind_session", {}, meta: { "threadId" => sid }) if host == "Codex"
+        _, reply = client.call_tool("personal_memory_capture", args.merge("text" => "不得落盤 #{i}"))
+        C.check("B2 #{host} receipt 負例 #{i} 不新增資料", "",
+                reply.is_a?(Hash) && reply["status"] == "REJECTED" && rt.store.rows.size == 2 &&
+                Dir.children(OMOS::EvidenceSnapshot.root(path)).size == 1)
+      ensure
+        client.close
+      end
+    end
+    rt.store.close
+  end
 end
 
 C.report!

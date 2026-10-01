@@ -5,7 +5,7 @@ Codex 重新納入 delivered host，SessionStart 可產 binding
 SessionStart hook 吃真 Host stdin 並成功
 stdin 缺 session_id 時 hook 明確拒絕
 MCP initialize 握手
-tools/list 暴露三個 tool
+tools/list 暴露四個 tool（含 capture）
 tool schema 不含 host_session_binding（模型無從提供）
 MCP 合法寫入
 MCP 寫入被既有治理 evaluator 拒絕
@@ -44,3 +44,44 @@ MCP 入口在乾淨 PATH 下完成握手
 繼承的敵意 RUBYOPT／BUNDLE_GEMFILE 不影響 ABI probe 與執行
 指定不合格的 OMOS_RUBY 會當場失敗，不靜默改用別的
 host_config 無任何寫入呼叫（安裝屬 3c）
+B1 Claude Code read schema 不接受模型身分參數
+B1 Claude Code 真 stdio 讀到 Candidate 原文與 resource
+B1 Claude Code 不回傳其他 owner 或 tenant 的內容與列
+B1 Claude Code 真 stdio 成功讀取只增加一筆 STORE_READ
+B1 Claude Code arguments 不能覆寫 receipt identity
+B1 Codex bind 前拒絕且不留 STORE_READ
+B1 Codex read schema 不接受模型身分參數
+B1 Codex 真 stdio 讀到 Candidate 原文與 resource
+B1 Codex 不回傳其他 owner 或 tenant 的內容與列
+B1 Codex 真 stdio 成功讀取只增加一筆 STORE_READ
+B1 Codex arguments 不能覆寫 receipt identity
+B1 receipt 缺 receipt 拒絕且不讀內容／不留 STORE_READ
+B1 receipt 壞 JSON 拒絕且不讀內容／不留 STORE_READ
+B1 receipt 缺 owner 拒絕且不讀內容／不留 STORE_READ
+B1 receipt 缺 tenant 拒絕且不讀內容／不留 STORE_READ
+B2 未知 surface 經真授權拒絕且零 snapshot／row
+B2 授權拒絕先於 snapshot（kind="DECISION"）
+B2 授權拒絕先於 snapshot（kind=nil）
+B2 接線先呼叫授權再捕捉、兩次寫入完整傳遞 binding
+B2 接線仍只產生 SupportLink 與 PROPOSED Candidate
+B2 Claude Code capture schema 不提供身分或 provenance
+B2 Claude Code 未准入 profile 零 snapshot／row
+B2 Claude Code 空來源 零 snapshot／row
+B2 Claude Code transient kind 零 snapshot／row
+B2 Claude Code 真 MCP capture 產生 PROPOSED Candidate
+B2 Claude Code receipt 身分與真實 binding provenance 不受 arguments 覆寫
+B2 Claude Code capture 後 B1 讀回原文且未升格
+B2 Claude Code 重試不重複建立 row／snapshot
+B2 Claude Code receipt 負例 0 不新增資料
+B2 Claude Code receipt 負例 1 不新增資料
+B2 Codex capture schema 不提供身分或 provenance
+B2 Codex 未 bind capture 零 snapshot／row
+B2 Codex 未准入 profile 零 snapshot／row
+B2 Codex 空來源 零 snapshot／row
+B2 Codex transient kind 零 snapshot／row
+B2 Codex 真 MCP capture 產生 PROPOSED Candidate
+B2 Codex receipt 身分與真實 binding provenance 不受 arguments 覆寫
+B2 Codex capture 後 B1 讀回原文且未升格
+B2 Codex 重試不重複建立 row／snapshot
+B2 Codex receipt 負例 0 不新增資料
+B2 Codex receipt 負例 1 不新增資料

@@ -23,6 +23,7 @@ require_relative "runtime"
 require_relative "session_start"
 require_relative "session_state"
 require_relative "installer"
+require_relative "inbox"
 
 module OMOS
   class MCPServer
@@ -185,6 +186,46 @@ module OMOS
       end
     end
 
+    # 只暴露共用來源支援、且治理契約已准入的 profile。
+    CAPTURE_PROFILES = (CaptureSource::Build::PROFILES &
+      Contract.vocab.fetch("source_anchor_profiles").fetch("phase_1")).freeze
+
+    CaptureTool = Class.new(MCP::Tool) do
+      tool_name "personal_memory_capture"
+      description "使用者要求保存長期記憶時，將原文存為 evidence 與 PROPOSED Candidate；回傳識別碼及重放狀態，不代表 verification、acceptance 或 Record 升格。"
+      input_schema(
+        properties: {
+          "text" => { type: "string", description: "使用者提供的原文，不以模型摘要取代來源" },
+          "profile" => { type: "string", enum: MCPServer::CAPTURE_PROFILES },
+          "memory_kind" => { type: "string", enum: Inbox.memory_kinds }
+        },
+        required: %w[text profile memory_kind]
+      )
+      define_singleton_method(:call) do |text: nil, profile: nil, memory_kind: nil,
+                                         server_context: nil, **|
+        return MCPServer.refuse_no_binding if MCPServer.binding.nil?
+        identity = MCPServer.identity
+        return MCPServer.refuse_no_identity unless identity.is_a?(Hash)
+        Inbox.validate_identity!(identity["employee_owner_ref"], identity["tenant_id"])
+        unless MCPServer::CAPTURE_PROFILES.include?(profile)
+          raise EvidenceSnapshot::Rejected.new("INBOX_UNSUPPORTED_FORMAT", "請使用 capture schema 列出的 profile")
+        end
+        source = CaptureSource::Build.from_text(
+          text, profile: profile,
+          provenance: MCPServer.binding.slice("executor_ref", "executor_session_ref")
+        )
+        result = Inbox.import_source(
+          MCPServer.runtime, MCPServer.runtime.store.path, source,
+          memory_kind: memory_kind, owner_ref: identity["employee_owner_ref"],
+          tenant_id: identity["tenant_id"], surface: MCPServer::SURFACE,
+          binding: MCPServer.binding
+        )
+        MCPServer.reply(JSON.generate(result))
+      rescue Runtime::Rejected, EvidenceSnapshot::Rejected => e
+        MCPServer.rejected(e)
+      end
+    end
+
     WriteTool = Class.new(MCP::Tool) do
       tool_name "personal_memory_write"
       description "寫入一列 Personal Memory；寫入前由既有治理 evaluator 判定，被拒者不落地"
@@ -247,7 +288,7 @@ module OMOS
       end
     end
 
-    TOOLS = [ReadTool, WriteTool, CloseoutTool].freeze
+    TOOLS = [ReadTool, WriteTool, CloseoutTool, CaptureTool].freeze
 
     # install receipt 的 personal_identity。**模型不經手**：它讀不到這個檔案，
     # 也沒有欄位可以填（ReadTool 的 schema 是空的）。

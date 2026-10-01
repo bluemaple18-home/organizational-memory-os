@@ -988,6 +988,20 @@ Dir.mktmpdir("omos-3c-a-standalone") do |dir|
   wrote_body = JSON.parse(wrote.dig("result", "content", 0, "text"))
   read = rpc.call(3, "tools/call", { "name" => "personal_memory_read", "arguments" => {} })
   read_body = JSON.parse(read.dig("result", "content", 0, "text"))
+  capture = rpc.call(4, "tools/call", {
+    "name" => "personal_memory_capture",
+    "arguments" => { "text" => "獨立安裝 B2 記憶", "profile" => "MARKDOWN_TEXT_V1", "memory_kind" => "DECISION" }
+  })
+  capture_body = JSON.parse(capture.dig("result", "content", 0, "text"))
+  after_capture = rpc.call(5, "tools/call", { "name" => "personal_memory_read", "arguments" => {} })
+  captured_rows = JSON.parse(after_capture.dig("result", "content", 0, "text"))
+  C.check("B2 無 source checkout：capture 後能讀回 PROPOSED 原文", "",
+          capture_body["status"] == "CANDIDATE_PROPOSED" &&
+          captured_rows.any? do |row|
+            row["row_id"] == capture_body["candidate_id"] &&
+              row.dig("resource", "candidate_status") == "PROPOSED" &&
+              row.dig("resource", "content", "statement_or_structured_content") == "獨立安裝 B2 記憶"
+          end)
   mcp_in.close
   mcp_wait.value
   mcp_err_text = begin
@@ -4572,7 +4586,7 @@ Dir.mktmpdir("omos-3c-a-skill") do |dir|
   # MCP 工具清單不得因為加了 Skill 而變多
   tools = File.read(File.join(root, "lib/omos/mcp_server.rb"))[/TOOLS = \[[^\]]*\]/].to_s
   C.check("加 Skill 沒有擴張 MCP 工具清單", tools,
-          tools == "TOOLS = [ReadTool, WriteTool, CloseoutTool]")
+          tools == "TOOLS = [ReadTool, WriteTool, CloseoutTool, CaptureTool]")
 
   # Skill 要跟著裝進 ~/.omos，否則刪掉解壓資料夾之後就不見了
   C.check("skills 在 PAYLOAD_ENTRIES 裡（會跟著安裝）",

@@ -485,3 +485,10 @@ skills 在 PAYLOAD_ENTRIES 裡（會跟著安裝）
 history 攤得出關帳是哪個 surface 提交的
 還沒關帳的週期 committed_by 為空
 committed_by 分得出 CLI 與 MCP（兩個值不同）
+B1 無 source checkout：MCP 回傳完整 resource，不只識別碼
+B2 無 source checkout：capture 後能讀回 PROPOSED 原文
+B3 Inbox 的 durable kind 直接讀契約單一來源
+B3 Inbox 的 transient kind 也直接讀契約單一來源
+B5 review due 顯示完整 candidate ref 與可讀內容
+B5 人工摘錄安全轉義 ESC／C0／DEL／C1 控制字元
+B5 排程整份 stdout／stderr 不含私密摘錄或 Candidate 明細
