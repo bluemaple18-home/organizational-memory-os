@@ -21,6 +21,7 @@
 
 require "time"
 require_relative "evidence_snapshot"
+require_relative "capture_source"
 require_relative "runtime"
 
 module OMOS
@@ -87,8 +88,22 @@ module OMOS
       raise EvidenceSnapshot::Rejected.new("INBOX_TENANT_ID_MALFORMED", tenant_id.inspect)
     end
 
+    # CLI 入口（薄殼）。真正的流程在 `import_source`，**兩條路共用**。
     def import(runtime, store_path, source_path, memory_kind: nil, owner_ref:, tenant_id:,
-               surface: Runtime::SURFACES[:cli], now: Time.now.utc)
+               surface: Runtime::SURFACES[:cli], binding: nil, now: Time.now.utc)
+      import_source(runtime, store_path, CaptureSource::Build.from_path(source_path),
+                    memory_kind: memory_kind, owner_ref: owner_ref, tenant_id: tenant_id,
+                    surface: surface, binding: binding, now: now)
+    end
+
+    # 共用核心。檔案與文字只差在 `source` 怎麼建（切分文件 §4.6）。
+    #
+    # **授權在 capture 之前。** 原本的順序是驗身分 → capture（落磁碟）→
+    # write_row（第一次 authorize!），也就是授權發生在內容已經被快照之後。
+    # MCP capture 不能那樣——會變成「先存下來再問准不准」。
+    def import_source(runtime, store_path, source, memory_kind: nil, owner_ref:, tenant_id:,
+                      surface: Runtime::SURFACES[:cli], binding: nil, now: Time.now.utc)
+      runtime.authorize_capture!(surface: surface, binding: binding)
       # 身分與 kind 的檢查都在 capture **之前**：打錯字或夾帶一個預設不長存的 kind，
       # 都不該讓內容先被收進來。缺 kind（還沒決定）與 kind 錯誤（決定錯了）
       # 是兩回事——前者保留 snapshot 等使用者補，後者連收都不收。
@@ -106,7 +121,8 @@ module OMOS
       end
 
       envelope, snapshot_replayed =
-        EvidenceSnapshot.capture(store_path, source_path, owner_ref: owner_ref,
+        EvidenceSnapshot.capture(store_path, source, owner_ref: owner_ref,
+                                 capture_surface: surface,
                                                          tenant_id: tenant_id, now: now)
       digest = envelope.fetch("content_sha256")
 
@@ -124,11 +140,13 @@ module OMOS
       # 自己的 link，反過來寫會被 evaluator 當場擋下。
       link = runtime.write_row(kind: "MemorySupportLink",
                                resource: link_body(link_id, candidate_id, envelope),
-                               idempotency_key: "inbox-link-#{digest}", surface: surface)
+                               idempotency_key: "inbox-link-#{digest}", surface: surface,
+                               binding: binding)
       cand = runtime.write_row(kind: "PersonalMemoryCandidate",
                                resource: candidate_body(candidate_id, link_id, envelope,
                                                         kind, store_path),
-                               idempotency_key: "inbox-candidate-#{digest}", surface: surface)
+                               idempotency_key: "inbox-candidate-#{digest}", surface: surface,
+                               binding: binding)
 
       { status: "CANDIDATE_PROPOSED", candidate_id: candidate_id, link_id: link_id,
         evidence_ref: envelope["evidence_ref"], content_sha256: digest,

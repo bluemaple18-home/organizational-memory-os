@@ -438,6 +438,141 @@ Dir.mktmpdir("omos-3a") do |dir|
     rt.read_rows_projected(surface: mcp, identity: me, binding: nil)
   end
 
+  # --- B2 接點：capture 前授權 ＋ 共用 capture source ---
+  #
+  # 這兩個接點是 B2 的前置（切分文件 §4.6）。B 線不得自己造授權邏輯，
+  # 那會是第二份 authority。
+  #
+  # **授權必須在 capture 之前。** 原本的順序是驗身分 → EvidenceSnapshot
+  # .capture（內容落磁碟）→ write_row（第一次 authorize!），也就是授權發生在
+  # 內容已經被快照之後。以**磁碟上有沒有留下 snapshot** 觀測，不看原始碼長相。
+  Dir.mktmpdir("omos-3a-capture") do |cap_dir|
+    cap_store = File.join(cap_dir, "cap.db")
+    cap_rt = OMOS::Runtime.open(cap_store)
+    note = File.join(cap_dir, "note.md")
+    File.write(note, "# 決策
+
+改用 WAL。
+")
+    snap_root = -> { OMOS::EvidenceSnapshot.root(cap_store) }
+    snap_count = -> { Dir.exist?(snap_root.call) ? Dir.children(snap_root.call).size : 0 }
+
+    # 授權失敗時：連 snapshot 都不該留下
+    before_snap = snap_count.call
+    cap_refused = begin
+      OMOS::Inbox.import(cap_rt, cap_store, note, memory_kind: "DECISION",
+                         owner_ref: F::EMP, tenant_id: F::TENANT,
+                         surface: "HTTP_TUNNEL")
+      "沒擋"
+    rescue OMOS::Runtime::Rejected => e
+      e.code
+    end
+    C.check("capture 前授權：非法 surface 被拒", cap_refused,
+            cap_refused == "PMR_SURFACE_FORBIDDEN")
+    C.check("capture 前授權：被拒時磁碟上沒有留下 evidence snapshot",
+            "#{before_snap} → #{snap_count.call}", snap_count.call == before_snap)
+
+    # CLI 宣稱 binding 也要在 capture 前擋掉
+    cap_refused2 = begin
+      OMOS::Inbox.import(cap_rt, cap_store, note, memory_kind: "DECISION",
+                         owner_ref: F::EMP, tenant_id: F::TENANT,
+                         surface: CLI, binding: { "executor_ref" => "Codex" })
+      "沒擋"
+    rescue OMOS::Runtime::Rejected => e
+      e.code
+    end
+    C.check("capture 前授權：CLI 宣稱 binding 被拒", cap_refused2,
+            cap_refused2 == "PMR_CLI_OPERATION_CLAIMS_HOST_BINDING")
+    C.check("capture 前授權：CLI 宣稱 binding 被拒時也沒有 snapshot",
+            snap_count.call.to_s, snap_count.call == before_snap)
+
+    # 合法路徑仍然走得通（對照組：上面兩條不是因為整條路壞掉才過）
+    ok = OMOS::Inbox.import(cap_rt, cap_store, note, memory_kind: "DECISION",
+                            owner_ref: F::EMP, tenant_id: F::TENANT, surface: CLI)
+    C.check("capture 前授權：合法 CLI import 仍然成功（對照組）",
+            ok.is_a?(Hash) ? ok.keys.sort.inspect : ok.to_s,
+            snap_count.call == before_snap + 1)
+
+    # 共用 capture source：文字與檔案走同一條路
+    text_src = OMOS::CaptureSource::Build.from_text(
+      "# 文字來源
+
+由 MCP 送進來。
+", profile: "MARKDOWN_TEXT_V1",
+      provenance: { "executor_ref" => "Claude Code", "executor_session_ref" => "s-cap" }
+    )
+    text_result = OMOS::Inbox.import_source(
+      cap_rt, cap_store, text_src, memory_kind: "DECISION",
+      owner_ref: F::EMP, tenant_id: F::TENANT, surface: OMOS::Runtime::SURFACES[:mcp],
+      binding: mcp_binding
+    )
+    C.check("共用 capture source：文字來源建得出 Candidate（與檔案同一條路）",
+            text_result.is_a?(Hash) ? text_result[:candidate_id].to_s[0, 46] : text_result.to_s,
+            text_result.is_a?(Hash) && text_result[:candidate_id].to_s.start_with?(
+              "urn:omos:personal-memory:candidate:"
+            ))
+    env_dir = Dir.children(snap_root.call).map { |d| File.join(snap_root.call, d) }
+                 .find { |d| JSON.parse(File.read(File.join(d, "envelope.json")))
+                                 .dig("origin", "kind") == "MCP_TEXT" }
+    env = JSON.parse(File.read(File.join(env_dir, "envelope.json")))
+    C.check("共用 capture source：envelope 記下 MCP provenance（不是檔名）",
+            env["origin"].slice("kind", "executor_ref", "capture_surface").inspect,
+            env.dig("origin", "kind") == "MCP_TEXT" &&
+            env.dig("origin", "executor_ref") == "Claude Code" &&
+            env.dig("origin", "capture_surface") == OMOS::Runtime::SURFACES[:mcp])
+    C.check("共用 capture source：capture_surface 不再寫死成 LOCAL_CLI_IMPORT",
+            File.read(File.join(OMOS::Contract::ARTIFACT_ROOT,
+                                "lib/omos/evidence_snapshot.rb"))
+                .include?('"capture_surface" => "LOCAL_CLI_IMPORT"').to_s,
+            !File.read(File.join(OMOS::Contract::ARTIFACT_ROOT,
+                                 "lib/omos/evidence_snapshot.rb"))
+                 .include?('"capture_surface" => "LOCAL_CLI_IMPORT"'))
+
+    # provenance 缺漏一律拒絕（B 線不得用空值湊過去）
+    %w[executor_ref executor_session_ref].each do |field|
+      bad_prov = { "executor_ref" => "Claude Code",
+                   "executor_session_ref" => "s-cap" }.reject { |k, _| k == field }
+      code = begin
+        OMOS::CaptureSource::Build.from_text("x", profile: "PLAIN_TEXT_V1",
+                                             provenance: bad_prov)
+        "沒擋"
+      rescue OMOS::EvidenceSnapshot::Rejected => e
+        e.code
+      end
+      C.check("共用 capture source：provenance 缺 #{field} 即拒絕", code,
+              code == "INBOX_CAPTURE_PROVENANCE_INCOMPLETE")
+    end
+    bad_profile = begin
+      OMOS::CaptureSource::Build.from_text("x", profile: "HTML_V1",
+                                           provenance: { "executor_ref" => "a",
+                                                         "executor_session_ref" => "b" })
+      "沒擋"
+    rescue OMOS::EvidenceSnapshot::Rejected => e
+      e.code
+    end
+    C.check("共用 capture source：未支援的 profile 即拒絕（不猜）", bad_profile,
+            bad_profile == "INBOX_UNSUPPORTED_FORMAT")
+
+    # 跨種類同內容要衝突：不得靜默混用來源識別
+    same_text = File.read(note)
+    cross = begin
+      OMOS::Inbox.import_source(
+        cap_rt, cap_store,
+        OMOS::CaptureSource::Build.from_text(
+          same_text, profile: "MARKDOWN_TEXT_V1",
+          provenance: { "executor_ref" => "Claude Code", "executor_session_ref" => "s-x" }
+        ),
+        memory_kind: "DECISION", owner_ref: F::EMP, tenant_id: F::TENANT,
+        surface: OMOS::Runtime::SURFACES[:mcp], binding: mcp_binding
+      )
+      "沒擋"
+    rescue OMOS::EvidenceSnapshot::Rejected => e
+      e.code
+    end
+    C.check("共用 capture source：相同內容跨來源種類要報衝突（不靜默混用）",
+            cross, cross == "INBOX_EVIDENCE_SOURCE_CONFLICT")
+  end
+
   # --- 治理：被拒絕的寫入不得落地（直接查資料表）---
   #
   # **載具換掉了。** 這幾條原本拿 `write_row_via` 寫 Record 當載具，

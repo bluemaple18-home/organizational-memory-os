@@ -36,6 +36,18 @@ R1 ReadTool 回覆裡沒有別人的列（tuple projection 走到 MCP 端）
 被拒絕的 projected read 不留 STORE_READ（三種拒絕各一次）
 R6 非法 surface 仍被既有授權拒絕
 R6 缺 binding 仍被既有授權拒絕
+capture 前授權：非法 surface 被拒
+capture 前授權：被拒時磁碟上沒有留下 evidence snapshot
+capture 前授權：CLI 宣稱 binding 被拒
+capture 前授權：CLI 宣稱 binding 被拒時也沒有 snapshot
+capture 前授權：合法 CLI import 仍然成功（對照組）
+共用 capture source：文字來源建得出 Candidate（與檔案同一條路）
+共用 capture source：envelope 記下 MCP provenance（不是檔名）
+共用 capture source：capture_surface 不再寫死成 LOCAL_CLI_IMPORT
+共用 capture source：provenance 缺 executor_ref 即拒絕
+共用 capture source：provenance 缺 executor_session_ref 即拒絕
+共用 capture source：未支援的 profile 即拒絕（不猜）
+共用 capture source：相同內容跨來源種類要報衝突（不靜默混用）
 evaluator：無 support link 的 Record 本體不合契約
 evaluator：未驗證的 Record 本體不合契約
 非 UUIDv7 的 row id 被拒

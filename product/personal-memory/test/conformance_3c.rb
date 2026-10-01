@@ -1906,11 +1906,13 @@ Dir.mktmpdir("omos-3c-a-inbox-repair02") do |dir|
   File.write(rival_src, File.read(raced_src))
 
   planted = lambda do
-    OMOS::EvidenceSnapshot.capture(store, rival_src,
+    OMOS::EvidenceSnapshot.capture(store, OMOS::CaptureSource::Build.from_path(rival_src),
+                                   capture_surface: cli_surface,
                                    owner_ref: "urn:omos:employee:emp-B", tenant_id: "t-B")
   end
   race_code = caught.call do
-    OMOS::EvidenceSnapshot.capture(store, raced_src, owner_ref: owner, tenant_id: "t-A",
+    OMOS::EvidenceSnapshot.capture(store, OMOS::CaptureSource::Build.from_path(raced_src),
+                                   capture_surface: cli_surface, owner_ref: owner, tenant_id: "t-A",
                                                      before_rename: planted)
   end
   C.check("P1-2 輸掉 rename 的一方不得靜默採用對方的 envelope", race_code.to_s,
@@ -1930,7 +1932,8 @@ Dir.mktmpdir("omos-3c-a-inbox-repair02") do |dir|
 
   # 同 provenance 的 race 才是真重放
   same_code = caught.call do
-    OMOS::EvidenceSnapshot.capture(store, rival_src, owner_ref: "urn:omos:employee:emp-B",
+    OMOS::EvidenceSnapshot.capture(store, OMOS::CaptureSource::Build.from_path(rival_src),
+                                   capture_surface: cli_surface, owner_ref: "urn:omos:employee:emp-B",
                                                      tenant_id: "t-B")
   end
   C.check("P1-2 同 provenance 的既有 snapshot 仍正常重放", same_code.to_s, same_code.nil?)
@@ -1949,7 +1952,8 @@ Dir.mktmpdir("omos-3c-a-inbox-repair02") do |dir|
       barrier.pop                       # 兩條都就位才一起衝
       results << begin
         env, replayed = OMOS::EvidenceSnapshot.capture(
-          store, tmp_src, owner_ref: owner, tenant_id: "t-A"
+          store, OMOS::CaptureSource::Build.from_path(tmp_src),
+          capture_surface: cli_surface, owner_ref: owner, tenant_id: "t-A"
         )
         [:ok, env["content_sha256"], replayed]
       rescue StandardError => e

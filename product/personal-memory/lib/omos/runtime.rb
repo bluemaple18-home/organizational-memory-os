@@ -125,6 +125,22 @@ module OMOS
       res["employee_owner_ref"] == tuple[:owner] && res["tenant_id"] == tuple[:tenant]
     end
 
+    # capture **之前**的授權入口。
+    #
+    # 為什麼需要一個具名的公開入口：`Inbox.import` 原本的順序是
+    # 驗身分 → `EvidenceSnapshot.capture`（內容落磁碟）→ `write_row`
+    # （第一次 `authorize!`）。也就是**授權發生在內容已經被快照之後**。
+    #
+    # CLI 走這條沒事（`LOCAL_CLI` 本來就不需要 binding），但 MCP capture
+    # 會變成「先存下來再問准不准」。B2 因此需要一個能在 capture 前呼叫的
+    # 授權入口，而且**不得在 B 線自己造**——那會是第二份 authority。
+    #
+    # `authorize!` 是 private，這支是它唯一的公開別名，不加任何新判定。
+    def authorize_capture!(surface:, binding: nil)
+      authorize!(surface, binding)
+      nil
+    end
+
     # --- 寫入路徑 --------------------------------------------------------
 
     # Record materialization 入口。**目前一律 fail closed。**

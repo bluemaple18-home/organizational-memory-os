@@ -54,20 +54,19 @@ module OMOS
     # rollback(fail_before_receipt:) 同一做法。用途：讓 conformance 能**確定性**
     # 重現「兩個 process 同時第一次 capture」——真實的跨 process race 無法在
     # 測試裡穩定製造，而這條路徑正是 review P1-2 的缺陷所在。
-    def capture(store_path, source_path, owner_ref:, tenant_id:, now: Time.now.utc,
-                before_rename: nil)
-      ext = File.extname(source_path).downcase
-      unless SUPPORTED_EXTENSIONS.include?(ext)
-        raise Rejected.new("INBOX_UNSUPPORTED_FORMAT",
-                           "#{ext.empty? ? "（無副檔名）" : ext}；v1 只收 #{SUPPORTED_EXTENSIONS.join("／")}")
-      end
-      raise Rejected.new("INBOX_SOURCE_UNREADABLE", source_path) unless File.file?(source_path) && File.readable?(source_path)
-
-      bytes = File.binread(source_path)
-      raise Rejected.new("INBOX_SOURCE_EMPTY", source_path) if bytes.empty?
+    # `source` 是 `CaptureSource`（檔案與文字共用）。
+    #
+    # 原本這支從 `source_path` 推導副檔名、profile 與檔名。文字來源沒有路徑，
+    # 所以那三件事移到 `CaptureSource::Build`，**兩條路共用同一張 profile 表**。
+    # 這裡只負責快照本身。
+    def capture(store_path, source, owner_ref:, tenant_id:, capture_surface:,
+                now: Time.now.utc, before_rename: nil)
+      bytes = source.bytes
+      source_label = source.origin["original_filename"] || source.origin["kind"]
+      raise Rejected.new("INBOX_SOURCE_EMPTY", source_label) if bytes.empty?
 
       text = bytes.dup.force_encoding(Encoding::UTF_8)
-      raise Rejected.new("INBOX_SOURCE_NOT_UTF8", source_path) unless text.valid_encoding?
+      raise Rejected.new("INBOX_SOURCE_NOT_UTF8", source_label) unless text.valid_encoding?
 
       digest = digest_of(bytes)
       dir = dir_for(store_path, digest)
@@ -83,23 +82,21 @@ module OMOS
       # 不同 provenance 一律 fail closed，而且分開兩個錯誤碼：owner/tenant
       # 不同是身分問題（嚴重），source 路徑不同是來源問題（通常是改名）。
       # 兩者都不靜默採用第一份。
-      existing = adopt_existing(envelope_path, owner_ref, tenant_id, source_path)
+      existing = adopt_existing(envelope_path, owner_ref, tenant_id, source)
       return [existing, true] unless existing.nil?
 
       envelope = {
         "evidence_ref" => evidence_ref(digest),
         "source_anchor_ref" => source_anchor_ref(digest),
-        "source_anchor_profile" => ext == ".md" ? "MARKDOWN_TEXT_V1" : "PLAIN_TEXT_V1",
+        "source_anchor_profile" => source.profile,
         "tenant_id" => tenant_id,
         "employee_owner_ref" => owner_ref,
         "content_sha256" => digest,
         "byte_size" => bytes.bytesize,
         "captured_at" => now.utc.iso8601,
-        "origin" => {
-          "original_filename" => File.basename(source_path),
-          "original_path" => File.expand_path(source_path),
-          "capture_surface" => "LOCAL_CLI_IMPORT"
-        },
+        # `capture_surface` 原本寫死成 LOCAL_CLI_IMPORT。MCP capture 進來之後
+        # 那會是錯的來源識別，所以改由呼叫端傳入真實 surface。
+        "origin" => source.to_origin.merge("capture_surface" => capture_surface),
         "admission" => {
           "capture_scope" => "EMPLOYEE_PRIVATE",
           "consent_basis" => "EMPLOYEE_SELF_SUPPLIED",
@@ -132,7 +129,7 @@ module OMOS
         # 正確做法是走**同一個** adopt_existing——採用既有那份的前提永遠是
         # provenance 相同，不因為「我是輸的那一方」而放寬。
         FileUtils.rm_rf(tmp)
-        adopted = adopt_existing(envelope_path, owner_ref, tenant_id, source_path)
+        adopted = adopt_existing(envelope_path, owner_ref, tenant_id, source)
         raise Rejected.new("INBOX_EVIDENCE_RACE_UNRESOLVED", dir) if adopted.nil?
 
         return [adopted, true]
@@ -146,15 +143,15 @@ module OMOS
 
     # 採用既有 snapshot 的**唯一**入口。存在且 provenance 相同才算重放；
     # provenance 不同一律 raise；不存在回 nil 讓呼叫端自己決定。
-    def adopt_existing(envelope_path, owner_ref, tenant_id, source_path)
+    def adopt_existing(envelope_path, owner_ref, tenant_id, source)
       return nil unless File.file?(envelope_path)
 
       existing = JSON.parse(File.read(envelope_path))
-      assert_same_provenance!(existing, owner_ref, tenant_id, source_path)
+      assert_same_provenance!(existing, owner_ref, tenant_id, source)
       existing
     end
 
-    def assert_same_provenance!(existing, owner_ref, tenant_id, source_path)
+    def assert_same_provenance!(existing, owner_ref, tenant_id, source)
       if existing["employee_owner_ref"] != owner_ref || existing["tenant_id"] != tenant_id
         raise Rejected.new(
           "INBOX_EVIDENCE_OWNER_CONFLICT",
@@ -163,13 +160,25 @@ module OMOS
         )
       end
 
-      expected = File.expand_path(source_path)
-      return if existing.dig("origin", "original_path") == expected
+      # 內容相同時要不要採用既有快照，看來源識別是否一致。
+      #
+      # **檔案的規則與修正前完全相同**：`original_path` 必須相符，否則就是
+      # 「相同內容來自不同檔案」，報衝突。
+      #
+      # 文字來源**沒有路徑可比**。同一則筆記被 capture 兩次應該採用既有快照
+      # （digest 相同），所以同為 MCP_TEXT 就採用。但**跨種類一律衝突**：
+      # 同樣的內容先用檔案匯入、再用 MCP 送進來，來源識別不同，不該靜默混用。
+      incoming = source.origin
+      existing_origin = existing["origin"] || {}
+      if existing_origin["kind"] == incoming["kind"]
+        return true unless incoming["kind"] == "FILE"
+        return true if existing_origin["original_path"] == incoming["original_path"]
+      end
 
       raise Rejected.new(
         "INBOX_EVIDENCE_SOURCE_CONFLICT",
-        "相同內容已由 #{existing.dig("origin", "original_path")} 匯入；" \
-        "本次來源是 #{expected}"
+        "相同內容已由 #{existing_origin["original_path"] || existing_origin["kind"]} 匯入；" \
+        "本次來源是 #{incoming["original_path"] || incoming["kind"]}"
       )
     end
 
