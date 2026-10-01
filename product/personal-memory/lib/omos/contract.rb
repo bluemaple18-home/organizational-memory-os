@@ -176,17 +176,6 @@ module OMOS
 
     # Runtime 的授權閘走這支——只認已交付的 Host。純形狀比對要用
     # binding_shape_bindings，不要圖方便共用這一支。
-    # 某個 visibility scope 的 default_readers。
-    #
-    # **不自己列舉角色**——一律讀 ownership_visibility_contract。
-    # 未知或 nil 的 scope 回空集合，呼叫端因此 fail closed。
-    def readers_for(scope)
-      return [] if scope.nil?
-
-      (spec.dig("ownership_visibility_contract", "visibility_scopes", scope,
-                "default_readers") || []).freeze
-    end
-
     # 把 ownership mode 轉成 visibility scope。
     #
     # 產品的列把 **mode**（`EMPLOYEE_PRIVATE`）寫在 `visibility_scope` 欄位裡，
