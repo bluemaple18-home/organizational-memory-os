@@ -45,34 +45,78 @@ Dir.mktmpdir("omos-3a") do |dir|
   C.check("schema_version 由 migration 鏈產生", store.schema_version, store.schema_version == "0.1.0")
   C.check("migration receipt 已寫入", store.migration_receipts.size, store.migration_receipts.size == 1)
 
-  # --- 正常寫入，並以實際資料表讀回 ---
+  # --- A1：generic write **不得**建立 PersonalMemoryRecord ---
+  #
+  # 這一條退休了原本的「正常寫入」正例。修正前它是綠的，而且 record_body 填的
+  # verification_receipt_ref / personal_acceptance_ref 是憑空字串、寫入前也
+  # 沒有建立任何 Candidate——evaluator 只做 present? 不解析。那條路徑等於讓
+  # 任何呼叫端自己宣告「已驗證、已接受」。
   rt.write_row(kind: "MemorySupportLink", resource: F.link_body(L1, R1), idempotency_key: "k-l1", surface: CLI)
-  rt.write_row(kind: "PersonalMemoryRecord", resource: F.record_body(R1, L1), idempotency_key: "k-1", surface: CLI)
+  C.expect_rejected("generic write 不得建立 PersonalMemoryRecord",
+                    "PMR_RECORD_REQUIRES_MATERIALIZER", store) do
+    rt.write_row(kind: "PersonalMemoryRecord", resource: F.record_body(R1, L1),
+                 idempotency_key: "k-1", surface: CLI)
+  end
+
+  # 合法路徑（materializer 專用入口）仍要能寫進去，否則上面那條證明不了
+  # 「被擋的是 generic write」而不是「Record 整個寫不進去」。
+  rt.write_row_via(via: OMOS::Runtime::MATERIALIZER_VIA,
+                   kind: "PersonalMemoryRecord", resource: F.record_body(R1, L1),
+                   idempotency_key: "k-1", surface: CLI)
   row_in_db = store.db.get_first_value("SELECT kind FROM memory_rows WHERE row_id = ?", [R1])
-  C.check("寫入後以 SELECT 從實際資料表讀回", row_in_db.to_s, row_in_db == "PersonalMemoryRecord")
+  C.check("經 materializer 入口寫入後以 SELECT 從實際資料表讀回", row_in_db.to_s,
+          row_in_db == "PersonalMemoryRecord")
+  C.expect_rejected("materializer 入口的 via 不對一律拒絕",
+                    "PMR_RECORD_WRITE_VIA_INVALID", store) do
+    rt.write_row_via(via: :i_am_the_model, kind: "PersonalMemoryRecord",
+                     resource: F.record_body(R2, L2), idempotency_key: "k-via", surface: CLI)
+  end
+
+  # A1 的結構面：**產品碼裡不得有第三個 Record 寫入點。**
+  #
+  # 上面兩條證明閘門現在擋得住；這一條守的是**未來**——有人為了方便在別的地方
+  # 再開一條 write_row_via，閘門就等於沒有。
+  lib_root = File.join(OMOS::Contract::ARTIFACT_ROOT, "lib")
+  via_sites = Dir[File.join(lib_root, "**/*.rb")].flat_map do |file|
+    File.readlines(file).each_with_index.filter_map do |line, i|
+      next unless line.include?("write_row_via") || line.include?("write_row_unchecked")
+      next if line.strip.start_with?("#")
+
+      "#{file.sub("#{lib_root}/", "")}:#{i + 1}"
+    end
+  end
+  # runtime.rb 自己的定義與內部呼叫不算；允許的外部呼叫點只有 materializer。
+  outside = via_sites.reject { |x| x.start_with?("omos/runtime.rb:", "omos/materializer.rb:") }
+  C.check("產品碼裡沒有第三個 Record 寫入點（只有 runtime 定義與 materializer）",
+          outside.inspect, outside.empty?)
+  C.check("public write_row 仍然擋得住 Record（錯碼不得被改掉）",
+          File.read(File.join(lib_root, "omos/runtime.rb"))
+              .include?("PMR_RECORD_REQUIRES_MATERIALIZER").to_s,
+          File.read(File.join(lib_root, "omos/runtime.rb"))
+              .include?("PMR_RECORD_REQUIRES_MATERIALIZER"))
 
   # --- 治理：被拒絕的寫入不得落地（直接查資料表）---
   before = store.db.get_first_value("SELECT COUNT(*) FROM memory_rows")
 
   C.expect_rejected("無 support link 的本體被拒", "PMR_ROW_RESOURCE_FAILS_RESOURCE_CONTRACT", store) do
     body = F.record_body(R2, L2).merge("support_link_refs" => [])
-    rt.write_row(kind: "PersonalMemoryRecord", resource: body, idempotency_key: "k-bad1", surface: CLI)
+    rt.write_row_via(via: OMOS::Runtime::MATERIALIZER_VIA, kind: "PersonalMemoryRecord", resource: body, idempotency_key: "k-bad1", surface: CLI)
   end
   C.expect_rejected("未驗證／未接受的本體被拒", "PMR_ROW_RESOURCE_FAILS_RESOURCE_CONTRACT", store) do
     body = F.record_body(R2, L1)
     body["governance"] = body["governance"].merge("verification_status" => "NOT_CHECKED")
-    rt.write_row(kind: "PersonalMemoryRecord", resource: body, idempotency_key: "k-bad2", surface: CLI)
+    rt.write_row_via(via: OMOS::Runtime::MATERIALIZER_VIA, kind: "PersonalMemoryRecord", resource: body, idempotency_key: "k-bad2", surface: CLI)
   end
   C.expect_rejected("非 UUIDv7 的 row id 被拒", "PMR_ROW_ID_NOT_MATCHING_ID_TEMPLATE", store) do
     bad = "urn:omos:personal-memory:record:01900000-0000-4000-8000-000000000009"
-    rt.write_row(kind: "PersonalMemoryRecord", resource: F.record_body(bad, L1), idempotency_key: "k-bad3", surface: CLI)
+    rt.write_row_via(via: OMOS::Runtime::MATERIALIZER_VIA, kind: "PersonalMemoryRecord", resource: F.record_body(bad, L1), idempotency_key: "k-bad3", surface: CLI)
   end
   C.expect_rejected("CLI 宣稱 host binding 被拒", "PMR_CLI_OPERATION_CLAIMS_HOST_BINDING", store) do
-    rt.write_row(kind: "PersonalMemoryRecord", resource: F.record_body(R2, L1), idempotency_key: "k-bad4",
+    rt.write_row_via(via: OMOS::Runtime::MATERIALIZER_VIA, kind: "PersonalMemoryRecord", resource: F.record_body(R2, L1), idempotency_key: "k-bad4",
                  surface: CLI, binding: { "executor_ref" => "Codex" })
   end
   C.expect_rejected("遠端 surface 被拒", "PMR_SURFACE_FORBIDDEN", store) do
-    rt.write_row(kind: "PersonalMemoryRecord", resource: F.record_body(R2, L1), idempotency_key: "k-bad5",
+    rt.write_row_via(via: OMOS::Runtime::MATERIALIZER_VIA, kind: "PersonalMemoryRecord", resource: F.record_body(R2, L1), idempotency_key: "k-bad5",
                  surface: "HTTP_TUNNEL")
   end
 
@@ -81,10 +125,10 @@ Dir.mktmpdir("omos-3a") do |dir|
 
   # --- idempotency 與不可變性 ---
   rt.write_row(kind: "MemorySupportLink", resource: F.link_body(L2, R2), idempotency_key: "k-l2", surface: CLI)
-  rt.write_row(kind: "PersonalMemoryRecord", resource: F.record_body(R2, L2), idempotency_key: "k-2",
+  rt.write_row_via(via: OMOS::Runtime::MATERIALIZER_VIA, kind: "PersonalMemoryRecord", resource: F.record_body(R2, L2), idempotency_key: "k-2",
                supersedes_ref: R1, surface: CLI)
   count_before_replay = store.db.get_first_value("SELECT COUNT(*) FROM memory_rows")
-  result = rt.write_row(kind: "PersonalMemoryRecord", resource: F.record_body(R2, L2), idempotency_key: "k-2",
+  result = rt.write_row_via(via: OMOS::Runtime::MATERIALIZER_VIA, kind: "PersonalMemoryRecord", resource: F.record_body(R2, L2), idempotency_key: "k-2",
                         supersedes_ref: R1, surface: CLI)
   count_after_replay = store.db.get_first_value("SELECT COUNT(*) FROM memory_rows")
   C.check("逐欄相同的重放是 no-op（不產生第二列）",
@@ -92,14 +136,14 @@ Dir.mktmpdir("omos-3a") do |dir|
         result[:replayed] && count_before_replay == count_after_replay)
 
   C.expect_rejected("同 id 同 key 但改動 supersedes_ref 被拒", "PMR_IN_PLACE_ROW_OVERWRITE", store) do
-    rt.write_row(kind: "PersonalMemoryRecord", resource: F.record_body(R2, L2), idempotency_key: "k-2", surface: CLI)
+    rt.write_row_via(via: OMOS::Runtime::MATERIALIZER_VIA, kind: "PersonalMemoryRecord", resource: F.record_body(R2, L2), idempotency_key: "k-2", surface: CLI)
   end
   # 先把合法的 support link 寫進去（這一筆本來就該落地），
   # 再單獨驗「第二次取代」那一筆被拒且不落地——共用的 expect_rejected 會
   # 同時斷言資料表筆數不變，所以合法寫入不能放在 block 內。
   rt.write_row(kind: "MemorySupportLink", resource: F.link_body(L3, R3), idempotency_key: "k-l3", surface: CLI)
   C.expect_rejected("同一列被第二次取代被拒", "PMR_SUPERSEDES_TARGET_ALREADY_SUPERSEDED", store) do
-    rt.write_row(kind: "PersonalMemoryRecord", resource: F.record_body(R3, L3),
+    rt.write_row_via(via: OMOS::Runtime::MATERIALIZER_VIA, kind: "PersonalMemoryRecord", resource: F.record_body(R3, L3),
                  idempotency_key: "k-3", supersedes_ref: R1, surface: CLI)
   end
 

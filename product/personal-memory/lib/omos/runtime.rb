@@ -57,7 +57,50 @@ module OMOS
 
     # --- 寫入路徑 --------------------------------------------------------
 
+    # 只有 materializer 能走的合法建立路徑。
+    #
+    # `write_row` 是公開入口，**不接受 PersonalMemoryRecord**（見下）。Record 的
+    # 唯一合法來源是 Candidate → materializer，而 materializer 需要一條能真的
+    # 寫進去的路。這支就是那條路，以 `via:` 做來源宣告。
+    #
+    # `via:` 不是安全機制——呼叫端當然可以自己填。真正的保護是 A3／A4：
+    # materializer 會要求 receipt 解析得到、綁定正確、未被重放。這裡只負責
+    # **讓「誰在寫 Record」在原始碼層看得見**，conformance 另有斷言檢查
+    # 除了 materializer 與測試之外沒有第三個呼叫點。
+    MATERIALIZER_VIA = :materializer
+
+    def write_row_via(via:, kind:, resource:, idempotency_key:, surface:,
+                      supersedes_ref: nil, binding: nil)
+      unless via == MATERIALIZER_VIA
+        raise Rejected.new("PMR_RECORD_WRITE_VIA_INVALID", via.inspect)
+      end
+
+      write_row_unchecked(kind: kind, resource: resource, idempotency_key: idempotency_key,
+                          surface: surface, supersedes_ref: supersedes_ref, binding: binding)
+    end
+
+    # A1（CARD 待開）：**generic write 不得建立 PersonalMemoryRecord。**
+    #
+    # 修正前任何呼叫端都能自己組一份 Record，把 governance.verification_status
+    # 與 acceptance_status 填成 PASS／ACCEPTED，再隨便填兩個 receipt ref
+    # ——evaluator 只做 `present?`，不解析。repo 自己的 conformance_3a 就是
+    # 這條路徑，而且當成**正常成功案例**在跑（見 test/support.rb 的 record_body）。
+    #
+    # Record 的唯一合法來源是 Candidate → verification → acceptance →
+    # materializer。materializer 完成之前，Record 一律 fail closed。
     def write_row(kind:, resource:, idempotency_key:, surface:, supersedes_ref: nil, binding: nil)
+      if kind == "PersonalMemoryRecord"
+        raise Rejected.new("PMR_RECORD_REQUIRES_MATERIALIZER",
+                           "PersonalMemoryRecord 只能由 Candidate → materializer 建立；" \
+                           "generic write 不得直接產生正式記憶")
+      end
+
+      write_row_unchecked(kind: kind, resource: resource, idempotency_key: idempotency_key,
+                          surface: surface, supersedes_ref: supersedes_ref, binding: binding)
+    end
+
+    def write_row_unchecked(kind:, resource:, idempotency_key:, surface:,
+                            supersedes_ref: nil, binding: nil)
       authorize!(surface, binding)
 
       identity_field = Contract.row_identity_field(kind)
