@@ -517,6 +517,14 @@ module OMOS
       2
     end
 
+    # 來源文字只能顯示，不能讓 ESC／C0／C1 控制終端。換行與 tab 壓成空格；
+    # 其餘控制字元顯式轉義，Store 的原始內容保持不變。
+    def review_display_text(value)
+      text = value.is_a?(String) ? value : JSON.generate(value)
+      text.gsub(/[\x00-\x08\x0b-\x1f\x7f-\u009f]/) { |char| format("\\u%04x", char.ord) }
+          .gsub(/\s+/, " ").strip
+    end
+
     # 任何寫入路徑，連「標記已讀」都沒有。
     def cmd_review(path, argv, opts, out, err)
       sub = argv.shift
@@ -543,9 +551,12 @@ module OMOS
           out.puts "0 due items"
         else
           out.puts "本週有 #{q[:items].size} 筆待 review："
+          # launchd 將 stdout 持久化至 schedule.log，只保留週期狀態與數量。
           q[:items].each do |i|
-            out.puts "  #{i["candidate_id"].split(":").last[0, 8]}  #{i["memory_kind"]}  #{i["created_at"]}"
-          end
+            out.puts "  #{review_display_text(i["memory_kind"])}  #{review_display_text(i["created_at"])}"
+            out.puts "    #{review_display_text(i["content"])}"
+            out.puts "    candidate: #{review_display_text(i["candidate_id"])}"
+          end unless opts[:scheduled_trigger]
         end
         out.puts "  通知: #{notified[:notified] ? "已送出" : "未送出（#{notified[:reason] || "失敗"}）"}" if notified
       end

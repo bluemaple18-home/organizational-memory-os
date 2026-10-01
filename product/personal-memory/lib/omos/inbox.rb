@@ -20,6 +20,7 @@
 #      snapshot 留著、Candidate 不生成。
 
 require "time"
+require_relative "contract"
 require_relative "evidence_snapshot"
 require_relative "capture_source"
 require_relative "runtime"
@@ -56,25 +57,17 @@ module OMOS
     OWNER_REF = %r{\Aurn:omos:[a-z0-9][a-z0-9-]*:[^\s:]+\z}
     TENANT_ID = /\A[^\s[:cntrl:]]+\z/
 
-    MEMORY_KINDS = %w[
-      WORK_PREFERENCE WORKING_STYLE DOMAIN_FACT DEFINITION RULE DECISION
-      LESSON PROCEDURE PROJECT_CONTEXT RELATIONSHIP_CONTEXT LONG_LIVED_CONSTRAINT
-    ].freeze
-
-    # 契約的 not_long_lived_memory_by_default：這些 kind 預設就不該成為長期
-    # 記憶，必須 fail closed。匯入是最容易夾帶它們的入口。
-    REFUSED_KINDS = %w[
-      CURRENT_TASK_STATUS ONE_OFF_COMMAND_OUTPUT TRANSIENT_OPEN_LOOP
-      TEMPORARY_BRANCH_OR_WORKTREE_STATE RUNTIME_COMPLETION_MESSAGE
-      UNVERIFIED_MODEL_SUGGESTION SHORT_LIVED_SCHEDULE
-    ].freeze
-
     # Candidate 的 content 只放**來源的可讀摘錄**，不放模型摘要——契約明寫
     # model_summary_as_support: forbidden。這裡取原文前若干字元，並在截斷時
     # 說清楚它被截斷了，免得看的人以為那就是全文。
     EXCERPT_LIMIT = 800
 
     module_function
+
+    # durable／transient kind 都直接讀契約，不在產品端保留第二份清單。
+    # 這也讓安裝 artifact 依既有 Contract 路徑使用自己隨附的治理版本。
+    def memory_kinds = Contract.spec.fetch("memory_kinds_phase_1")
+    def refused_kinds = Contract.spec.fetch("not_long_lived_memory_by_default")
 
     def validate_identity!(owner_ref, tenant_id)
       unless owner_ref.is_a?(String) && OWNER_REF.match?(owner_ref)
@@ -111,12 +104,12 @@ module OMOS
 
       kind = memory_kind.nil? ? nil : memory_kind.to_s.strip.upcase
       unless kind.nil? || kind.empty?
-        if REFUSED_KINDS.include?(kind)
+        if refused_kinds.include?(kind)
           raise EvidenceSnapshot::Rejected.new("INBOX_MEMORY_KIND_NOT_LONG_LIVED", kind)
         end
-        unless MEMORY_KINDS.include?(kind)
+        unless memory_kinds.include?(kind)
           raise EvidenceSnapshot::Rejected.new("INBOX_MEMORY_KIND_UNKNOWN",
-                                               "#{kind}；可用：#{MEMORY_KINDS.join(", ")}")
+                                               "#{kind}；可用：#{memory_kinds.join(", ")}")
         end
       end
 

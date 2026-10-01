@@ -1676,6 +1676,45 @@ Dir.mktmpdir("omos-3c-a-inbox") do |dir|
   C.group = nil
 end
 
+# B3：用隔離 store 證明 Inbox 的 durable kind 直接跟著契約變動，不能保留
+# 第二份常數。隔離是為了不改變上面既有 inbox 清單與 snapshot 數量的基準。
+Dir.mktmpdir("omos-3c-b3-contract-kinds") do |dir|
+  C.group = "A"
+  store = File.join(dir, "contract-kinds.db")
+  src = File.join(dir, "contract-only-kind.md")
+  File.write(src, "# 契約限定類型\n\n這筆只在測試注入的契約清單中存在。\n")
+  rt = OMOS::Runtime.open(store)
+  original_spec = OMOS::Contract.method(:spec)
+  changed_spec = Marshal.load(Marshal.dump(original_spec.call))
+  changed_spec["memory_kinds_phase_1"] += ["CONTRACT_ONLY_KIND"]
+  changed_spec["not_long_lived_memory_by_default"] += ["CONTRACT_ONLY_TRANSIENT"]
+  contract_kind_result = begin
+    OMOS::Contract.define_singleton_method(:spec) { changed_spec }
+    OMOS::Inbox.import(rt, store, src, memory_kind: "CONTRACT_ONLY_KIND",
+                                      owner_ref: Support::Fixtures::EMP, tenant_id: "t-acme")[:status]
+  rescue OMOS::EvidenceSnapshot::Rejected => e
+    e.code
+  ensure
+    OMOS::Contract.define_singleton_method(:spec, original_spec)
+  end
+  C.check("B3 Inbox 的 durable kind 直接讀契約單一來源", contract_kind_result,
+          contract_kind_result == "CANDIDATE_PROPOSED")
+  transient_result = begin
+    OMOS::Contract.define_singleton_method(:spec) { changed_spec }
+    OMOS::Inbox.import(rt, store, src, memory_kind: "CONTRACT_ONLY_TRANSIENT",
+                                      owner_ref: Support::Fixtures::EMP, tenant_id: "t-acme")
+    nil
+  rescue OMOS::EvidenceSnapshot::Rejected => e
+    e.code
+  ensure
+    OMOS::Contract.define_singleton_method(:spec, original_spec)
+  end
+  C.check("B3 Inbox 的 transient kind 也直接讀契約單一來源", transient_result,
+          transient_result == "INBOX_MEMORY_KIND_NOT_LONG_LIVED")
+  rt.store.close
+  C.group = nil
+end
+
 # --- Slice A｜個人身分解析（Owner 裁決 2026-09-21）---
 #
 #   明確參數 > install receipt 保存的 > （測試／暫時相容）環境變數 > fail closed
@@ -2259,6 +2298,18 @@ Dir.mktmpdir("omos-3c-a-schedule") do |dir|
   # SSP-295 local-only pilot：不新增 uploader／trigger state file。launchd 本來就
   # 把 stdout 寫進 schedule.log，所以只需要一行結構化 marker，再由本機
   # `review receipt` 組 content-free projection 讓 pilot 使用者手動貼回。
+  readable_src = File.join(dir, "readable-due.md")
+  readable_text = "這是 review due 必須直接顯示的決策內容"
+  controls = "\e[2J\e]0;偽造標題\a\b\r\u007f\u009b31m"
+  File.write(readable_src, "# 可讀決策\n\n#{readable_text}\n#{controls}\n")
+  readable_rt = OMOS::Runtime.open(store)
+  readable_item = OMOS::Inbox.import(
+    readable_rt, store, readable_src, memory_kind: "DECISION",
+    owner_ref: Support::Fixtures::EMP, tenant_id: "t-acme",
+    now: Time.now - (14 * 86_400)
+  )
+  readable_rt.store.close
+
   manual_out = StringIO.new
   manual_err = StringIO.new
   manual_code = OMOS::CLI.run(["review", "due", "--store", store, "--home", home],
@@ -2266,6 +2317,15 @@ Dir.mktmpdir("omos-3c-a-schedule") do |dir|
   C.check("pilot observability：人工 review due 不產生 scheduled-trigger marker",
           manual_out.string.lines.grep(/OMOS_SCHEDULE_TRIGGER/).inspect,
           manual_code == 0 && !manual_out.string.include?(OMOS::Schedule::TRIGGER_LOG_PREFIX))
+  C.check("B5 review due 顯示完整 candidate ref 與可讀內容",
+          manual_out.string.lines.grep(/candidate:|可讀決策/).join.strip,
+          manual_out.string.include?(readable_item[:candidate_id]) &&
+          manual_out.string.include?(readable_text))
+  C.check("B5 人工摘錄安全轉義 ESC／C0／DEL／C1 控制字元", "",
+          manual_code == 0 &&
+          !manual_out.string.match?(/[\x00-\x09\x0b-\x1f\x7f-\u009f]/) &&
+          ["\\u001b[2J", "\\u001b]0;偽造標題\\u0007", "\\u0008",
+           "\\u000d", "\\u007f", "\\u009b31m"].all? { |s| manual_out.string.include?(s) })
 
   scheduled_out = StringIO.new
   scheduled_err = StringIO.new
@@ -2280,6 +2340,11 @@ Dir.mktmpdir("omos-3c-a-schedule") do |dir|
           marker_line.to_s.strip,
           scheduled_code == 0 && !marker_line.nil? &&
           marker_line.include?("review_period_id") && !marker_line.include?("candidate"))
+  C.check("B5 排程整份 stdout／stderr 不含私密摘錄或 Candidate 明細", "",
+          scheduled_code == 0 &&
+          [readable_text, "可讀決策", "偽造標題", readable_item[:candidate_id], "DECISION"].none? do |s|
+            (scheduled_out.string + scheduled_err.string).include?(s)
+          end)
 
   current_period = scheduled_out.string[/review period: (\S+)/, 1]
   week = current_period.to_s.split(":").last

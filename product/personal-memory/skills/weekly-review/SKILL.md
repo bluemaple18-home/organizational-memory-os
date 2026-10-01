@@ -50,9 +50,11 @@ closeout 把這週關掉。**不要這樣做。**
 omos-personal-memory review due
 ```
 
-拿到本期待回顧的清單。**接著把每一筆的內容真的讀出來**——內容在
-`~/.omos/personal-memory/evidence/<sha256>/raw.bin`，`review due` 給的
-前 8 碼就是那個資料夾名的開頭。
+拿到本期待回顧的清單。人工執行 `review due` 會直接列出可讀摘錄與完整
+Candidate URN，控制字元會以可見文字轉義。排程的 `--scheduled-trigger`
+僅輸出 marker、週期狀態與數量，避免私密內容進入持久 log。不要拿 Candidate ID
+猜 evidence snapshot 路徑。需要核對原始位元組時，目前還沒有由 Candidate
+直接開啟 snapshot 的產品入口；不得自行把兩種不同 ID 的前綴當成同一個值。
 
 有欠著的舊週期就一起處理：
 

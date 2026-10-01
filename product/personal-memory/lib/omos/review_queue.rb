@@ -157,6 +157,7 @@ module OMOS
 
         { "candidate_id" => r[:row_id],
           "memory_kind" => res["memory_kind"],
+          "content" => res.dig("content", "statement_or_structured_content"),
           "created_at" => res.dig("chronology", "created_at"),
           "employee_owner_ref" => res["employee_owner_ref"] }
       end
