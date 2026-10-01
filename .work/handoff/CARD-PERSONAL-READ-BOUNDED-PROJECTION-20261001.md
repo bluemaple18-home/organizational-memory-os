@@ -1,7 +1,7 @@
 # CARD｜Personal 讀取 — bounded projection（最小範圍）
 
 ```
-status                 待 Owner 裁決（未開始實作）
+status                 OWNER_SIGNED（2026-10-01，可實作 R1～R6；不得順帶實作 D1～D5）
 opened                 2026-10-01
 owner                  A 線
 blocks                 B1（personal_memory_read 回內容）

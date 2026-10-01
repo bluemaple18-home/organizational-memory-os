@@ -10,6 +10,25 @@ public write_row 仍然擋得住 Record（錯碼不得被改掉）
 record_body 省略 receipt keyword 必須 ArgumentError（不得有 permissive 預設）
 【已知缺口 A3 未完成】偽造 receipt 目前仍被接受（evaluator 只做 present?）
 支撐上一條的事實：evaluator 對 receipt 只做 present? 不解析
+R1 同 owner＋同 tenant 取得內容（含 resource，不只 kind／row_id）
+R2 不同 owner 的列不回
+R3 同 owner 但不同 tenant 的列不回（tuple 不可拆）
+沒宣告 owner／tenant 的列不回（fail closed，不是屬於任何人）
+resource 不是物件的列不回（JSON 陣列／null 也要 fail closed）
+同一 store 裡 tuple 相符的列仍回得出來（對照組）
+R4 identity 缺 employee_owner_ref 即拒絕（不得匿名讀取）
+R4 identity 缺 tenant_id 即拒絕（不得匿名讀取）
+R4 identity 缺 兩欄皆空 即拒絕（不得匿名讀取）
+R4 identity 不是 Hash 即拒絕
+R4 identity 欄位是空白字串即拒絕（不得用空字串當身分）
+R5 ReadTool schema 不暴露 owner／tenant（模型不得自填身分）
+R5 所有 MCP tool 的參數都不含 owner／tenant
+R5 mcp_server.rb 不得自己比對 tuple（projection 只留在 Runtime）
+R1 ReadTool 的實際回覆含 resource 內容（不只 kind／row_id）
+R1 ReadTool 回覆裡沒有別人的列（tuple projection 走到 MCP 端）
+沒有 install identity 時 ReadTool 明確拒絕（不降級成讀全部）
+R6 非法 surface 仍被既有授權拒絕
+R6 缺 binding 仍被既有授權拒絕
 無 support link 的本體被拒
 未驗證／未接受的本體被拒
 非 UUIDv7 的 row id 被拒

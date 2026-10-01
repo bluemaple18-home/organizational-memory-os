@@ -158,6 +158,9 @@ module Support
 
   module Fixtures
     EMP = "urn:omos:employee:emp-001"
+    # tenant 原本在兩個 body 裡各寫死一次；R3 要拿它當 tuple 的另一半，
+    # 所以抽成單一來源。
+    TENANT = "t-acme"
     CAND = "urn:omos:personal-memory:candidate:01900000-0000-7000-8000-0000000000c9"
 
     module_function
@@ -166,7 +169,7 @@ module Support
     def record_id(suffix) = "urn:omos:personal-memory:record:01900000-0000-7000-8000-0000000000#{suffix}"
 
     def link_body(link_id, target)
-      { "link_id" => link_id, "tenant_id" => "t-acme", "employee_owner_ref" => EMP,
+      { "link_id" => link_id, "tenant_id" => TENANT, "employee_owner_ref" => EMP,
         "target_ref" => target, "evidence_ref" => "urn:omos:evidence:ev-001",
         "source_anchor_ref" => "urn:omos:source-anchor:sa-001",
         "source_anchor_profile" => "MARKDOWN_TEXT_V1", "relation" => "SUPPORTS",
@@ -187,7 +190,7 @@ module Support
     FORGED_ACCEPTANCE_RECEIPT = "urn:omos:personal-acceptance:FORGED-not-issued"
 
     def record_body(record_id, link_ref, verification_receipt:, acceptance_receipt:)
-      { "record_id" => record_id, "tenant_id" => "t-acme", "employee_owner_ref" => EMP,
+      { "record_id" => record_id, "tenant_id" => TENANT, "employee_owner_ref" => EMP,
         "origin_candidate_ref" => CAND, "memory_kind" => "DECISION",
         "content" => { "statement_or_structured_content" => "改用 WAL 模式以支援並行讀取" },
         "applicability" => { "scope_mode" => "EMPLOYEE_PRIVATE",
@@ -252,9 +255,18 @@ module Support
   class MCPClient
     EXE = File.expand_path("../exe/omos-personal-memory-mcp", __dir__)
 
-    def initialize(store, host: nil, cwd: nil, state_dir: nil, session_id: nil,
+    # `home:` 是**必填**，理由與 `run_session_start` 相同：server 會用
+    # `File.expand_path("~/.omos/…")` 讀 install receipt 取 personal_identity
+    # （bounded projection 卡 R4），那是 **process 級別**的路徑，
+    # `OMOS_PERSONAL_MEMORY_STORE` 之類的環境變數攔不住。
+    #
+    # 實際發生過：ReadTool 開始需要 identity 之後，這支還沒有 home 參數，
+    # 於是 spawn 出來的 server 會去讀**執行者真實家目錄**的 receipt——
+    # 在有正式安裝的機器上，conformance 會讀到真人的身分。設成必填，
+    # 忘了傳會在呼叫當下就炸。
+    def initialize(store, home:, host: nil, cwd: nil, state_dir: nil, session_id: nil,
                    scope_mode: "EMPLOYEE_PRIVATE", handshake: true)
-      env = { "OMOS_PERSONAL_MEMORY_STORE" => store }
+      env = { "OMOS_PERSONAL_MEMORY_STORE" => store, "HOME" => home }
       # installer 會把這兩個寫進 MCP 註冊的 env 表；測試照做。
       env["OMOS_HOST"] = host if host
       env["OMOS_RUNTIME_SCOPE_MODE"] = scope_mode if host
@@ -333,6 +345,21 @@ module Support
   module FakeHome
     module_function
 
+    # 讓沙箱 HOME 長得像一個真的裝好的環境。ReadTool 要 install receipt 的
+    # personal_identity 才會回內容，所以沒有這個的沙箱會全部拒絕。
+    def seed_install_receipt(home, owner: Fixtures::EMP, tenant: Fixtures::TENANT)
+      dir = File.join(home, ".omos/personal-memory")
+      FileUtils.mkdir_p(dir)
+      identity = owner.nil? && tenant.nil? ? nil : { "employee_owner_ref" => owner,
+                                                     "tenant_id" => tenant }.compact
+      File.write(File.join(dir, "install-receipt.json"),
+                 "#{JSON.pretty_generate({ "personal_identity" => identity })}\n")
+      home
+    end
+
+    # **不在這裡種 install receipt。** 有測試刻意要「沒有任何身分來源」
+    # （3c 的 INBOX_OWNER_IDENTITY_REQUIRED、沒有 receipt 就 rollback），
+    # 種進 seed 會把它們弄綠。需要的呼叫端自己叫 seed_install_receipt。
     def seed(home)
       FileUtils.mkdir_p(File.join(home, ".codex"))
       FileUtils.mkdir_p(File.join(home, ".claude"))

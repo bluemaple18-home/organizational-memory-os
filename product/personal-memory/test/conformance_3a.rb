@@ -199,6 +199,158 @@ Dir.mktmpdir("omos-3a") do |dir|
                               "governance/scripts/lib/personal_memory_resource_evaluator.rb"))
               .scan(/present\?\(governance\["(?:verification_receipt_ref|personal_acceptance_ref)"\]\)/).size == 4)
 
+  # --- bounded projection（卡 R1～R6）---------------------------------
+  #
+  # 這一組**不**宣稱 database-level row authorization，也不宣稱「不可讀的列
+  # 連內容都不取」——那是 A-seam v1 的假宣稱。這裡驗的是取出後的 tuple
+  # projection，以及 identity 不得由模型填寫。
+  mcp = OMOS::Runtime::SURFACES[:mcp]
+  mcp_binding = { "executor_ref" => "Claude Code", "executor_session_ref" => "s-proj",
+                  "cwd" => dir, "project_ref" => "urn:omos:project:omos",
+                  "effective_scope" => "SELF_ONLY" }
+  me = { "employee_owner_ref" => F::EMP, "tenant_id" => F::TENANT }
+
+  # R1 同 owner ＋同 tenant → 取得內容
+  mine = rt.read_rows_projected(surface: mcp, identity: me, binding: mcp_binding)
+  C.check("R1 同 owner＋同 tenant 取得內容（含 resource，不只 kind／row_id）",
+          "#{mine.size} 列／first keys=#{mine.first&.keys&.sort&.inspect}",
+          !mine.empty? && mine.all? { |r| r[:resource].is_a?(Hash) && !r[:resource].empty? })
+
+  # R2 不同 owner → 不回
+  other_owner = "urn:omos:personal-memory:support-link:01900000-0000-7000-8000-0000000000f1"
+  rt.write_row(kind: "MemorySupportLink",
+               resource: F.link_body(other_owner,
+                                     "urn:omos:personal-memory:record:01900000-0000-7000-8000-0000000000f2")
+                          .merge("employee_owner_ref" => "urn:omos:employee:someone-else"),
+               idempotency_key: "k-otherowner", surface: CLI)
+  C.check("R2 不同 owner 的列不回",
+          rt.read_rows_projected(surface: mcp, identity: me, binding: mcp_binding)
+            .map { |r| r[:row_id] }.include?(other_owner).to_s,
+          !rt.read_rows_projected(surface: mcp, identity: me, binding: mcp_binding)
+             .map { |r| r[:row_id] }.include?(other_owner))
+
+  # R3 同 owner、不同 tenant → 不回
+  other_tenant = "urn:omos:personal-memory:support-link:01900000-0000-7000-8000-0000000000f3"
+  rt.write_row(kind: "MemorySupportLink",
+               resource: F.link_body(other_tenant,
+                                     "urn:omos:personal-memory:record:01900000-0000-7000-8000-0000000000f4")
+                          .merge("tenant_id" => "tenant-B"),
+               idempotency_key: "k-othertenant", surface: CLI)
+  C.check("R3 同 owner 但不同 tenant 的列不回（tuple 不可拆）",
+          rt.read_rows_projected(surface: mcp, identity: me, binding: mcp_binding)
+            .map { |r| r[:row_id] }.include?(other_tenant).to_s,
+          !rt.read_rows_projected(surface: mcp, identity: me, binding: mcp_binding)
+             .map { |r| r[:row_id] }.include?(other_tenant))
+
+  # 缺欄位的列一律不回（fail closed）。
+  #
+  # 這兩條是 M4 變異的觀測點：沒有它們，把 `return false` 改成 `return true`
+  # 不會轉紅，因為樹上沒有這種列可以觀測。
+  #
+  # **在獨立的 store 做**：這裡要繞過 write_row 直接插入畸形列，
+  # 插進主 store 會污染後面走 evaluator 的檢查。
+  Dir.mktmpdir("omos-3a-failclosed") do |bad_dir|
+    bad_rt = OMOS::Runtime.open(File.join(bad_dir, "bad.db"))
+    bad_db = bad_rt.store.send(:instance_variable_get, :@db)
+    ins = lambda do |row_id, json|
+      bad_db.execute(
+        "INSERT INTO memory_rows (row_id, kind, idempotency_key, supersedes_ref, canonical, " \
+        "resource_json, created_at) VALUES (?,?,?,?,?,?,?)",
+        [row_id, "MemorySupportLink", "k-#{row_id[-4..]}", nil, "x", json,
+         "2026-10-01T00:00:00Z"]
+      )
+    end
+    noid = "urn:omos:personal-memory:support-link:01900000-0000-7000-8000-0000000000f5"
+    nonhash = "urn:omos:personal-memory:support-link:01900000-0000-7000-8000-0000000000f6"
+    good = "urn:omos:personal-memory:support-link:01900000-0000-7000-8000-0000000000f7"
+    ins.call(noid, JSON.generate({ "link_id" => noid }))
+    ins.call(nonhash, "[]")
+    ins.call(good, JSON.generate({ "link_id" => good, "employee_owner_ref" => F::EMP,
+                                   "tenant_id" => F::TENANT }))
+
+    got = lambda do
+      bad_rt.read_rows_projected(surface: mcp, identity: me,
+                                 binding: mcp_binding).map { |r| r[:row_id] }
+    end
+    C.check("沒宣告 owner／tenant 的列不回（fail closed，不是屬於任何人）",
+            got.call.include?(noid).to_s, !got.call.include?(noid))
+    C.check("resource 不是物件的列不回（JSON 陣列／null 也要 fail closed）",
+            got.call.include?(nonhash).to_s, !got.call.include?(nonhash))
+    # 對照組：同一個 store 裡合法的列要回得出來，證明上面兩條不是因為
+    # 整個讀取壞掉才過。
+    C.check("同一 store 裡 tuple 相符的列仍回得出來（對照組）",
+            got.call.inspect[0, 60], got.call == [good])
+  end
+
+  # R4 identity 任一欄缺漏 → 拒絕
+  [["employee_owner_ref", { "tenant_id" => F::TENANT }],
+   ["tenant_id", { "employee_owner_ref" => F::EMP }],
+   ["兩欄皆空", {}]].each do |label, partial|
+    C.expect_rejected("R4 identity 缺 #{label} 即拒絕（不得匿名讀取）",
+                      "PMR_READ_IDENTITY_INCOMPLETE", store) do
+      rt.read_rows_projected(surface: mcp, identity: partial, binding: mcp_binding)
+    end
+  end
+  C.expect_rejected("R4 identity 不是 Hash 即拒絕",
+                    "PMR_READ_IDENTITY_MISSING", store) do
+    rt.read_rows_projected(surface: mcp, identity: nil, binding: mcp_binding)
+  end
+  C.expect_rejected("R4 identity 欄位是空白字串即拒絕（不得用空字串當身分）",
+                    "PMR_READ_IDENTITY_INCOMPLETE", store) do
+    rt.read_rows_projected(surface: mcp, identity: me.merge("tenant_id" => "   "),
+                           binding: mcp_binding)
+  end
+
+  # R5 MCP schema 不得暴露 owner／tenant
+  require "omos/mcp_server"
+  read_schema = OMOS::MCPServer::ReadTool.input_schema.to_h
+  schema_props = (read_schema[:properties] || read_schema["properties"] || {}).keys.map(&:to_s)
+  C.check("R5 ReadTool schema 不暴露 owner／tenant（模型不得自填身分）",
+          schema_props.inspect,
+          schema_props.none? { |k| k.include?("owner") || k.include?("tenant") })
+  # 所有 tool 一起看，不只 ReadTool——身分不得從任何 tool 參數進來
+  all_props = OMOS::MCPServer::TOOLS.flat_map do |t|
+    h = t.input_schema.to_h
+    (h[:properties] || h["properties"] || {}).keys.map(&:to_s)
+  end
+  C.check("R5 所有 MCP tool 的參數都不含 owner／tenant",
+          all_props.inspect,
+          all_props.none? { |k| k.include?("owner") || k.include?("tenant") })
+  # mcp_server.rb 不得自己重做 tuple filter（那會是第二份 authority）
+  mcp_src = File.read(File.join(__dir__, "..", "lib", "omos", "mcp_server.rb"))
+  C.check("R5 mcp_server.rb 不得自己比對 tuple（projection 只留在 Runtime）",
+          mcp_src.scan(/employee_owner_ref|tenant_id/).uniq.inspect,
+          !mcp_src.match?(/employee_owner_ref|tenant_id/))
+
+  # R1 的 MCP 端觀測點。**上一版只驗 Runtime seam，所以把 ReadTool 的回覆
+  # 改成不含 resource 仍然全綠**（M9 假綠）。這裡直接讀 tool 的實際回覆。
+  OMOS::MCPServer.runtime = rt
+  OMOS::MCPServer.binding = mcp_binding
+  OMOS::MCPServer.identity = me
+  read_reply = JSON.parse(OMOS::MCPServer::ReadTool.call.content.first[:text])
+  C.check("R1 ReadTool 的實際回覆含 resource 內容（不只 kind／row_id）",
+          "#{read_reply.size} 列／keys=#{read_reply.first&.keys&.sort&.inspect}",
+          !read_reply.empty? &&
+          read_reply.all? { |r| r["resource"].is_a?(Hash) && !r["resource"].empty? })
+  C.check("R1 ReadTool 回覆裡沒有別人的列（tuple projection 走到 MCP 端）",
+          read_reply.map { |r| r["row_id"] }.include?(other_owner).to_s,
+          read_reply.map { |r| r["row_id"] }.none? { |i| [other_owner, other_tenant].include?(i) })
+  # 沒有 identity 就不讀，不得降級成讀全部
+  OMOS::MCPServer.identity = nil
+  no_id_reply = JSON.parse(OMOS::MCPServer::ReadTool.call.content.first[:text])
+  C.check("沒有 install identity 時 ReadTool 明確拒絕（不降級成讀全部）",
+          no_id_reply["code"].to_s,
+          no_id_reply["code"] == "MCP_MISSING_INSTALL_IDENTITY")
+  OMOS::MCPServer.identity = me
+
+  # R6 非法 surface／binding 仍由既有授權拒絕
+  C.expect_rejected("R6 非法 surface 仍被既有授權拒絕", "PMR_SURFACE_NOT_IN_CLOSED_ENUM", store) do
+    rt.read_rows_projected(surface: "REMOTE_HTTP", identity: me, binding: mcp_binding)
+  end
+  C.expect_rejected("R6 缺 binding 仍被既有授權拒絕", "PMR_MCP_OPERATION_MISSING_HOST_BINDING", store) do
+    rt.read_rows_projected(surface: mcp, identity: me, binding: nil)
+  end
+
   # --- 治理：被拒絕的寫入不得落地（直接查資料表）---
   before = store.db.get_first_value("SELECT COUNT(*) FROM memory_rows")
 

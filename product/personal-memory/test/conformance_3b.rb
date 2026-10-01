@@ -76,6 +76,9 @@ Dir.mktmpdir("omos-3b") do |dir|
   # 真實家目錄（實際發生過）。
   hook_home = File.join(dir, "hook-home")
   FileUtils.mkdir_p(hook_home)
+  # MCP server 會讀 `~/.omos` 的 install receipt 取 personal_identity，
+  # 所以沙箱 HOME 要先長得像一個裝好的環境（見 MCPClient 的 home: 必填）。
+  mcp_home = Support::FakeHome.seed_install_receipt(hook_home)
   sid = "claude-session-3b"
   hook_out, _hook_err, hook_st = Support.run_session_start(
     host: "Claude Code", session_id: sid, cwd: proj, state_dir: state_dir, home: hook_home
@@ -89,7 +92,7 @@ Dir.mktmpdir("omos-3b") do |dir|
   C.check("stdin 缺 session_id 時 hook 明確拒絕", (no_sid_err + no_sid_out).strip[0, 40],
           !no_sid_st.success? && (no_sid_err + no_sid_out).include?("MISSING_HOST_SESSION_ID"))
 
-  client = Support::MCPClient.new(store, host: "Claude Code", cwd: proj, state_dir: state_dir,
+  client = Support::MCPClient.new(store, home: mcp_home, host: "Claude Code", cwd: proj, state_dir: state_dir,
                                   session_id: sid, handshake: false)
   init = client.rpc("initialize", { "protocolVersion" => "2024-11-05",
                                         "capabilities" => {},
@@ -142,7 +145,7 @@ Dir.mktmpdir("omos-3b") do |dir|
   # server 建不出 binding，必須 fail closed。
   other = File.join(dir, "no-session")
   FileUtils.mkdir_p(other)
-  lone = Support::MCPClient.new(store, host: "Claude Code", cwd: other, state_dir: state_dir,
+  lone = Support::MCPClient.new(store, home: mcp_home, host: "Claude Code", cwd: other, state_dir: state_dir,
                                 session_id: "claude-session-3b-no-record")
   lone_res = lone.read
   lone.close
@@ -159,7 +162,7 @@ Dir.mktmpdir("omos-3b") do |dir|
   C.check("Codex command SessionStart 先落可信 session state",
           "exit=#{codex_hook_st.exitstatus}", codex_hook_st.success? && codex_hook_out.include?("hookSpecificOutput"))
 
-  codex_client = Support::MCPClient.new(store, host: "Codex", cwd: proj, state_dir: state_dir,
+  codex_client = Support::MCPClient.new(store, home: mcp_home, host: "Codex", cwd: proj, state_dir: state_dir,
                                         handshake: false)
   codex_init = codex_client.rpc("initialize", { "protocolVersion" => "2024-11-05",
                                                  "capabilities" => {},
@@ -240,7 +243,7 @@ Dir.mktmpdir("omos-3b") do |dir|
   C.check("cross-host：Codex 可讀到 Claude Code 先前寫入", "",
           codex_read.is_a?(Array) && codex_read.any? { |r| r["row_id"] == L1 })
 
-  claude_again = Support::MCPClient.new(store, host: "Claude Code", cwd: proj, state_dir: state_dir,
+  claude_again = Support::MCPClient.new(store, home: mcp_home, host: "Claude Code", cwd: proj, state_dir: state_dir,
                                         session_id: sid)
   claude_after_codex = claude_again.read
   claude_again.close

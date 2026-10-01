@@ -55,20 +55,65 @@ module OMOS
       rows
     end
 
-    # --- A-seam：**已撤除，依契約凍結卡重做** ---------------------------
+    # --- bounded projection：B1 讀得到內容 ------------------------------
     #
-    # 2026-10-01 的第一版 read_rows_with_content 把
-    # `visibility_scopes[*].default_readers`（描述「這個 scope 可以被哪些角色
-    # 讀」）當成「caller 持有這些角色」，等於跳過 actor 身分證明。review 實測
-    # 後果：較寬 scope 不必證明自己是 policy_bound_system／ACL participant／
-    # reviewer 就能讀別人的列，收窄到 SELF_ONLY 也還讀得到較寬 visibility 的列。
+    # 卡：CARD-PERSONAL-READ-BOUNDED-PROJECTION-20261001（OWNER_SIGNED）
     #
-    # 契約本來就有決策表 `ownership_visibility_contract.actor_action_policy`
-    # （5 actor × 3 mode，每格帶 decision 與 required_conditions），
-    # 那才是該用的來源。整段演算法要依凍結卡重做，不是補邊界，
-    # 所以先撤除，避免 B 線接到半成品 authority。
+    # **這是「取出後 bounded projection」，不是 database-level row
+    # authorization。** `store.rows` 會把所有列的 `resource_json` 取出並
+    # parse，之後才在 Ruby 過濾。不可讀的列的內容**確實被取出過**，
+    # 只是沒有回傳。
     #
-    # 見 .work/handoff/CARD-PERSONAL-READ-AUTHORITY-SPEC-FREEZE-20261001.md
+    # 上一版（A-seam v1，已撤除）在交付包宣稱「不可讀的列連內容都不取」——
+    # 那是假的。這一版只宣稱做得到的事。metadata-first Store seam 列在
+    # CARD-PERSONAL-READ-AUTHORITY-DEFERRED 的 D4，有觸發條件。
+    #
+    # 過濾的用途是 **bounded integrity guard**：既有 row 與 install receipt
+    # 都用 `(employee_owner_ref, tenant_id)` 這個 tuple，比對它防的是 store
+    # 被汙染或誤併，**不是**多租戶隔離（本產品單一 owner、單一 tenant、單機，
+    # 且有 invariant NO_REMOTE_PERSONAL_STORE_ACCESS_SURFACE）。
+    #
+    # `identity:` 收**完整的 tuple**，不拆成兩個參數——A-seam v1 只收
+    # `owner:`，tenant 邊界就是這樣漏掉的。來源是 install receipt 的
+    # `personal_identity`，由呼叫端讀本機檔案取得；**MCP tool schema 不得
+    # 把這些欄位暴露成模型可填的參數**。
+    def read_rows_projected(surface:, identity:, binding: nil)
+      authorize!(surface, binding)
+      tuple = identity_tuple!(identity)
+      store.rows.select { |row| row_identity_matches?(row, tuple) }
+    end
+
+    # 兩欄必須齊備。**形狀不在這裡驗**——install 時 `normalized_identity`
+    # 已用 `Inbox::OWNER_REF`／`TENANT_ID` 驗過，Runtime 再驗一次只會是第二
+    # 份規則（而且 require Inbox 會形成循環）。這裡只擋「缺漏」，
+    # 對應驗收 R4。
+    def identity_tuple!(identity)
+      unless identity.is_a?(Hash)
+        raise Rejected.new("PMR_READ_IDENTITY_MISSING", identity.class.to_s)
+      end
+
+      owner = identity["employee_owner_ref"] || identity[:employee_owner_ref]
+      tenant = identity["tenant_id"] || identity[:tenant_id]
+      missing = []
+      missing << "employee_owner_ref" if owner.nil? || owner.to_s.strip.empty?
+      missing << "tenant_id" if tenant.nil? || tenant.to_s.strip.empty?
+      unless missing.empty?
+        raise Rejected.new("PMR_READ_IDENTITY_INCOMPLETE",
+                           "install receipt 的 personal_identity 缺 #{missing.join("／")}")
+      end
+
+      { owner: owner.to_s.strip, tenant: tenant.to_s.strip }.freeze
+    end
+
+    # tuple 兩欄都要相符。任一欄缺漏或不符一律**不回**（fail closed）：
+    # 一列沒寫 owner 或 tenant，代表它的歸屬沒有被宣告過，
+    # 不代表「屬於任何人」。
+    def row_identity_matches?(row, tuple)
+      res = row[:resource]
+      return false unless res.is_a?(Hash)
+
+      res["employee_owner_ref"] == tuple[:owner] && res["tenant_id"] == tuple[:tenant]
+    end
 
     # --- 寫入路徑 --------------------------------------------------------
 

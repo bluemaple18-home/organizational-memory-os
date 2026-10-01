@@ -924,7 +924,13 @@ Dir.mktmpdir("omos-3c-a-standalone") do |dir|
   src = File.join(dir, "workspace-a-src")
   FileUtils.cp_r(OMOS::Contract::ARTIFACT_ROOT, src)
 
-  inst = OMOS::Installer.new(home: home, product_root: src, store_path: store)
+  # 帶身分安裝——交付的 `setup` 一律帶 `--owner`／`--tenant`，而 MCP 讀取要
+  # receipt 的 personal_identity 才會回內容（bounded projection 卡 R4）。
+  inst = OMOS::Installer.new(
+    home: home, product_root: src, store_path: store,
+    personal_identity: { "employee_owner_ref" => Support::Fixtures::EMP,
+                         "tenant_id" => Support::Fixtures::TENANT }
+  )
   artifact_id = inst.install[:artifact_id]
 
   # 來源樹消失。從這裡開始，任何還依賴 repo／checkout 的東西都會壞。
@@ -932,7 +938,11 @@ Dir.mktmpdir("omos-3c-a-standalone") do |dir|
   C.check("來源樹已實際刪除", "", !Dir.exist?(src))
 
   bin = File.join(home, ".omos/personal-memory/bin")
-  env = { "OMOS_PERSONAL_MEMORY_STORE" => store,
+  # `HOME` 一定要導到這個 workspace 的 home：server 會用
+  # `File.expand_path("~/.omos/…")` 讀 install receipt 取 personal_identity，
+  # 那是 process 級路徑，`OMOS_PERSONAL_MEMORY_STORE` 攔不住。少了它，
+  # 子行程會去讀**執行者真實家目錄**的 receipt。
+  env = { "OMOS_PERSONAL_MEMORY_STORE" => store, "HOME" => home,
           "OMOS_HOST" => "Claude Code", "OMOS_RUNTIME_SCOPE_MODE" => "EMPLOYEE_PRIVATE",
           "OMOS_SESSION_STATE_DIR" => File.join(dir, "state"),
           "CLAUDE_CODE_SESSION_ID" => "standalone-1" }
@@ -1151,9 +1161,16 @@ Dir.mktmpdir("omos-3c-c") do |dir|
   C.check("兩個並行 session 的 SessionStart hook 都成功", "#{st1.exitstatus}/#{st2.exitstatus}",
           st1.success? && st2.success?)
 
-  c1 = Support::MCPClient.new(store, host: "Claude Code", cwd: proj_a, state_dir: state_dir,
+  # MCP server 會讀 `~/.omos` 的 install receipt 取 personal_identity，
+  # 所以沙箱 HOME 要先長得像一個裝好的環境（見 MCPClient 的 home: 必填）。
+  # **獨立的 home**，不是共用那個：這個檔案裡有測試刻意沒有 receipt
+  # （「沒有任何身分來源 → INBOX_OWNER_IDENTITY_REQUIRED」），
+  # 把 receipt 種進共用 home 會把它們弄綠。
+  mcp_home = Support::FakeHome.seed_install_receipt(File.join(dir, "mcp-home"))
+
+  c1 = Support::MCPClient.new(store, home: mcp_home, host: "Claude Code", cwd: proj_a, state_dir: state_dir,
                               session_id: "claude-c1")
-  c2 = Support::MCPClient.new(store, host: "Claude Code", cwd: proj_a, state_dir: state_dir,
+  c2 = Support::MCPClient.new(store, home: mcp_home, host: "Claude Code", cwd: proj_a, state_dir: state_dir,
                               session_id: "claude-c2")
 
   l1 = "urn:omos:personal-memory:support-link:01900000-0000-7000-8000-0000000000c1"
@@ -1181,7 +1198,7 @@ Dir.mktmpdir("omos-3c-c") do |dir|
   # session 留下的任何一份 identity——沒有自己的記錄就是沒有，一律 fail closed
   # （鍵是 (host, native_session_id)，不是 cwd，結構上就不會撿到別人的檔案；
   # 這裡是明確驗證這一點）。
-  c3 = Support::MCPClient.new(store, host: "Claude Code", cwd: proj_a, state_dir: state_dir,
+  c3 = Support::MCPClient.new(store, home: mcp_home, host: "Claude Code", cwd: proj_a, state_dir: state_dir,
                               session_id: "claude-c3-never-started")
   c3_res = c3.read
   c3.close
@@ -1235,7 +1252,7 @@ Dir.mktmpdir("omos-3c-c") do |dir|
   terminal_before = db.get_first_value("SELECT COUNT(*) FROM closeouts WHERE is_terminal = 1")
   db.close
 
-  c1_restarted = Support::MCPClient.new(store, host: "Claude Code", cwd: proj_a, state_dir: state_dir,
+  c1_restarted = Support::MCPClient.new(store, home: mcp_home, host: "Claude Code", cwd: proj_a, state_dir: state_dir,
                                         session_id: "claude-c1")
   replay = c1_restarted.write("MemorySupportLink", F.link_body(l1, r1), "k-c1")
   c1_restarted.close

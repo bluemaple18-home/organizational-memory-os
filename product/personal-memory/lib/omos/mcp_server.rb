@@ -22,13 +22,14 @@ require "mcp"
 require_relative "runtime"
 require_relative "session_start"
 require_relative "session_state"
+require_relative "installer"
 
 module OMOS
   class MCPServer
     SURFACE = Runtime::SURFACES[:mcp]
 
     class << self
-      attr_accessor :runtime, :binding, :binding_problem
+      attr_accessor :runtime, :binding, :binding_problem, :identity
     end
 
     BIND_TOOL_NAME = Contract.spec.dig("personal_memory_host_binding_v1", "bootstrap_contract",
@@ -148,6 +149,13 @@ module OMOS
       MCP::Tool::Response.new([{ type: "text", text: text }])
     end
 
+    # 沒有 install receipt 的身分就不讀。明確失敗，不降級成「讀全部」。
+    def self.refuse_no_identity
+      reply(JSON.generate({ "status" => "REJECTED", "code" => "MCP_MISSING_INSTALL_IDENTITY",
+                            "detail" => "install receipt 沒有可用的 personal_identity；" \
+                                        "請先完成 omos install" }))
+    end
+
     def self.rejected(error)
       # 明確失敗：把契約錯誤碼原樣回給 Host，不吞掉、不降級。
       reply(JSON.generate({ "status" => "REJECTED", "code" => error.code, "detail" => error.detail }))
@@ -155,13 +163,23 @@ module OMOS
 
     ReadTool = Class.new(MCP::Tool) do
       tool_name "personal_memory_read"
-      description "讀出本機 Personal Store 的所有列（權限檢查先於讀取）"
+      description "讀出本機 Personal Store 屬於本安裝身分的列與內容"
+      # **schema 刻意為空。** owner／tenant 來自 install receipt，由 server
+      # 讀本機檔案取得；暴露成參數就等於讓模型自己填身分（驗收 R5）。
       input_schema(properties: {}, required: [])
       define_singleton_method(:call) do |server_context: nil, **|
         return MCPServer.refuse_no_binding if MCPServer.binding.nil?
+        return MCPServer.refuse_no_identity if MCPServer.identity.nil?
 
-        rows = MCPServer.runtime.read_rows(surface: MCPServer::SURFACE, binding: MCPServer.binding)
-        MCPServer.reply(JSON.generate(rows.map { |r| { "kind" => r[:kind], "row_id" => r[:row_id] } }))
+        # tuple 過濾在 Runtime 做完。**這裡不得重做一次**，
+        # 那會變成第二份 authority（卡 §2.7）。
+        rows = MCPServer.runtime.read_rows_projected(
+          surface: MCPServer::SURFACE, identity: MCPServer.identity,
+          binding: MCPServer.binding
+        )
+        MCPServer.reply(JSON.generate(rows.map do |r|
+          { "kind" => r[:kind], "row_id" => r[:row_id], "resource" => r[:resource] }
+        end))
       rescue Runtime::Rejected => e
         MCPServer.rejected(e)
       end
@@ -231,8 +249,18 @@ module OMOS
 
     TOOLS = [ReadTool, WriteTool, CloseoutTool].freeze
 
+    # install receipt 的 personal_identity。**模型不經手**：它讀不到這個檔案，
+    # 也沒有欄位可以填（ReadTool 的 schema 是空的）。
+    def self.load_identity!
+      path = File.expand_path(Installer::RECEIPT_PATH)
+      self.identity = File.file?(path) ? JSON.parse(File.read(path))["personal_identity"] : nil
+    rescue JSON::ParserError
+      self.identity = nil
+    end
+
     def self.build(store_path)
       self.runtime = Runtime.open(store_path)
+      load_identity!
       establish_binding!
       tools = ENV["OMOS_HOST"] == "Codex" ? (TOOLS + [BindSessionTool]) : TOOLS
       MCP::Server.new(
