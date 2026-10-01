@@ -135,6 +135,9 @@ module Support
       problem = manifest_problem
       unless problem.nil?
         @rows << ["FAIL", nil, "check manifest 不符", problem]
+        # 錯因也印到 stderr。只放在失敗摘要裡的話，實際差了哪幾項要自己去翻
+        # 報表比對——review 指出那是診斷品質問題。
+        warn "\n[manifest] #{problem}"
       end
       failed = @rows.count { |st, _, _, _| st == "FAIL" }
       skipped = @rows.count { |st, _, _, _| st == "N/A" }

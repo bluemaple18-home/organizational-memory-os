@@ -176,6 +176,35 @@ module OMOS
 
     # Runtime 的授權閘走這支——只認已交付的 Host。純形狀比對要用
     # binding_shape_bindings，不要圖方便共用這一支。
+    # 某個 visibility scope 的 default_readers。
+    #
+    # **不自己列舉角色**——一律讀 ownership_visibility_contract。
+    # 未知或 nil 的 scope 回空集合，呼叫端因此 fail closed。
+    def readers_for(scope)
+      return [] if scope.nil?
+
+      (spec.dig("ownership_visibility_contract", "visibility_scopes", scope,
+                "default_readers") || []).freeze
+    end
+
+    # 把 ownership mode 轉成 visibility scope。
+    #
+    # 產品的列把 **mode**（`EMPLOYEE_PRIVATE`）寫在 `visibility_scope` 欄位裡，
+    # 而 `visibility_scopes` 的鍵是 `SELF_ONLY` 這一組。契約本身有這個映射：
+    #
+    #   mode_definitions.EMPLOYEE_PRIVATE.visibility_scope        = SELF_ONLY
+    #   mode_definitions.COMPANY_MANAGED_PERSONAL.visibility_scope = EMPLOYEE_AND_POLICY_SYSTEM
+    #   mode_definitions.SHARED_WORK_CONTEXT.visibility_scope      = WORK_CONTEXT_PARTICIPANTS
+    #
+    # **不自己寫對照表**——一律讀契約。已經是 scope 的值原樣回傳，
+    # 兩邊都不認得的回 nil，呼叫端因此 fail closed。
+    def visibility_scope_of(value)
+      return nil if value.nil?
+      return value if spec.dig("ownership_visibility_contract", "visibility_scopes", value)
+
+      spec.dig("ownership_visibility_contract", "mode_definitions", value, "visibility_scope")
+    end
+
     def binding_problem(binding)
       BindingShape.binding_problem(binding, runtime_authorization_bindings)
     end

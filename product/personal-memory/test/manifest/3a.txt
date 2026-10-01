@@ -10,6 +10,16 @@ public write_row 仍然擋得住 Record（錯碼不得被改掉）
 record_body 省略 receipt keyword 必須 ArgumentError（不得有 permissive 預設）
 【已知缺口 A3 未完成】偽造 receipt 目前仍被接受（evaluator 只做 present?）
 支撐上一條的事實：evaluator 對 receipt 只做 present? 不解析
+A-seam 回得出內容（不只 kind 與 row_id）
+A-seam 的授權在取資料之前（surface 不合法時連 store 都不碰）
+別人的 SELF_ONLY 列不得出現在我的讀取結果裡
+不可讀的列是完全不出現，不是回「有但沒權限」
+沒宣告 visibility_scope 的列一律不可讀（fail closed，不是預設公開）
+readers 逐一來自契約的 visibility_scopes（不得寫死）
+未知 scope 的 readers 為空集合（呼叫端因此 fail closed）
+mode→scope 映射讀契約（EMPLOYEE_PRIVATE→SELF_ONLY）
+未知的 effective_scope 在授權階段就被擋（早於取資料）
+owner 缺漏一律拒絕（不得匿名讀取）
 無 support link 的本體被拒
 未驗證／未接受的本體被拒
 非 UUIDv7 的 row id 被拒

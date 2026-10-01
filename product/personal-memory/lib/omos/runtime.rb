@@ -55,6 +55,77 @@ module OMOS
       rows
     end
 
+    # --- A-seam：給 MCP 用的「先權限、逐列過濾、才回內容」讀取 ------------
+    #
+    # B1（`personal_memory_read` 回內容）需要的控制點在這裡，不在 mcp_server.rb。
+    # 讓 MCP 自己過濾等於做出第二份 authority——交付規則因此明訂
+    # **B 只呼叫這支、不得自己濾**，並以原始碼層斷言守住。
+    #
+    # 現況的缺口（稽核報告 §1）：`read_rows` 只做 binding check，**沒有逐列
+    # 權限過濾**。單人本機 store 看起來無害，但契約的
+    # `capability_safety_floor.invariants.permission_before_retrieval` 要的是
+    # 「權限在取資料之前生效」，而不只是「呼叫者有 binding」。
+    #
+    # 這支做三件事，順序是硬性的：
+    #   1. authorize!（surface／binding 合法性）——**不碰 store**
+    #   2. 由 binding 的 effective_scope 推出可讀的 reader 角色
+    #   3. 逐列比對 owner 與 visibility_scope，**不可讀的列連內容都不取**
+    #
+    # 不可讀的列**完全不出現在回傳值裡**——不回「有這一列但沒權限」，
+    # 那本身就是洩漏（告訴呼叫端有東西存在）。
+    # `owner:` 是**必填**，而且**不來自 binding**。
+    #
+    # binding 的欄位由契約鎖死（executor_ref／executor_session_ref／cwd／
+    # project_ref／effective_scope），裡面沒有 owner，硬加會被
+    # `PMR_HOST_BINDING_UNKNOWN_FIELD` 擋下——那是對的，binding 是 Host 注入的
+    # session 身分，不是人的身分。
+    #
+    # owner 的來源是 **install receipt 的 `personal_identity`**，由呼叫端
+    # （MCP server）讀本機檔案取得，與 `review receipt` 同一個來源。
+    # **模型不經手**：它讀不到那個檔案，也沒有欄位可以填。
+    def read_rows_with_content(surface:, owner:, binding: nil)
+      authorize!(surface, binding)
+      raise Rejected, "PMR_READ_OWNER_REQUIRED" if owner.nil? || owner.to_s.strip.empty?
+
+      scope = binding.is_a?(Hash) ? binding["effective_scope"] : nil
+      readers = Contract.readers_for(scope)
+
+      visible = store.rows.select { |row| row_readable?(row, readers: readers, owner: owner) }
+      journal(surface, "STORE_READ", Contract.read_path, binding, nil)
+      visible
+    end
+
+    # 一列可不可讀。
+    #
+    # 判準只有兩條，都來自既有契約，不自己發明規則：
+    #   · 這一列的 visibility_scope 的 default_readers 要與呼叫端的 readers 有交集
+    #   · 落在 `employee_owner` 這個角色時，owner_ref 必須相符
+    #
+    # 缺欄位一律**不可讀**（fail closed）：一列沒寫 visibility_scope，
+    # 代表它的可見範圍沒有被宣告過，不是代表「公開」。
+    def row_readable?(row, readers:, owner:)
+      res = row[:resource]
+      return false unless res.is_a?(Hash)
+
+      # 欄位裡放的可能是 ownership mode（EMPLOYEE_PRIVATE）而不是 scope
+      # （SELF_ONLY）——契約有映射，交給 Contract 轉，不在這裡寫對照表。
+      raw_scope = res["visibility_scope"] || res.dig("governance", "visibility_scope")
+      row_scope = Contract.visibility_scope_of(raw_scope)
+      row_owner = res["employee_owner_ref"]
+      return false if row_scope.nil?
+
+      row_readers = Contract.readers_for(row_scope)
+      return false if (row_readers & readers).empty?
+
+      # 只要這一列是靠 employee_owner 這個角色才讀得到，owner 就必須相符。
+      if (row_readers & readers) == ["employee_owner"]
+        return false if owner.nil? || row_owner.nil?
+        return false unless row_owner == owner
+      end
+
+      true
+    end
+
     # --- 寫入路徑 --------------------------------------------------------
 
     # materializer 用的建立路徑。
