@@ -72,6 +72,38 @@ module Support
             actual == code && before == after, group: group)
     end
 
+    # **check ID manifest：把「總檢查數」從列印值變成強制的不變量。**
+    #
+    # 2026-10-01 review P1-2：`總檢查 485` 只是 puts 出來的數字。模擬非 Darwin
+    # 時整個 quarantine 群組被 `next` 跳過，測試仍以 `478/478｜總檢查 478`
+    # exit 0——沒有任何東西會因此轉紅。
+    #
+    # 現在：每一輪把實際的 check 名稱集合與 manifest 比對。
+    #   · ID 重複          → FAIL
+    #   · 少了 manifest 裡的 → FAIL（環境分支必須登記 N/A，不能直接跳過）
+    #   · 多了 manifest 沒有的 → FAIL（新增檢查要刻意更新 manifest）
+    # 環境差異只允許出現在 PASS／N/A 之間，不允許出現在「有沒有這一列」。
+    def manifest_path
+      File.join(__dir__, "manifest", "#{@label.split.first}.txt")
+    end
+
+    def manifest_problem
+      names = @rows.map { |_, _, n, _| n }
+      dup = names.tally.select { |_, c| c > 1 }.keys
+      return "check ID 重複：#{dup.first(3).inspect}" unless dup.empty?
+      return nil unless File.file?(manifest_path)
+
+      expected = File.readlines(manifest_path, chomp: true).reject(&:empty?)
+      missing = expected - names
+      extra = names - expected
+      return nil if missing.empty? && extra.empty?
+
+      parts = []
+      parts << "少了 #{missing.size} 項（環境分支必須登記 N/A，不得直接跳過）：#{missing.first(3).inspect}" unless missing.empty?
+      parts << "多了 #{extra.size} 項（新增檢查要更新 manifest）：#{extra.first(3).inspect}" unless extra.empty?
+      parts.join("；")
+    end
+
     def report!
       width = @rows.map { |_, _, n, _| n.length }.max || 20
       groups = @rows.map { |r| r[1] }.compact.uniq
@@ -79,6 +111,18 @@ module Support
       ordered.each do |st, g, n, d|
         prefix = g ? "#{st} #{g}" : st
         puts format("%-6s %-#{width}s  %s", prefix, n, d)
+      end
+      # 產生／更新 manifest 是**刻意**的動作，要明確帶環境變數。
+      # 這樣「新增檢查」不會自動被接受，一定要有人決定更新 manifest。
+      if ENV["OMOS_DUMP_MANIFEST"]
+        FileUtils.mkdir_p(File.dirname(manifest_path))
+        File.write(manifest_path, @rows.map { |_, _, n, _| n }.join("\n") + "\n")
+        puts "manifest 已寫入 #{manifest_path}（#{@rows.size} 項）"
+      end
+
+      problem = manifest_problem
+      unless problem.nil?
+        @rows << ["FAIL", nil, "check manifest 不符", problem]
       end
       failed = @rows.count { |st, _, _, _| st == "FAIL" }
       skipped = @rows.count { |st, _, _, _| st == "N/A" }

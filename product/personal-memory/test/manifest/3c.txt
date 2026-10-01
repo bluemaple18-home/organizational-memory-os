@@ -1,0 +1,485 @@
+install 後已交付 Host 判定未漂移
+install 預設交付 Codex command + mcp_tool SessionStart bridge
+receipt 只記錄已交付 Host
+install 保留使用者註解與他人 mcp
+install 保留 Claude 使用者狀態
+reinstall / upgrade 後仍未漂移
+upgrade 保持單一 Codex bind hook，不重複追加
+reinstall / upgrade 不動個人資料
+uninstall 後 Codex 設定位元組完全相同
+uninstall 後他人 Claude mcp 保留
+uninstall 預設保留 Personal Store
+真的 codex CLI 解析我們寫出的 MCP 註冊
+codex 自行判定 transport（我們不寫該欄位）
+uninstall 依 receipt 清掉明確指名的 Codex 安裝，位元組復原
+注入的中途失敗被回報
+中途失敗後所有設定完全復原
+中途失敗後沒有留下 receipt
+install 後 collision-adjacent 第三方 hook 與本產品 hook 並存（沒被誤認合併）
+uninstall 只移除本產品自己那組，collision-adjacent 第三方 hook 原樣保留
+doctor 在 collision-adjacent 第三方 hook 存在下仍認得出本產品自己的 hook（維持 WARN，不退化成 FAIL）
+Host 只寫固定 launcher，且不含任何版本字樣
+hook 的 argv authority 注入未被 launcher 吃掉
+current 是 symlink 且指向 versions/<artifact-id>
+artifact 自帶 2 份 spec ＋ 7 支 evaluator（materialize）
+materialize 的 9 個治理檔與 repo 原件 byte-identical
+固定 launcher 可實際執行，且 artifact 用自己的治理檔
+identity：同內容不同安裝位置 → 同一個 id
+identity：mtime 改變不影響 id
+identity：payload 改變 → id 改變
+identity：receipt 等 activation metadata 不影響 id（安裝後重算相同）
+換 product_root 升級後，Host 內仍只有一組註冊（原 stale-hook 歸零）
+同一份 payload → 同一個 artifact_id（install 具 idempotency）
+uninstall 後 Host 零殘留
+uninstall 清掉 launcher／current／versions，但保留 Personal Store
+能取得 production 實際載入的原生擴充
+manifest 宣告的 extension 與實際載入完全一致（不多不少）
+manifest 記錄的 non_system_libraries 與 otool 實況一致
+只有 bigdecimal 依賴 libruby（Q6 Part 1 的 ABI 邊界）
+manifest 隨 artifact 一起配送（已安裝的 artifact 讀得到）
+manifest 的 require 被真正使用：拼錯的 require 會讓 guard 轉紅
+已 qualification 的組合回報 QUALIFIED
+宣告的 native 相依解析不到 → guard 擋下
+錯誤訊息指出實際缺的是哪個函式庫（不是只說版本不符）
+未 qualified 但能跑 → 不擋下（仍可執行）
+未 qualified 必須明確可辨識（stderr 通知 ＋ 狀態變數）
+ABI 判準來自 artifact 自身內容（vendor/bundle/ruby/<ABI>）
+選擇器不再以 RUBY_VERSION 字串相等為判準
+不相容的 Ruby 當場失敗且訊息完整（含實際 ABI 值）
+升級中途失敗被回報
+失敗後 launcher 還原成前一版的位元組（不是留下新版）
+失敗後 launcher 的模式也精確還原（0700，非新版的 0755）
+失敗後 current 切回舊 artifact
+失敗後 receipt 還原成舊那份（不是被刪掉）
+失敗後 Host 設定完全還原
+失敗交易新建的孤兒 artifact 已清除
+舊 artifact 仍可用（current 指得到實體）
+已安裝的 artifact 可對另一個 HOME 執行 install（不依賴 repo）
+自我安裝產生的 artifact，9 個治理檔仍與原件 byte-identical
+舊形狀安裝被遷移成 launcher 形狀，且不留舊註冊
+遷移後 MCP 也指向固定 launcher
+遷移保留第三方 mcp 設定
+無 receipt 佐證的疑似舊註冊 → 當場失敗，不自行刪除
+artifact 內帶齊 9 份治理檔
+且與 repo 原件逐位元組相同
+receipt 的 artifact_id 等於 current 指向的目錄名
+receipt 的 artifact_id 等於對實物重算的 content identity
+install 回傳值與 receipt 記的是同一個 artifact
+artifact 少一份治理檔 → 直接失敗，不回退 repo
+治理檔被竄改 → 重算的 identity 不再等於 receipt
+兩次安裝產生兩個不同的 artifact
+rollback 後 current 指向前一版
+rollback 回傳值與實物一致
+rollback 完全沒碰三個 Host 設定檔（內容／inode／mtime 皆不變）
+Host 設定唯讀時 rollback 仍然成功（回退不依賴寫得進 Host）
+rollback 完全沒碰 launcher（位元組與模式都不變）
+rollback 後 receipt 交換 current／previous，可再切回去
+rollback 的目標來自 receipt，且實物存在於 versions/
+再 rollback 一次切回 v2
+previous artifact 不在了 → 明確失敗，不重新下載也不猜
+失敗的 rollback 沒有動到 current
+同內容重裝後 receipt 仍指得出 previous
+同內容重裝不得把 receipt 指得出的 previous GC 掉
+因此同內容重裝之後 rollback 仍然走得通
+rollback 後再重裝，保留集仍等於 receipt 的 current ＋ previous
+注入的 rollback 失敗確實發生
+rollback 失敗後 current 復原成失敗前的那一版（不留半套）
+rollback 失敗後 receipt 位元組不變
+rollback 失敗後 pointer 與 receipt 仍然一致
+rollback 失敗也不碰 Host 設定
+復原後仍可正常 rollback
+沒有 receipt 就 rollback → 明確失敗
+第一次安裝後沒有前一版可回 → 明確失敗
+同內容重裝不會把 previous 填成自己
+裝三版後 versions/ 只留 current ＋ previous
+留下的正是 receipt 指的那兩版
+來源樹已實際刪除
+無 source checkout：CLI status 可用
+無 source checkout：SessionStart hook 可用（走固定 launcher）
+無 source checkout：MCP server 完成 initialize
+無 source checkout：MCP 寫入成功（治理 evaluator 來自 artifact 內的副本）
+無 source checkout：MCP 讀得回剛寫的列
+無 source checkout：MCP server 沒有在 stderr 抱怨治理來源
+無 source checkout：doctor 無 FAIL
+來源樹消失後 artifact identity 仍可重算且不變
+未安裝時：程序叫得起來（PROCESS_OK）
+未安裝時：設定不存在（CONFIG 缺）
+未安裝時：store 不能用（STORE 缺）
+三者確實獨立（程序 OK 但另兩者 FAIL）
+安裝後無任何 FAIL
+WARN 只出現在 Host trigger／trust／Codex shadow／context 注入可觀測性
+codex_cli_identity 存在且狀態只會是 OK 或 WARN（依環境，不鎖死）
+codex_context_injection 不得宣稱注入成功，必須說出無法觀測
+專案 .mcp.json 同名遮蔽被偵測
+payload 完全相同的遮蔽仍被偵測
+SessionStart hook 被移除會明確失敗
+MCP executable 不存在會明確失敗
+current 指向的 artifact 消失時 doctor 明確失敗
+SQLite 版本比較：3.51.0 判為不安全
+SQLite 版本比較：3.51.3 判為安全
+兩個並行 session 的 SessionStart hook 都成功
+session 1 寫入成功
+session 2 從同一個 store 讀到 session 1 寫的列
+session 2 寫入成功
+session 1 反向讀到 session 2 寫的列
+兩邊看到的是同一份資料，且各自 binding 沒被同 cwd 的另一個 session 覆蓋
+同 cwd 換成沒跑過 hook 的第三個 session，不會讀到其他 session 的 identity
+切換專案不得擴權
+切換專案可維持同等收窄
+切換專案不重建 store
+session 1 開的週期，session 2 可以接續收尾
+第二次 terminal closeout 被拒
+跨並行 session 的 retry 換掉 promotion identity 被拒
+重啟後重放同一筆是 no-op
+重啟不產生第二列
+重啟不產生第二次 terminal closeout
+install→upgrade→uninstall→reinstall 後資料不變
+qualification key 不含 host_os 與 linkage digest
+host_os 與 linkage digest 降為 observation
+host_os 換成從未見過的 darwin99，仍判為 QUALIFIED
+os_family 真的不同（linux）→ 不得宣稱 qualified
+linkage digest 已移出 qualified_profiles
+linkage digest 改列為 artifact integrity 欄位
+artifact linkage digest 不符 → fail closed（exit 78）
+且指出是 artifact 完整性問題，不是機器不符
+artifact integrity 宣告整個刪掉 → fail closed（OMOS_ARTIFACT_LINKAGE_DIGEST_MISSING）
+artifact integrity 宣告是空字串 → fail closed（OMOS_ARTIFACT_LINKAGE_DIGEST_MALFORMED）
+artifact integrity 宣告長度不足 → fail closed（OMOS_ARTIFACT_LINKAGE_DIGEST_MALFORMED）
+artifact integrity 宣告含大寫 → fail closed（OMOS_ARTIFACT_LINKAGE_DIGEST_MALFORMED）
+artifact integrity 宣告不是字串 → fail closed（OMOS_ARTIFACT_LINKAGE_DIGEST_MALFORMED）
+metadata-only：host_cpu 回報值不符 → UNQUALIFIED 而非 fail closed
+metadata-only：ruby_abi 回報值不符 → UNQUALIFIED 而非 fail closed
+metadata-only：兩者同時不符 → UNQUALIFIED 而非 fail closed
+實際不相容：candidate Ruby ABI 與 artifact vendor ABI 不符 → exit 78
+實際不相容：native extension 載不動 → exit 78
+實際不相容：宣告的 native linkage 解析不到 → exit 78
+live linkage 真的不符 → 仍 fail closed
+匯入產生 content-addressed evidence snapshot
+snapshot 保留原始檔名、capture time 與 admission metadata
+candidate 的 support 追得到 Evidence 與 SourceAnchor ref
+匯入產生 MemorySupportLink ＋ PersonalMemoryCandidate
+candidate 初始狀態是 PROPOSED
+匯入不得自帶 verification／acceptance 權威
+匯入不得建立 PersonalMemoryRecord
+support link 的 target_ref 指回 candidate
+原始檔移走後 evidence 仍可驗證
+原始檔移走後 candidate 仍在且 support 未失效
+同內容重放 3 次不得新增 row
+同內容重放 3 次不得新增 snapshot
+匯入失敗：不支援的格式 → INBOX_UNSUPPORTED_FORMAT，且不留半套
+匯入失敗：不支援的格式 不得收進未分類的 snapshot
+匯入失敗：讀不到的檔 → INBOX_SOURCE_UNREADABLE，且不留半套
+匯入失敗：讀不到的檔 不得收進未分類的 snapshot
+匯入失敗：空檔 → INBOX_SOURCE_EMPTY，且不留半套
+匯入失敗：空檔 不得收進未分類的 snapshot
+匯入失敗：非 UTF-8 → INBOX_SOURCE_NOT_UTF8，且不留半套
+匯入失敗：非 UTF-8 不得收進未分類的 snapshot
+匯入失敗：預設不長存的 kind → INBOX_MEMORY_KIND_NOT_LONG_LIVED，且不留半套
+匯入失敗：預設不長存的 kind 不得收進未分類的 snapshot
+匯入失敗：不存在的 kind → INBOX_MEMORY_KIND_UNKNOWN，且不留半套
+匯入失敗：不存在的 kind 不得收進未分類的 snapshot
+缺 memory_kind → NEEDS_CANDIDATE_INPUT
+缺 memory_kind 時 snapshot 仍保留
+缺 memory_kind 時不得寫入任何一列
+繞過 managed snapshot、只引用原始路徑 → gate 擋下
+匯入偷帶 acceptance 權威 → evaluator 當場擋下
+inbox list 同時列出已成案與待補的匯入
+不得新增 inbox／queue table
+install --owner/--tenant 寫進 receipt 的 personal_identity
+設定過身分後 `import FILE` 裸跑即可
+upgrade（install 不帶身分）必須原樣保留 identity
+import 的明確參數覆寫 receipt 身分
+明確重新指定才覆寫 receipt 身分
+install 只給 --owner → INSTALL_IDENTITY_INCOMPLETE 且不改 receipt
+沒有任何身分來源 → INBOX_OWNER_IDENTITY_REQUIRED
+身分缺失時不得留下 evidence snapshot
+身分缺失的錯誤訊息要說得出怎麼補
+環境變數可作為暫時來源但必須出聲說明
+P1-1 owner_ref 不是 urn 形式 → 在 capture 前擋下
+P1-1 owner_ref 格式錯時不得留下 snapshot
+P1-1 tenant_id 含空白 → 擋下
+P2 身分驗證下沉到 Inbox（不經 CLI 也擋得住）
+P1-2 跨時間重匯不得撞 PMR_IN_PLACE_ROW_OVERWRITE
+P1-2 跨時間重匯仍是重放（不新增 row）
+P1-2 link.provenance.created_at 取自第一次 capture
+P1-2 candidate.validity_interval.effective_from 取自第一次 capture
+P1-2 chronology.created_at 取自第一次 capture，不隨重匯漂移
+P1-3 相同 bytes 不同 owner/tenant → fail closed
+P1-3 相同 bytes 不同來源路徑 → fail closed（錯誤碼分開）
+P1-3 衝突時 snapshot 的 provenance 未被覆寫
+P1-3 衝突時不得寫入任何一列
+P1-1 只覆寫 --owner → 拒絕，不得與 receipt 的 tenant 拼接
+P1-1 拼接被拒後不得寫入任何 Candidate
+P1-1 owner_ref 多一段冒號 → 擋下（urn:omos:employee:alpha:extra）
+P1-1 owner_ref 多一段冒號 不得留下 snapshot
+P1-1 owner_ref 結尾冒號 → 擋下（urn:omos:employee:alpha:）
+P1-1 owner_ref 結尾冒號 不得留下 snapshot
+P1-1 owner_ref 只有 kind 沒有 id → 擋下（urn:omos:employee:）
+P1-1 owner_ref 只有 kind 沒有 id 不得留下 snapshot
+P1-1 owner_ref kind 段是空的 → 擋下（urn:omos::alpha）
+P1-1 owner_ref kind 段是空的 不得留下 snapshot
+P1-1 合法的 urn:omos:<kind>:<id> 仍可通過
+P1-2 輸掉 rename 的一方不得靜默採用對方的 envelope
+P1-2 先寫入的那一份 provenance 完好，未被輸家覆寫
+P1-2 race 後不得留下 .writing- 暫存目錄
+P1-2 同 provenance 的既有 snapshot 仍正常重放
+P2 同 process 兩 thread 併發 capture：兩邊都不得失敗
+P2 兩 thread 得到同一個 digest（不得各寫一份）
+P2 併發後恰好一份 snapshot，且無 .writing- 殘骸
+review_period_id 沿用既有形狀（urn:…:review-period:<ISO 年週>）
+週五 anchor 之前仍屬上一期
+catch-up 不得重推身分：週六 仍是 W38
+catch-up 不得重推身分：週日 仍是 W38
+catch-up 不得重推身分：週一（catch-up 日，ISO 週已跳到 W39） 仍是 W38
+catch-up 不得重推身分：週四 仍是 W38
+週一本身的 ISO 週確實已是 W39（證明上一條不是巧合）
+本機時區 Asia/Taipei 的週五 16:00 仍算成 W38（不得因 UTC 偏移退一週）
+Asia/Taipei 的 anchor 序列化帶本機偏移 +08:00
+本機時區 UTC 的週五 16:00 仍算成 W38（不得因 UTC 偏移退一週）
+UTC 的 anchor 序列化帶本機偏移 +00:00
+本機時區 America/Los_Angeles 的週五 16:00 仍算成 W38（不得因 UTC 偏移退一週）
+America/Los_Angeles 的 anchor 序列化帶本機偏移 -07:00
+catch-up 截止落在下一個工作日（週一）
+anchor 之前的 candidate 進本期 queue
+anchor 之後的 candidate 不得混進本期 queue
+review due 不得寫入任何一列
+review due 不得產生 closeout（排程不是 acceptance）
+review due 不得宣稱本期已 terminal closeout
+不得新增 review_queue table
+已被本期 closeout 處置過的項目退出 queue
+0 due items 明確回 0，且不得偽造 terminal closeout
+schedule install 成功
+產生的是合法 plist（plutil -lint）
+StartCalendarInterval 是週五 16:00
+RunAtLoad 為 true（錯過後在下次登入補喚醒）
+LaunchAgent 走 current/，不得 pin artifact-id
+LaunchAgent 呼叫的是 review due（不是任何會寫入的指令）
+pilot observability：LaunchAgent 明示 scheduled trigger，人工 due 不會冒充
+pilot observability：人工 review due 不產生 scheduled-trigger marker
+pilot observability：scheduled due 產生單一 content-free marker
+pilot observability：沒有 log 證據時 schedule_observed 必須是 unknown
+pilot observability：receipt 只認 exact period 的 trigger marker
+pilot observability：receipt shape 封閉且不含知識內容
+P1-1 install 真的呼叫 launchctl bootstrap
+P1-1 install 回報實際載入狀態
+P1-1 status 反映 job 已載入
+P1-1 plist 在但 job 未載入 → 不得當成已安裝
+P1-2 anchor 同時進 StartCalendarInterval 與 ProgramArguments
+P1-2 status 讀回已安裝的 anchor，15:00 的排程在週五 15:30 算成 W38
+P1-2 換回 16:00 後，同一時刻改算成 W37（證明 anchor 真的生效）
+P1-2 非法 anchor 一律拒絕
+P1-3 同檔名但 plist 內 Label 是別人的 → 不得刪除
+P1-3 冒名 plist 逐位元組不受影響
+P1-3 install 不得覆寫我們路徑上的第三方 plist
+schedule install 重跑不產生第二份 LaunchAgent
+重裝先 bootout 再 bootstrap（launchd 不收同 Label 重複載入）
+repair-04：每次 bootout 之後都緊接一次 loaded? 複查
+schedule remove 真的 bootout 並刪除自己的 plist
+第三方 LaunchAgent 逐位元組不受影響
+未安裝時 remove 明確回 NOT_INSTALLED，不誤刪別人
+超過 catch-up 截止 → 呈現逾期
+逾期不得自動變成 SKIPPED（狀態裡沒有這個詞）
+逾期時本期仍未 terminal closeout
+schedule status 不得寫入任何一列
+schedule 全程不得產生 closeout（排程不是 acceptance）
+通知失敗不得影響 queue（不拋出）
+通知失敗必須出聲（不得完全靜默）
+通知失敗只印一行（失敗出口必須唯一）
+通知失敗的原因要說得出是哪一種（例外 vs 回非零）
+osascript 回非零也必須出聲，且原因不同於例外
+0 due items 不送通知，也不製造假完成
+有待 review 時送出「本週有 N 筆待 review」
+不得為 notification 另開 table／ledger
+交易前提：舊排程正常運作
+P1-1 升級 bootstrap 失敗 → 明確失敗
+P1-1 升級失敗後舊 plist 位元組完全還原（anchor 仍是 16:00）
+P1-1 升級失敗後原本的 loaded 狀態也還原
+P1-1 還原也失敗時必須用不同的錯誤碼講出來
+P1-1 還原失敗時 plist 位元組仍已寫回舊版
+P1-1 首次安裝 bootstrap 失敗 → 不得留下假安裝的 plist
+P1-1 remove 的 bootout 失敗 → fail loud
+P1-1 remove 失敗時必須保留 plist（不得留下孤兒 job）
+P1-1 bootout 恢復後 remove 正常完成，且 job 真的停了
+P1 首次 install：bootstrap 說謊 → 明確失敗，不得假安裝
+P1 bootstrap 的錯誤訊息要說得出是「回報成功但未收斂」
+P1 rollback 的 bootstrap 說謊 → 升級成 NOT_RESTORED
+P1 即使還原失敗，plist 位元組仍已寫回舊版
+P1 bootout 說謊（回 0 但仍 loaded）→ install 必須失敗，不得 split-brain
+P1 bootout 的錯誤訊息要說得出是「回報成功但未收斂」
+P1 失敗後磁碟 plist 還原成舊版 16:00（不得留下 15:00）
+P1 舊 job 從未被停掉，因此仍 loaded——磁碟與 live 一致
+P1 remove 也用同一判準：bootout 說謊 → 保留 plist 並 fail loud
+本組測試全程未呼叫真實 launchctl（只用注入替身）
+§1.3.3 upgrade 全路徑不得出現 disk=new／live=old
+§1.3.3 upgrade 必須先停舊 job 才發布新 plist
+§1.3.3 upgrade 最終 disk 與 live 一致
+§1.3.3 舊 job 停不掉 → 不得發布新 plist，磁碟維持舊版
+§1.1 首次安裝 partial activation → 清掉新 job、不留假安裝
+§1.1 升級 partial activation → 清掉新 job 後還原舊版
+§1.3.2 partial activation 清不掉 → dirty failure，磁碟保留新版
+§1.3.2 dirty failure 下磁碟與 live 仍一致（不得 disk=old／live=new）
+§1.2 bootout exit 非 0 但其實已停 → 視為成功，升級照樣完成
+§1.4 交易進行中的第二個 install 必須明確失敗（不得兩個都成功）
+§1.4 被拒的第二個 install 不得改動磁碟
+§1.4 lock 檔不得放進 ~/Library/LaunchAgents
+§1.4 install↔remove 真併發不得因過期快照炸出例外（第 1 輪）
+§1.4 install↔remove 真併發不得因過期快照炸出例外（第 2 輪）
+§1.4 install↔remove 真併發不得因過期快照炸出例外（第 3 輪）
+§1.4 install↔remove 真併發不得因過期快照炸出例外（第 4 輪）
+§1.4 install↔remove 真併發不得因過期快照炸出例外（第 5 輪）
+§1.4 install↔remove 真併發不得因過期快照炸出例外（第 6 輪）
+§1.4 install↔remove 真併發不得因過期快照炸出例外（第 7 輪）
+§1.4 install↔remove 真併發不得因過期快照炸出例外（第 8 輪）
+§1.4 併發結束後磁碟與 live 一致
+§1.4 install 在取得 lock 之前不得讀 authoritative state
+§1.4 remove 在取得 lock 之前不得讀 authoritative state
+§1.3 restore 路徑不得呼叫 loaded?（不得猜活著的是舊還是新）
+§1.3 restore_previous 已不存在（改為只依 SNAPSHOT_OLD 動作）
+驗收12 立即收斂 → 成功，且不浪費窗口時間
+驗收12 300ms 後收斂 → 成功
+驗收12 4.9 秒收斂 → 仍成功
+驗收12 超過 5 秒未收斂 → timeout failure
+驗收12 測試不得真的 sleep 5 秒（時間為注入）
+驗收12 bootout 側同樣走有界收斂
+P1-2 超過 5 秒才出現的 target **不得**算成功
+P1-2 窗口內（4.84 秒）出現的 target 仍必須成功
+P1-2 時鐘大跳（超出窗口）→ 立刻 timeout，不繼續等
+P1-1 前提：已有 16:00 的安裝且 live
+P1-1 SNAPSHOT_OLD 無法判定 → 明確失敗，不得當成「沒載入」
+P1-1 因此磁碟維持舊版 16:00（不得 disk=new／live=old）
+P1-1 SNAPSHOT_OLD 的暫時性 error 之後拿到明確答案 → 正常升級
+驗收15(d) observation_error→error→目標 仍在窗口內 → 必須成功
+驗收15(d) bootstrap 側同樣不得因第一個 error 放棄
+驗收15(c) 三種成因分得開
+驗收15(c) 三種成因的訊息用語不同
+驗收15(a) 全程 observation_error → 不得判成收斂成功
+驗收15 mixed observation 也不得視為已確認停止
+驗收15(b)／13 bootout 無法判定 → 不刪 plist，fail loud
+驗收16 前提：已有 16:00 的安裝
+驗收16 清理後仍無法判定 → 不得 restore old，停在 dirty failure
+驗收16 磁碟**不得**被寫回舊版（避免 disk=old／live=new）
+驗收16 「不知道」與「知道清不掉」錯誤碼分得開
+T-5 邊界 A（BEFORE→SCHEDULED）：b-ε／b／b+ε
+T-5 邊界 D0（SCHEDULED→CATCH_UP）：b-ε／b／b+ε
+T-5 邊界 C（CATCH_UP→LATE）：b-ε／b／b+ε
+T-5 四個 phase 都被命中（output coverage）
+決策函式：4×5 全格生成比對
+決策函式：has_terminal 在**全部**格子都 reject
+決策函式：RETRY 只出現在對角線（同 phase）
+T-10 出口一：history 為空 → prior_failed_phase = nil
+T-10 出口二：FAILED* → COMPLETE → has_terminal
+T-10 出口二：FAILED* → SKIPPED → has_terminal
+T-10 出口二：FAILED* → NO_PROMOTION → has_terminal
+T-10 出口三：取**最後一筆** FAILED 的 phase
+R-2 composition：reducer→決策 永遠依**最後一筆** FAILED
+R-2 composition 的鑑別力：取第一筆會得到不同答案
+T-9 2026-W38 的 cadence 欄位綁 --period anchor（固定 oracle）
+T-9 2026-W39 的 cadence 欄位綁 --period anchor（固定 oracle）
+T-9 週四 anchor 的固定 oracle（W38 → 2026-09-17）
+T-7 週四與週五 anchor 算出**同一個** period（一週仍只有一次）
+T-7 週末／非法 weekday 一律拒絕
+done payload 通過既有 evaluator（收緊的前提）
+T-1 builder 產出的 disposition 只有 category
+T-1 鑑別力：多帶 promotion 欄位**上游照樣放行**（所以這是產品收緊）
+T-2 build_done 的 final_status 固定 NO_PROMOTION
+T-2 鑑別力：COMPLETE **上游照樣放行**
+T-3 漏掉待辦項目 → fail closed
+T-3 鑑別力：只關一半 **上游照樣放行**（上游只比對兩個集合相等）
+T-3 兩筆都給 disposition 才放行
+T-4 done 在 anchor 之前拒絕（且錯碼指向真正原因）
+T-4 skip 在 anchor 之前拒絕（且錯碼指向真正原因）
+T-4 鑑別力：anchor 之前關帳 **上游照樣放行**（上游不擋提前關帳）
+T-8 skip 送空的 selected／dispositions 且通過 evaluator
+T-8 鑑別力：帶著項目的 SKIPPED **上游照樣放行**
+T-8 catch-up 期限前 skip 仍拒絕
+T-6 installed_at 每次安裝都會變（這就是不能拿它當起點的原因）
+T-6 weekly_review_origin_at 跨升級不變
+T-6 期別序列從 origin 當週起算、每 ISO 週一期
+T-6 origin 以前的週期不得出現（不倒推成 MISSING）
+T-6 origin 當週即為第一期（邊界：now == origin）
+P1-1 前提：anchor 之後匯入的 candidate 確實不在本期 queue
+P1-1 多塞不屬於本期 queue 的項目 → 拒絕
+P1-1 恰好等於 queue 才放行
+P1-2 origin=週五 anchor 之前一小時（b-ε） → 第一期 2026-W38
+P1-2 origin=週五 anchor 本身（b，相等即納入） → 第一期 2026-W38
+P1-2 origin=週五 anchor 之後一秒（b+ε） → 第一期 2026-W39
+P1-2 origin=週六（catch-up 窗內） → 第一期 2026-W39
+P1-2 origin=週二（下一期 anchor 之前） → 第一期 2026-W39
+P1-2 origin 以前的期別一律不得出現
+P1-3 installed_cadence 從 plist 讀回週三 15:00
+P1-3 沒給參數時 review 採用**已安裝的** cadence，不是預設週五 16:00
+P1-3 明示的 CLI 參數仍然勝過已安裝的 cadence
+P1-3 別人的 plist 不得決定 cadence（installed_cadence 回 nil）
+P1-3 外來 plist 下 review 退回預設，不採用 7:00／週二
+P1-3 沒裝 schedule 時退回預設（不猜值）
+P1-3 週三 15:00 的 cadence 會算出與預設**不同**的期別（證明這條有作用）
+repair-02 period#0 自帶 cadence
+repair-02 period#1 自帶 cadence
+repair-02 period#2 自帶 cadence
+repair-02 period#3 自帶 cadence
+repair-02 period 缺 anchor_hour → raise，不得靜默退回預設
+repair-02 period 缺 anchor_weekday → raise，不得靜默退回預設
+repair-02 前提：週三 cadence 的 W38 anchor 是 2026-09-16 15:00
+repair-02 鑑別力：同一個 --period 在兩種 cadence 下 anchor 不同
+repair-02 已安裝週三 15:00 時 review done 必須被接受（不得 OUT_OF_SCOPE）
+repair-02 closeout 的 cadence 欄位綁週三 anchor，不是週五
+repair-02 payload 仍通過既有 evaluator
+repair-02 due_for 不收 cadence 參數（結構上沒得傳錯）
+repair-02 due_for 用的是 period 的 cadence，不是預設
+repair-02 lib 內每個 ReviewQueue.due 呼叫點都明示 cadence（否則請改用 due_for）
+ABI 來源唯一：vendor/bundle/ruby 底下恰好一個 ABI 目錄
+VersionGuard::REQUIRED_ABI 等於那個目錄名（不是另外寫死）
+pinned-ruby.sh 也從同一個目錄推導，不讀 .ruby-version 當判準
+目前直譯器通過（ABI 3.4.0）
+放行判準只看 ABI，不看 RUBY_VERSION
+lib 底下沒有 RUBY_VERSION 字串相等的閘門（判準是 ABI）
+Gemfile 不得有 ruby directive（那是 ABI 規則的第二份抄本）
+Gemfile.lock 不得有 RUBY VERSION 區段
+.ruby-version 仍存在且只是參考版本，不是判準
+前提：來源的 .bundle 確實被種上 quarantine
+前提：安裝確實把原生擴充複製過去了
+install 複製到 ~/.omos 的那一份不得帶 quarantine
+installer 只有一個 xattr 呼叫點，且對象寫死為 stage
+install 不得清掉 ~/.omos 以外檔案的 xattr
+來源帶 quarantine 時入口 fail closed 並給出修法
+鑑別力：來源清乾淨之後同一個指令不再被閘門擋下
+setup 依序印出三段
+setup 成功時 exit 0 且安裝與回報都做了
+conformance 下不得呼叫真的 launchctl（機器強制，不靠人遵守）
+前提：Support 確實設了 OMOS_CONFORMANCE
+Schedule.launchctl 必須在呼叫外部指令**之前**檢查 OMOS_CONFORMANCE
+setup 必須說明這份 doctor 是重開之前的，並指出要再跑一次
+install 失敗時 setup 立即停止（不跑排程、不跑 doctor）
+install 失敗時不得留下 LaunchAgent
+排程失敗時 install 的結果保留，且仍繼續跑 doctor
+排程失敗要照實說，並給出單獨重試的指令
+排程失敗時 setup 不得回 0（裝好了但沒完整）
+排程失敗不得回滾 install（receipt 仍在、身分仍在）
+cmd_schedule 回非零時 setup 必須認得（不得吃成 exit 0）
+這條路上 install 的結果仍然保留、doctor 仍然跑完
+--no-schedule 時完全不碰 launchd
+setup 不得自帶 --tenant 預設值
+setup 不得接受簡寫的 owner（身分只有一種表達方式）
+cmd_setup 只呼叫既有指令，不自己實作安裝／排程
+剛裝完（還沒有任何週期）時不提回顧
+有待辦時 SessionStart 講得出哪一期、幾筆、還欠哪幾週
+注入的內容不得含任何知識內容（檔名／原文／candidate ref）
+receipt 在但 store 不在時，SessionStart 不得建出 store
+週期都完成了（而不是沒有週期）時也不提回顧
+store 存在但讀不到時提示靜默消失，但 binding 仍然成功
+Skill 檔案存在於交付包
+Skill 寫得出五個步驟（先消化再開口）
+Skill 把四個比對分類標成「AI 自己判斷」
+Skill 明文禁止 AI 自行關帳，並說明理由
+Skill 禁止 AI 代替使用者判斷 NEEDS_ORG_FOLLOWUP
+Skill 說清楚目前沒有上傳，不得宣稱已送出
+Skill 說清楚有 audit、但沒有 mechanical enforcement
+Skill 不得宣稱產品會阻止 AI 關帳
+Skill 自己宣告不授予新權限
+Skill 是純文字，不含可執行碼或權限宣告
+加 Skill 沒有擴張 MCP 工具清單
+skills 在 PAYLOAD_ENTRIES 裡（會跟著安裝）
+安裝後在 ~/.omos 讀得到 Skill
+history 攤得出關帳是哪個 surface 提交的
+還沒關帳的週期 committed_by 為空
+committed_by 分得出 CLI 與 MCP（兩個值不同）

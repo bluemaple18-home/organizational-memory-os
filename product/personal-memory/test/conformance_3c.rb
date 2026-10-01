@@ -2569,7 +2569,7 @@ Dir.mktmpdir("omos-3c-a-schedule") do |dir|
             "#{acode&.code}／plist=#{File.exist?(lpath)}",
             acode.is_a?(OMOS::Schedule::Failed) &&
             acode.code == "SCHEDULE_LAUNCHCTL_BOOTSTRAP_FAILED" && !File.exist?(lpath))
-    C.check("P1 錯誤訊息要說得出是「回報成功但未收斂」",
+    C.check("P1 bootstrap 的錯誤訊息要說得出是「回報成功但未收斂」",
             acode.to_s[-40, 40].to_s,
             acode.to_s.include?("回報成功") && acode.to_s.include?("未在"))
 
@@ -2632,7 +2632,7 @@ Dir.mktmpdir("omos-3c-a-schedule") do |dir|
             code.is_a?(OMOS::Schedule::Failed) ? code.code : "（成功 return）",
             code.is_a?(OMOS::Schedule::Failed) &&
             code.code == "SCHEDULE_LAUNCHCTL_BOOTOUT_FAILED")
-    C.check("P1 錯誤訊息要說得出是「回報成功但未收斂」",
+    C.check("P1 bootout 的錯誤訊息要說得出是「回報成功但未收斂」",
             code.to_s[-30, 30].to_s,
             code.to_s.include?("回報成功") && code.to_s.include?("未在"))
     C.check("P1 失敗後磁碟 plist 還原成舊版 16:00（不得留下 15:00）",
@@ -2907,7 +2907,7 @@ Dir.mktmpdir("omos-3c-a-lifecycle") do |dir|
     OMOS::Schedule.install(home: rhome, anchor_hour: 16, launchctl: rlc, **Support::TSEAM)
 
     # (a) install ↔ remove 真併發：不得出現 ENOENT 之類的過期快照錯誤
-    8.times do
+    8.times do |round|
       gate = Queue.new
       results = Queue.new
       ts = [
@@ -2932,7 +2932,9 @@ Dir.mktmpdir("omos-3c-a-lifecycle") do |dir|
       ts.each(&:join)
       outcomes = 2.times.map { results.pop }
       stale = outcomes.select { |_, r| r.is_a?(String) && !r.include?("SCHEDULE_LIFECYCLE_BUSY") }
-      C.check("§1.4 install↔remove 真併發不得因過期快照炸出例外",
+      # 名稱帶輪次：同名 check 在迴圈裡重複出現會讓 manifest 無法逐項比對，
+      # 也讓報表上看不出是哪一輪壞的。
+      C.check("§1.4 install↔remove 真併發不得因過期快照炸出例外（第 #{round + 1} 輪）",
               stale.inspect, stale.empty?)
 
       # 收斂：把狀態重設成「有一份 16:00 且 live」再跑下一輪
@@ -3938,8 +3940,24 @@ end
 # 仍然帶著標記——因為 `cp_r(preserve: true)` 把它一起複製過去了。
 Dir.mktmpdir("omos-3c-a-quarantine") do |dir|
   C.group = "A"
-  next C.group = nil unless RbConfig::CONFIG["host_os"].include?("darwin") &&
-                            File.executable?("/usr/bin/xattr")
+  # **環境分支必須登記相同的 check ID，只在 PASS／N/A 之間切換。**
+  #
+  # 2026-10-01 review P1-2：原本這裡直接 `next`，模擬非 Darwin 時整個 quarantine
+  # 群組憑空消失，測試仍以 `478/478｜總檢查 478` exit 0——沒有任何東西轉紅。
+  # 現在改成逐條登記 N/A，manifest 比對才有意義。
+  QUARANTINE_CHECKS = [
+    "前提：來源的 .bundle 確實被種上 quarantine",
+    "前提：安裝確實把原生擴充複製過去了",
+    "install 複製到 ~/.omos 的那一份不得帶 quarantine",
+    "installer 只有一個 xattr 呼叫點，且對象寫死為 stage",
+    "install 不得清掉 ~/.omos 以外檔案的 xattr",
+    "來源帶 quarantine 時入口 fail closed 並給出修法",
+    "鑑別力：來源清乾淨之後同一個指令不再被閘門擋下"
+  ].freeze
+  unless RbConfig::CONFIG["host_os"].include?("darwin") && File.executable?("/usr/bin/xattr")
+    QUARANTINE_CHECKS.each { |n| C.skip(n, "非 Darwin 或無 /usr/bin/xattr") }
+    next C.group = nil
+  end
 
   # 自備一份 product source，種上 quarantine——不能動真的 ARTIFACT_ROOT。
   src = File.join(dir, "src")

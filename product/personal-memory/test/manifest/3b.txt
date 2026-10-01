@@ -1,0 +1,46 @@
+SessionStart 產出 binding
+Codex 重新納入 delivered host，SessionStart 可產 binding
+完全不認識的 Host 回的是 HOST_NOT_SUPPORTED，與 blocked 分得開
+專案不得擴權
+SessionStart hook 吃真 Host stdin 並成功
+stdin 缺 session_id 時 hook 明確拒絕
+MCP initialize 握手
+tools/list 暴露三個 tool
+tool schema 不含 host_session_binding（模型無從提供）
+MCP 合法寫入
+MCP 寫入被既有治理 evaluator 拒絕
+模型硬塞的 binding 參數被忽略（server 用自己建構的）
+MCP 讀回
+無 SessionStart 記錄的 native session 一律 fail closed
+Codex command SessionStart 先落可信 session state
+Codex MCP initialize 握手
+Codex 額外暴露 SessionStart bind tool
+Codex bind 前 read fail closed
+Codex bind 缺 Host request metadata 明確拒絕
+bind tool 不接受任何參數（模型沒有地方可以塞 session id）
+模型把 threadId 塞進 arguments 不會被採信（仍要求 Host 注入的 _meta）
+arguments 不得覆寫 Host 注入的 _meta.threadId
+Codex bind 的 threadId 找不到同 session state 時 fail closed
+Codex 以 Host 注入 _meta.threadId 建立 binding
+Codex bind 後可經同一 Runtime 寫入
+Codex bind 後可讀回自己寫入的 same-store 資料
+cross-host：Codex 可讀到 Claude Code 先前寫入
+cross-host：Claude Code 重連後可讀到 Codex 寫入
+Runtime 層：MCP surface 無 binding 被拒
+Runtime 層：Codex 合法 binding 已重新納入授權集合
+真實 MCP journal 通過事後 oracle
+Codex journal 已被事後 oracle 接受（與 Runtime 授權同一組 host set）
+獨立連線查資料表：Claude + Codex 兩筆合法寫入都落地
+被拒絕的治理負例完全沒落地
+journal 記錄的 surface 為 LOCAL_STDIO_MCP
+CLI 讀得到 MCP 寫入的那一列
+Codex 設定探索讀到實際 TOML 的 mcp_servers
+Codex 設定探索讀到三層 [[hooks.SessionStart.hooks]]
+未安裝時既有 evaluator 回報 MCP 缺漏
+Claude Code 的 MCP 與 hook 在不同檔案，兩者都讀到
+設定檔壞掉會明確失敗
+CLI 入口在乾淨 PATH 下可用
+MCP 入口在乾淨 PATH 下完成握手
+繼承的敵意 RUBYOPT／BUNDLE_GEMFILE 不影響 ABI probe 與執行
+指定不合格的 OMOS_RUBY 會當場失敗，不靜默改用別的
+host_config 無任何寫入呼叫（安裝屬 3c）

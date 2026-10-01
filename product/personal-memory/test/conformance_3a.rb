@@ -76,38 +76,78 @@ Dir.mktmpdir("omos-3a") do |dir|
   #
   # 上面兩條證明閘門現在擋得住；這一條守的是**未來**——有人為了方便在別的地方
   # 再開一條 write_row_via，閘門就等於沒有。
-  # **method 級 allowlist，不整檔豁免。**
+  # **用 Ripper 的真 AST，不自己寫簡化版 parser。**
   #
-  # 前一版把整個 runtime.rb 排除，於是在該檔內新增第二個 public method 呼叫
-  # `write_row_unchecked` 時，斷言仍然是空陣列、3a 仍然全綠，但 Record 實際
-  # 寫得進去（2026-10-01 review P1-1 以隔離變異證實）。
+  # 演進：整檔豁免（被 runtime.rb 內的第二個 public method 繞過）
+  #   → 逐行追 `def`（被 `define_method` 繞過，而且不在 `end` 重設 current）
+  #   → 現在：Ripper AST。
   #
-  # 現在逐個 method 判定：只有 `write_row`、`write_row_via` 這兩個**已知的**
-  # 入口可以呼叫 `write_row_unchecked`，其餘一律視為第三條路徑。
-  lib_root = File.join(OMOS::Contract::ARTIFACT_ROOT, "lib")
-  ALLOWED_UNCHECKED_CALLERS = {
+  # 前兩版都是「把掃描器寫得更聰明」，而那正是會被下一個語法形式再繞過一次的
+  # 形狀。改用 Ruby 自己的 parser 之後，`def`／`define_method`／
+  # `define_singleton_method`／頂層呼叫都走同一條判定。
+  require "ripper"
+
+  allowed_callers = {
     "omos/runtime.rb" => %w[write_row write_row_via],
     "omos/materializer.rb" => :any
-  }.freeze
+  }
+
+  # 從 Ripper 的 sexp 走下去，記住目前所在的 method 名稱，收集對受保護方法的
+  # 呼叫。`define_method(:x) { }` 與 `def x` 都會被認成「目前在 x 裡」。
+  protected_calls = lambda do |node, current, out|
+    return unless node.is_a?(Array)
+
+    case node[0]
+    when :def, :defs
+      name_node = node[0] == :def ? node[1] : node[3]
+      name = name_node.is_a?(Array) && name_node[0] == :@ident ? name_node[1] : nil
+      node[1..].each { |n| protected_calls.call(n, name || current, out) }
+      return
+    when :method_add_block
+      call = node[1]
+      if call.is_a?(Array) && %i[method_add_arg command].include?(call[0])
+        ident = call.flatten.each_cons(2).find { |a, _| a == :@ident }
+        sym = call.flatten.each_cons(2).find { |a, _| a == :@label || a == :@const }
+        name = nil
+        flat = call.flatten
+        if flat.include?("define_method") || flat.include?("define_singleton_method")
+          i = flat.index { |x| x.is_a?(String) && x.start_with?(":") }
+          name = i ? flat[i].delete_prefix(":") : nil
+          name ||= begin
+            j = flat.each_index.find { |k| flat[k] == :@ident && flat[k + 1] != "define_method" &&
+                                           flat[k + 1] != "define_singleton_method" }
+            j ? flat[j + 1] : nil
+          end
+        end
+        _ = [ident, sym]
+        node[1..].each { |n| protected_calls.call(n, name || current, out) }
+        return
+      end
+    when :@ident
+      out << [node[1], current, node[2][0]] if %w[write_row_unchecked write_row_via].include?(node[1])
+      return
+    end
+    node.each { |n| protected_calls.call(n, current, out) }
+  end
+
+  lib_root = File.join(OMOS::Contract::ARTIFACT_ROOT, "lib")
   offenders = Dir[File.join(lib_root, "**/*.rb")].flat_map do |file|
     rel = file.sub("#{lib_root}/", "")
-    allowed = ALLOWED_UNCHECKED_CALLERS[rel]
-    current = nil
-    File.readlines(file).each_with_index.filter_map do |line, i|
-      # 追蹤目前在哪個 method 裡（def 的縮排在這個 codebase 一律是 4 空格）
-      m = line.match(/^\s*def (?:self\.)?([a-z_0-9!?]+)/)
-      current = m[1] if m
-      next if line.strip.start_with?("#")
-      next unless line.include?("write_row_unchecked") || line.include?("write_row_via")
-      # 定義自己那一行不算呼叫
-      next if line.match?(/^\s*def (?:self\.)?write_row_(unchecked|via)\b/)
-      next if allowed == :any
-      next if allowed.is_a?(Array) && allowed.include?(current)
+    allowed = allowed_callers[rel]
+    next [] if allowed == :any
 
-      "#{rel}:#{i + 1}（在 #{current || "頂層"} 裡）"
+    found = []
+    protected_calls.call(Ripper.sexp(File.read(file)), nil, found)
+    found.filter_map do |callee, caller_name, line|
+      # 方法定義自己不算呼叫
+      next if %w[write_row_unchecked write_row_via].include?(caller_name) &&
+              caller_name == callee
+      next if allowed.is_a?(Array) && allowed.include?(caller_name)
+
+      "#{rel}:#{line}（#{caller_name || "頂層"} → #{callee}）"
     end
   end
-  C.check("只有已知的入口能呼叫 write_row_unchecked／write_row_via（method 級，非整檔豁免）",
+  C.check("只有已知的入口能呼叫 write_row_unchecked／write_row_via（Ripper AST，非正規式）",
           offenders.inspect, offenders.empty?)
   C.check("public write_row 仍然擋得住 Record（錯碼不得被改掉）",
           File.read(File.join(lib_root, "omos/runtime.rb"))
@@ -137,6 +177,18 @@ Dir.mktmpdir("omos-3a") do |dir|
   rescue OMOS::Runtime::Rejected => e
     e.message.to_s[0, 90]
   end
+  # review P2：把 permissive defaults 加回去時要轉紅。
+  # 省略 keyword 必須 ArgumentError——那是「不得有預設就能成功的 fixture」
+  # 這條規則的機械鎖。
+  missing_kw = begin
+    F.record_body(R3, L3)
+    "沒有炸"
+  rescue ArgumentError => e
+    e.message[0, 60]
+  end
+  C.check("record_body 省略 receipt keyword 必須 ArgumentError（不得有 permissive 預設）",
+          missing_kw, missing_kw.include?("missing keyword"))
+
   C.check("【已知缺口 A3 未完成】偽造 receipt 目前仍被接受（evaluator 只做 present?）",
           forged_result, forged_result == "ACCEPTED")
   C.check("支撐上一條的事實：evaluator 對 receipt 只做 present? 不解析",

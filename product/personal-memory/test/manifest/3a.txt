@@ -1,0 +1,33 @@
+SQLite 版本（產品連線）
+journal_mode 實際為 WAL
+schema_version 由 migration 鏈產生
+migration receipt 已寫入
+generic write 不得建立 PersonalMemoryRecord
+經 materializer 入口寫入後以 SELECT 從實際資料表讀回
+materializer 入口的 via 不對一律拒絕
+只有已知的入口能呼叫 write_row_unchecked／write_row_via（Ripper AST，非正規式）
+public write_row 仍然擋得住 Record（錯碼不得被改掉）
+record_body 省略 receipt keyword 必須 ArgumentError（不得有 permissive 預設）
+【已知缺口 A3 未完成】偽造 receipt 目前仍被接受（evaluator 只做 present?）
+支撐上一條的事實：evaluator 對 receipt 只做 present? 不解析
+無 support link 的本體被拒
+未驗證／未接受的本體被拒
+非 UUIDv7 的 row id 被拒
+CLI 宣稱 host binding 被拒
+遠端 surface 被拒
+被拒絕的寫入完全沒有落地（資料表筆數未變）
+逐欄相同的重放是 no-op（不產生第二列）
+同 id 同 key 但改動 supersedes_ref 被拒
+同一列被第二次取代被拒
+資料庫 trigger 擋住 UPDATE（in_place_record_overwrite）
+資料庫 trigger 擋住 DELETE（history_erasure）
+交易中途失敗會 rollback，不留半套
+第二次 terminal closeout 被拒
+資料表中同一 period 只有一筆 terminal
+retry 換掉 promotion identity 被拒
+真實 journal 通過切片 1 共用 oracle
+寫入路徑未引用 journal oracle
+關閉後重新開啟仍讀得回
+重啟後 schema_version 不變
+重啟後仍是 WAL
+重啟後列數一致
