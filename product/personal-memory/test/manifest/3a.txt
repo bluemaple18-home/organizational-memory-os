@@ -47,6 +47,8 @@ capture 前授權：合法 CLI import 仍然成功（對照組）
 共用 capture source：provenance 缺 executor_ref 即拒絕
 共用 capture source：provenance 缺 executor_session_ref 即拒絕
 共用 capture source：未支援的 profile 即拒絕（不猜）
+MCP_TEXT 同 profile 重放是採用既有快照（對照組）
+MCP_TEXT 同內容不同 profile 必須衝突（不得靜默沿用第一次的 profile）
 共用 capture source：相同內容跨來源種類要報衝突（不靜默混用）
 C1 在場確認成功後關帳完成，且回傳 user_presence_at
 C1 提示理由帶得出期別（幫使用者發現異常；明寫不構成防護）

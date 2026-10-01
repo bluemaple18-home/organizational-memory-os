@@ -558,6 +558,41 @@ Dir.mktmpdir("omos-3a") do |dir|
     C.check("共用 capture source：未支援的 profile 即拒絕（不猜）", bad_profile,
             bad_profile == "INBOX_UNSUPPORTED_FORMAT")
 
+    # 同為 MCP_TEXT：**同 profile 才 replay，不同 profile 要衝突**。
+    # review P1：原本只比種類，於是第二次明確指定的 profile 被靜默忽略。
+    rep_text = "# 同一段文字\n\n用來驗 replay。\n"
+    mk_text = lambda do |profile|
+      OMOS::CaptureSource::Build.from_text(
+        rep_text, profile: profile,
+        provenance: { "executor_ref" => "Claude Code", "executor_session_ref" => "s-rep" }
+      )
+    end
+    first_md = OMOS::Inbox.import_source(
+      cap_rt, cap_store, mk_text.call("MARKDOWN_TEXT_V1"), memory_kind: "DECISION",
+      owner_ref: F::EMP, tenant_id: F::TENANT,
+      surface: OMOS::Runtime::SURFACES[:mcp], binding: mcp_binding
+    )
+    same_profile = OMOS::Inbox.import_source(
+      cap_rt, cap_store, mk_text.call("MARKDOWN_TEXT_V1"), memory_kind: "DECISION",
+      owner_ref: F::EMP, tenant_id: F::TENANT,
+      surface: OMOS::Runtime::SURFACES[:mcp], binding: mcp_binding
+    )
+    C.check("MCP_TEXT 同 profile 重放是採用既有快照（對照組）",
+            "first=#{first_md[:candidate_id].to_s[-6..]} again=#{same_profile[:candidate_id].to_s[-6..]}",
+            first_md[:candidate_id] == same_profile[:candidate_id])
+    diff_profile = begin
+      OMOS::Inbox.import_source(
+        cap_rt, cap_store, mk_text.call("PLAIN_TEXT_V1"), memory_kind: "DECISION",
+        owner_ref: F::EMP, tenant_id: F::TENANT,
+        surface: OMOS::Runtime::SURFACES[:mcp], binding: mcp_binding
+      )
+      "沒擋"
+    rescue OMOS::EvidenceSnapshot::Rejected => e
+      e.code
+    end
+    C.check("MCP_TEXT 同內容不同 profile 必須衝突（不得靜默沿用第一次的 profile）",
+            diff_profile, diff_profile == "INBOX_EVIDENCE_SOURCE_CONFLICT")
+
     # 跨種類同內容要衝突：不得靜默混用來源識別
     same_text = File.read(note)
     cross = begin

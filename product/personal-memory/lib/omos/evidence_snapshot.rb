@@ -171,8 +171,20 @@ module OMOS
       incoming = source.origin
       existing_origin = existing["origin"] || {}
       if existing_origin["kind"] == incoming["kind"]
-        return true unless incoming["kind"] == "FILE"
-        return true if existing_origin["original_path"] == incoming["original_path"]
+        if incoming["kind"] == "FILE"
+          # 同一個檔案路徑就是同一個來源（副檔名相同 → profile 必然相同）。
+          return true if existing_origin["original_path"] == incoming["original_path"]
+        # 文字來源沒有路徑，所以**要比 profile**。
+        #
+        # review P1：原本只要同為 MCP_TEXT 就採用，於是相同文字先以
+        # MARKDOWN_TEXT_V1 capture、再以 PLAIN_TEXT_V1 capture 時，
+        # 第二次明確指定的 profile 被**靜默忽略**，回 replayed=true 並沿用
+        # 第一次的 profile。那與 `CaptureSource::Build.from_text` 的
+        # 「profile 必須明確給、不猜」直接矛盾——profile 是寫進 envelope 的
+        # 來源識別，猜錯事後分不出來。
+        elsif existing["source_anchor_profile"] == source.profile
+          return true
+        end
       end
 
       raise Rejected.new(
