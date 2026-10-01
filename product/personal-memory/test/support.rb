@@ -82,8 +82,15 @@ module Support
       end
       failed = @rows.count { |st, _, _, _| st == "FAIL" }
       skipped = @rows.count { |st, _, _, _| st == "N/A" }
+      # **總檢查數要印出來。**
+      #
+      # `x/y PASS` 的分母排除了 N/A，所以在不同環境會跳動——有 codex 的機器
+      # 跑 485/485，沒有的跑 483/483，看起來像 regression。跨環境不變的是
+      # **總檢查數**（PASS + FAIL + N/A），交付證據要報那個。
+      # 2026-10-01 的 A1/A2 review 就是因為少了這一項而被判「證據不可重現」。
       suffix = skipped.zero? ? "" : "（#{skipped} 項本環境無法驗證，見上方 N/A）"
-      puts "\n#{@label}：#{@rows.size - failed - skipped}/#{@rows.size - skipped} PASS#{suffix}"
+      puts "\n#{@label}：#{@rows.size - failed - skipped}/#{@rows.size - skipped} PASS" \
+           "｜總檢查 #{@rows.size}#{suffix}"
       exit(failed.zero? ? 0 : 1)
     end
   end
@@ -108,7 +115,19 @@ module Support
         "provenance" => { "created_by" => EMP, "created_at" => "2026-09-20T09:00:00Z" } }
     end
 
-    def record_body(record_id, link_ref)
+    # **沒有「預設就能成功建立 Record」的共享 fixture。**
+    #
+    # 2026-10-01 review P1-2：原本的 `record_body` 把兩個 receipt ref 寫死成
+    # `vr-001` / `pa-001`，那兩個字串全 repo 只存在於這裡——改成任意不存在的
+    # 字串，Record 照樣落地、3a 照樣全綠。那是「A2 未完成」的證據。
+    #
+    # 合法的 receipt issuance（A5／A6）尚未實作，所以現在**不提供任何
+    # 預設值**：呼叫端必須明確傳入它要測的 receipt ref，並自己說明那是
+    # 合法的還是偽造的。等 A3 落地後，偽造的會被解析擋下。
+    FORGED_VERIFICATION_RECEIPT = "urn:omos:verification-receipt:FORGED-not-issued"
+    FORGED_ACCEPTANCE_RECEIPT = "urn:omos:personal-acceptance:FORGED-not-issued"
+
+    def record_body(record_id, link_ref, verification_receipt:, acceptance_receipt:)
       { "record_id" => record_id, "tenant_id" => "t-acme", "employee_owner_ref" => EMP,
         "origin_candidate_ref" => CAND, "memory_kind" => "DECISION",
         "content" => { "statement_or_structured_content" => "改用 WAL 模式以支援並行讀取" },
@@ -120,8 +139,8 @@ module Support
                                   "verification_status" => "PASS", "acceptance_status" => "ACCEPTED" },
         "governance" => { "ownership_mode" => "EMPLOYEE_OWNED", "visibility_scope" => "EMPLOYEE_PRIVATE",
                           "verification_status" => "PASS", "acceptance_status" => "ACCEPTED",
-                          "verification_receipt_ref" => "urn:omos:verification-receipt:vr-001",
-                          "personal_acceptance_ref" => "urn:omos:personal-acceptance:pa-001",
+                          "verification_receipt_ref" => verification_receipt,
+                          "personal_acceptance_ref" => acceptance_receipt,
                           "sensitivity" => "NORMAL", "acl_ref" => "urn:omos:acl:acl-001",
                           "freshness" => "CURRENT", "review_due_at" => "2026-12-01T00:00:00Z",
                           "conflict_refs" => [], "supersedes" => [], "superseded_by" => [],

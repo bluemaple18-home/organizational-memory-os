@@ -57,7 +57,11 @@ module OMOS
 
     # --- 寫入路徑 --------------------------------------------------------
 
-    # 只有 materializer 能走的合法建立路徑。
+    # materializer 用的建立路徑。
+    #
+    # **注意措辭**：這不是「只有 materializer 能走」——任何呼叫端都能自己填
+    # `via: MATERIALIZER_VIA`。原始碼層的 method 級斷言（conformance_3a）
+    # 守的是「產品碼裡不得出現第三個呼叫點」，不是執行期的阻擋。
     #
     # `write_row` 是公開入口，**不接受 PersonalMemoryRecord**（見下）。Record 的
     # 唯一合法來源是 Candidate → materializer，而 materializer 需要一條能真的
@@ -86,8 +90,13 @@ module OMOS
     # ——evaluator 只做 `present?`，不解析。repo 自己的 conformance_3a 就是
     # 這條路徑，而且當成**正常成功案例**在跑（見 test/support.rb 的 record_body）。
     #
-    # Record 的唯一合法來源是 Candidate → verification → acceptance →
-    # materializer。materializer 完成之前，Record 一律 fail closed。
+    # Record 的唯一合法來源**應該**是 Candidate → verification → acceptance →
+    # materializer。
+    #
+    # **現況**：generic `write_row` 已經擋住，但 `write_row_via` 仍可直接呼叫，
+    # 而 receipt 只做 `present?` 不解析（evaluator:227/228/247/248）。
+    # 所以 Record **還不是不可偽造的**——conformance_3a 有一條
+    # 【已知缺口 A3 未完成】明確記錄這件事。A3／A4 完成後才談得上 fail closed。
     def write_row(kind:, resource:, idempotency_key:, surface:, supersedes_ref: nil, binding: nil)
       if kind == "PersonalMemoryRecord"
         raise Rejected.new("PMR_RECORD_REQUIRES_MATERIALIZER",

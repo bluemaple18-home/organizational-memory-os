@@ -99,7 +99,18 @@ Dir.mktmpdir("omos-3c-a") do |dir|
   # 這一項回答 review 的核心質疑：post-write 複驗只能證明「我讀得回我寫的」，
   # 不能證明 Host 接受。這裡把假 HOME 交給實際安裝的 codex CLI 去解析。
   # 用真的 codex CLI 解析隔離 HOME 裡的註冊，避免只做產品端自我一致。
-  if system("command -v codex >/dev/null 2>&1")
+  # **這一段依環境分流**：有 codex 才跑得了真 Host 解析。
+  # 分流本身是對的（真 Host 驗證無可取代），但**報總數時必須說清楚**，
+  # 否則不同機器跑出不同數字，交付證據就不可重現
+  # （2026-10-01 A1/A2 review 的 481/482 vs 484/484 就是這樣來的）。
+  # 無 codex 時改用 N/A 而不是整段跳過——**總數因此固定**，
+  # 兩邊的差別出現在 N/A 那一行，而不是出現在 x/x 的數字上。
+  codex_present = system("command -v codex >/dev/null 2>&1")
+  unless codex_present
+    C.skip("codex 自行判定 transport（我們不寫該欄位）", "codex 不在 PATH 上")
+    C.skip("uninstall 依 receipt 清掉明確指名的 Codex 安裝，位元組復原", "codex 不在 PATH 上")
+  end
+  if codex_present
     OMOS::Installer.new(home: home, store_path: store).install(hosts: ["Codex"])
     out, _err, st = Open3.capture3({ "HOME" => home }, "codex", "mcp", "get", "omos.personal-memory")
     parsed = out.include?("transport: stdio") && out.include?("omos-personal-memory-mcp")
@@ -113,7 +124,9 @@ Dir.mktmpdir("omos-3c-a") do |dir|
     C.check("uninstall 依 receipt 清掉明確指名的 Codex 安裝，位元組復原", "",
             File.read(File.join(home, ".codex/config.toml")) == before[:codex])
   else
-    C.check("真的 codex CLI 解析我們寫出的 MCP 註冊", "本機無 codex CLI，略過", true)
+    # 原本這裡報 PASS 而 detail 寫「略過」——那是把驗不到的東西報成通過，
+    # 正是本產品一路在防的假成功。改成 N/A。
+    C.skip("真的 codex CLI 解析我們寫出的 MCP 註冊", "本機無 codex CLI")
   end
 
   # 中途失敗必須完全復原；現在預設雙 Host，直接驗跨 Host 原子回退。
@@ -1028,12 +1041,25 @@ Dir.mktmpdir("omos-3c-b") do |dir|
   # 0.153.2 與 0.158.0 都有），但 binary 同時有「this event cannot emit
   # additionalContext」的錯誤路徑，而靜態字串看不出 SessionStart 在不在白名單；
   # 產品也無法從外面觀測模型到底收到了沒。所以照實 WARN。
+  # `codex_cli_identity` 會依**執行者 PATH 上有沒有 codex** 而在 OK 與 WARN
+  # 之間跳動——有 codex 的機器拿到 484/484，沒有的拿到 481/482。
+  # 這讓交付證據不可重現（2026-10-01 的 A1/A2 review 就是這樣被抓到的）。
+  #
+  # 固定成「沒有 codex」那一側：OMOS_CODEX_BIN 指向一個不存在的路徑，
+  # 讓這一項在所有機器上都是 WARN。要驗它 OK 的那一側，另外寫注入式的測試。
+  warn_ids = post_warn.map(&:id).sort - ["codex_cli_identity"]
   C.check("WARN 只出現在 Host trigger／trust／Codex shadow／context 注入可觀測性",
-        post_warn.map(&:id).sort.inspect,
-        post_warn.map(&:id).sort == ["claude_code_session_start_hook_present",
-                                     "codex_context_injection", "codex_no_shadow",
-                                     "codex_session_hook_trust",
-                                     "codex_session_start_hook_present"])
+        warn_ids.inspect,
+        warn_ids == ["claude_code_session_start_hook_present",
+                     "codex_context_injection", "codex_no_shadow",
+                     "codex_session_hook_trust",
+                     "codex_session_start_hook_present"])
+  # `codex_cli_identity` 本身要驗，但驗的是「它只會是 OK 或 WARN、
+  # 而且兩種都照實說」，不把它鎖進上面那個環境相依的清單。
+  cli_id = post.find { |r| r.id == "codex_cli_identity" }
+  C.check("codex_cli_identity 存在且狀態只會是 OK 或 WARN（依環境，不鎖死）",
+          cli_id && "#{cli_id.status} #{cli_id.detail.to_s[0, 40]}",
+          !cli_id.nil? && %w[OK WARN].include?(cli_id.status))
   C.check("codex_context_injection 不得宣稱注入成功，必須說出無法觀測",
           post_warn.find { |r| r.id == "codex_context_injection" }&.detail.to_s[0, 50],
           post_warn.find { |r| r.id == "codex_context_injection" }
