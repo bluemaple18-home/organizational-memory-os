@@ -19,6 +19,9 @@ module OMOS
     CHECKSUM_RELATIVE = "vendor/presence/omos-presence-confirm.sha256"
 
     # 退出碼是 helper 的對外契約（見 helper/presence/presence_confirm.swift）。
+    IDENTITY_PRODUCTION = "PRODUCTION"
+    IDENTITY_TEST_STUB = "TEST_STUB"
+
     EXIT_CONFIRMED = 0
     EXIT_NOT_CONFIRMED = 10
     EXIT_CAPABILITY_UNAVAILABLE = 11
@@ -61,16 +64,34 @@ module OMOS
     # （機器強制，不靠人遵守）。測試要用明確注入的 double，
     # 不得靠環境變數繞過，也不得讓測試在開發機上跳出 Touch ID。
     def confirm!(reason:, now: Time.now.utc)
-      if ENV["OMOS_CONFORMANCE"]
-        raise Runtime::Rejected.new(
-          "PMR_PRESENCE_HELPER_UNAVAILABLE",
-          "conformance 下不得呼叫真的生物辨識；測試必須注入 presence double"
-        )
-      end
-
       guard_helper!(helper_problem)
+      guard_conformance_identity!(identify) if ENV["OMOS_CONFORMANCE"]
       _out, err, st = Open3.capture3(helper_path, "--confirm", reason)
       outcome!(st.exitstatus, err, now: now)
+    end
+
+    # helper 自稱是什麼。正式包回 `PRODUCTION`，測試 stub 回 `TEST_STUB`。
+    def identify
+      out, _err, st = Open3.capture3(helper_path, "--identify")
+      st.exitstatus == EXIT_CONFIRMED ? out.strip : nil
+    end
+
+    # conformance 下**要求 helper 是測試 stub**。
+    #
+    # 這不是降級繞過，方向是反的：忘了在測試 artifact 裡放 stub 時會**當場
+    # 拒絕**，而不是安靜地在開發機上跳出 Touch ID 提示。正式包的 helper 自稱
+    # `PRODUCTION`，所以拿正式包跑 conformance 一定被擋。
+    #
+    # 交付側的斷言是反向的：正式包的 helper 必須自稱 `PRODUCTION`
+    # 且是 universal Mach-O，不得是腳本。
+    def guard_conformance_identity!(identity)
+      return if identity == IDENTITY_TEST_STUB
+
+      raise Runtime::Rejected.new(
+        "PMR_PRESENCE_HELPER_UNAVAILABLE",
+        "conformance 下 helper 必須是協定相容的測試 stub（自稱 " \
+        "#{IDENTITY_TEST_STUB}），實際自稱 #{identity.inspect}"
+      )
     end
 
     # 以下兩支是**純判定**，抽出來的理由是可觀測性。

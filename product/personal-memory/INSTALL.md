@@ -206,6 +206,21 @@ Finder 會打開，裡面每個資料夾的名字就是那份內容的指紋。�
 
     ~/OMOS-Personal-Memory/exe/omos-personal-memory review done --period 2026-W40
 
+> **會跳一次 Touch ID。** 關帳是「我確認這週做完了」，所以要你本人按一下指紋，
+> 不能由 AI 代勞——AI 跟你用同一個終端機，沒有這道確認的話它自己就關掉了，
+> 而你不會知道。
+>
+> 按下去之後就完成了，不會再問。如果你的 Mac 沒有 Touch ID 或還沒註冊指紋，
+> 先去「系統設定 → Touch ID 與密碼」加一個，否則關帳會被拒絕。
+> 想先確認這台機器可以的話：
+>
+>     ~/OMOS-Personal-Memory/exe/omos-personal-memory doctor
+>
+> 看 `presence_capability` 那一行是不是 `OK`（這個指令**不會**跳提示）。
+>
+> 這道確認保證的是「有人實體碰了一次」，**不保證**「這個人看懂了內容」——
+> 提示文字是程式給的。它的用途是讓關帳不可能在你不知情的情況下發生。
+
 真的整週沒空、決定跳過（要等補做期限過了才能宣告）：
 
     ~/OMOS-Personal-Memory/exe/omos-personal-memory review skip --period 2026-W40

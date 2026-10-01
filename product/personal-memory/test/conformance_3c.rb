@@ -1228,23 +1228,56 @@ Dir.mktmpdir("omos-3c-c") do |dir|
   period = "urn:omos:personal-memory:review-period:2026-W38"
   item = "urn:omos:personal-memory:candidate:01900000-0000-7000-8000-0000000000d1"
 
-  # ⚠️ 這三條**在自動化 conformance 下無法驗證**，登記為 N/A。
+  # 關帳要先過在場確認，而 subprocess 沒辦法 in-process 注入 double。
   #
-  # 原因：關帳現在要先過在場確認（卡 CARD-CLOSEOUT-PRESENCE-CONFIRMATION，
-  # Owner 已簽核）。這三條走的是 **subprocess MCP**，沒辦法 in-process 注入
-  # double，而加環境變數繞過是 Owner 明文禁止的（「不加入降級繞過」）。
+  # Owner 明訂這幾條**不得永久轉 N/A**，要用「測試 artifact 的協定相容
+  # helper」恢復自動 PASS。所以這裡安裝一份獨立的 artifact、把協定相容的
+  # stub 放進去、再從**那份 artifact** 起 MCP server。
   #
-  # **沒有把條文改寫成現在測得到的那件事。** 條文原樣保留、標 N/A。
-  # 狀態機本身的覆蓋仍在 3a 的「closeout 唯一性」（in-process，有注入 double）；
-  # 這裡失去的是**跨並行 MCP session** 那一面。
-  #
-  # 要真的驗證需要一次實體碰觸，屬 Owner 手動驗收項（卡 §4 C5）。
-  ["session 1 開的週期，session 2 可以接續收尾",
-   "第二次 terminal closeout 被拒",
-   "跨並行 session 的 retry 換掉 promotion identity 被拒"].each do |name|
-    C.skip(name, "關帳需實體在場確認，subprocess MCP 無法注入 double；" \
-                 "不得為此加降級繞過。狀態機覆蓋見 3a closeout 唯一性")
+  # **不是降級繞過，方向是反的**：conformance 下 `Presence` 要求 helper 自稱
+  # `TEST_STUB`，忘了放 stub 會當場拒絕而不是跳出 Touch ID；正式包的 helper
+  # 自稱 `PRODUCTION`，拿正式包跑 conformance 一定被擋。
+  co_home = File.join(dir, "closeout-home")
+  co_inst = OMOS::Installer.new(
+    home: co_home, product_root: OMOS::Contract::ARTIFACT_ROOT, store_path: store,
+    personal_identity: { "employee_owner_ref" => Support::Fixtures::EMP,
+                         "tenant_id" => Support::Fixtures::TENANT }
+  )
+  co_artifact = File.join(co_home, ".omos/personal-memory/versions",
+                          co_inst.install[:artifact_id])
+  stub_path = Support::PresenceStub.install!(co_artifact)
+  C.check("關帳測試用的 artifact 裡是協定相容的 stub（自稱 TEST_STUB）",
+          `#{stub_path.shellescape} --identify`.strip,
+          `#{stub_path.shellescape} --identify`.strip == "TEST_STUB")
+  co_exe = File.join(co_artifact, "exe/omos-personal-memory-mcp")
+  # 兩個 session 要先各自跑過 SessionStart，否則 server 取不到 session record。
+  %w[claude-co1 claude-co2].each do |sid|
+    _o, _e, st = Support.run_session_start(host: "Claude Code", session_id: sid,
+                                          cwd: proj_a, state_dir: state_dir, home: co_home)
+    raise "SessionStart 失敗：#{sid}" unless st.success?
   end
+  co1 = Support::MCPClient.new(store, home: co_home, exe: co_exe, host: "Claude Code",
+                               cwd: proj_a, state_dir: state_dir, session_id: "claude-co1")
+  co2 = Support::MCPClient.new(store, home: co_home, exe: co_exe, host: "Claude Code",
+                               cwd: proj_a, state_dir: state_dir, session_id: "claude-co2")
+  first = co1.closeout(F.closeout(period, item, "FAILED", "SCHEDULED"))
+  second = co2.closeout(F.closeout(period, item, "COMPLETE", "RETRY"))
+  third = co1.closeout(F.closeout(period, item, "NO_PROMOTION", "RETRY"))
+  C.check("session 1 開的週期，session 2 可以接續收尾", second["status"].to_s,
+        first["status"] == "COMMITTED" && second["status"] == "COMMITTED")
+  C.check("第二次 terminal closeout 被拒", third["code"].to_s,
+        third["status"] == "REJECTED" && third["code"] == "PMR_CLOSEOUT_FAILS_WEEKLY_CYCLE_CONTRACT")
+
+  # promotion identity 在 retry 間漂移 → 被拒
+  drift_payload = F.closeout("#{period}-b", item, "COMPLETE", "SCHEDULED")
+  co1.closeout(drift_payload)
+  drifted = F.closeout("#{period}-b", item, "COMPLETE", "RETRY")
+  drifted["item_dispositions"][item]["promotion_idempotency_key"] = "pk-999"
+  drift_res = co2.closeout(drifted)
+  C.check("跨並行 session 的 retry 換掉 promotion identity 被拒", drift_res["code"].to_s,
+        drift_res["status"] == "REJECTED")
+  co1.close
+  co2.close
 
   # 重啟：關掉兩個進程再開，重放同一筆寫入不得產生第二列
   c1.close
@@ -1265,12 +1298,10 @@ Dir.mktmpdir("omos-3c-c") do |dir|
   C.check("重啟後重放同一筆是 no-op", replay["status"].to_s, replay["status"] == "REPLAYED")
   C.check("重啟不產生第二列", "#{rows_before_restart}→#{rows_after_restart}",
         rows_before_restart == rows_after_restart)
-  # 同樣登記 N/A：這條的前置是上面那兩筆 MCP terminal closeout（`== 2`），
-  # 而那兩筆現在無法在自動化下執行。**沒有把條文弱化成「0→0 也算過」** ——
-  # 那會讓它在真的壞掉時仍然綠。條文原樣保留、標 N/A。
-  C.skip("重啟不產生第二次 terminal closeout",
-         "前置的兩筆 MCP terminal closeout 需實體在場確認，自動化下無法建立；" \
-         "不得弱化成 0→0 也算過")
+  # 條文與斷言**原樣恢復**（`== 2`）。前置的兩筆 MCP terminal closeout 現在
+  # 由測試 artifact 的協定相容 stub 跑得起來，不需要弱化成「0→0 也算過」。
+  C.check("重啟不產生第二次 terminal closeout", "#{terminal_before}→#{terminal_after}",
+        terminal_before == terminal_after && terminal_before == 2)
 
   # install → upgrade → uninstall → reinstall 不破壞 Personal Store truth
   inst = OMOS::Installer.new(home: home, store_path: store)

@@ -7,6 +7,7 @@
 # 只是發生在測試側，所以集中到這裡。
 
 require "json"
+require "digest"
 require "open3"
 require "fileutils"
 
@@ -264,8 +265,14 @@ module Support
     # 於是 spawn 出來的 server 會去讀**執行者真實家目錄**的 receipt——
     # 在有正式安裝的機器上，conformance 會讀到真人的身分。設成必填，
     # 忘了傳會在呼叫當下就炸。
-    def initialize(store, home:, host: nil, cwd: nil, state_dir: nil, session_id: nil,
-                   scope_mode: "EMPLOYEE_PRIVATE", handshake: true)
+    # `exe:` 可指定從**哪個 artifact** 起 server。預設是 repo 內的 exe。
+    #
+    # 需要它的理由：關帳要過在場確認，而 subprocess 沒辦法 in-process 注入
+    # double。Owner 明訂要用「測試 artifact 的協定相容 helper」，所以那幾條
+    # 測試會先安裝一份 artifact、把 stub 放進去、再從那份 artifact 起 server。
+    # **不得**把 stub 放進 repo 內的 `vendor/presence/`——那會換掉正式 helper。
+    def initialize(store, home:, exe: EXE, host: nil, cwd: nil, state_dir: nil,
+                   session_id: nil, scope_mode: "EMPLOYEE_PRIVATE", handshake: true)
       env = { "OMOS_PERSONAL_MEMORY_STORE" => store, "HOME" => home }
       # installer 會把這兩個寫進 MCP 註冊的 env 表；測試照做。
       env["OMOS_HOST"] = host if host
@@ -276,7 +283,7 @@ module Support
       env["CLAUDE_CODE_SESSION_ID"] = session_id if session_id && host == "Claude Code"
       @host = host
       opts = cwd ? { chdir: cwd } : {}
-      @in, @out, @err, @wait = Open3.popen3(env, EXE, **opts)
+      @in, @out, @err, @wait = Open3.popen3(env, exe, **opts)
       @id = 0
       initialize! if handshake
     end
@@ -340,6 +347,44 @@ module Support
   def repo_originals
     root = OMOS::Contract::REPO_ROOT
     Dir.exist?(File.join(root, "規格/v0.1")) ? root : nil
+  end
+
+  # 協定相容的測試 stub。
+  #
+  # Owner 明訂：四條走 subprocess MCP 關帳的驗收**不得永久轉 N/A**，要用
+  # 測試 artifact 的協定相容 helper 恢復自動 PASS。
+  #
+  # subprocess 沒辦法 in-process 注入 double，所以改成**替換測試 artifact 裡的
+  # helper**。這不是降級繞過：方向是反的——conformance 下 `Presence` 要求
+  # helper 自稱 `TEST_STUB`，忘了放 stub 會當場拒絕，而不是跳出 Touch ID。
+  # 正式包的 helper 自稱 `PRODUCTION`，拿正式包跑 conformance 一定被擋。
+  module PresenceStub
+    STUB = <<~SH
+      #!/bin/sh
+      # 協定相容的測試 stub。退出碼與正式 helper 相同，但**不跳任何提示**。
+      case "$1" in
+        --identify) echo TEST_STUB; exit 0 ;;
+        --check)    echo PRESENCE_CAPABLE; exit 0 ;;
+        --confirm)  [ -n "$2" ] || { echo "usage" >&2; exit 12; }
+                    echo PRESENCE_CONFIRMED; exit 0 ;;
+        *)          echo "usage" >&2; exit 12 ;;
+      esac
+    SH
+
+    module_function
+
+    # 把 stub 裝進某個 artifact root，連 checksum 一起更新——
+    # `Presence.helper_problem` 會驗 checksum，所以不更新就會被擋。
+    def install!(artifact_root)
+      dir = File.join(artifact_root, "vendor/presence")
+      FileUtils.mkdir_p(dir)
+      helper = File.join(dir, "omos-presence-confirm")
+      File.write(helper, STUB)
+      File.chmod(0o755, helper)
+      File.write(File.join(dir, "omos-presence-confirm.sha256"),
+                 "#{Digest::SHA256.file(helper).hexdigest}\n")
+      helper
+    end
   end
 
   # 測試用的在場確認 double。

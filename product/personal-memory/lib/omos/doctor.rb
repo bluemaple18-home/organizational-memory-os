@@ -22,6 +22,8 @@ require_relative "store"
 require_relative "session_start"
 require_relative "version_guard"
 
+require "shellwords"
+
 module OMOS
   class Doctor
     Result = Struct.new(:id, :status, :detail, keyword_init: true) do
@@ -51,6 +53,7 @@ module OMOS
       checks.concat(blocked_host_checks)
       checks.concat(binding_checks)
       checks.concat(cycle_checks)
+      checks.concat(presence_checks)
       checks << uninstall_metadata_check
       checks
     end
@@ -74,6 +77,34 @@ module OMOS
     # 這兩項原本住在獨立的 preflight.rb。3a 的預檢任務已完成（結果記在卡片），
     # 其餘 10 項都已被 doctor 與 conformance 覆蓋，只剩 gem 版本沒人看，
     # 所以併進來、把那支腳本刪掉，不留一份會漂移的重複檢查。
+    # 關帳在場確認的前置檢查（Owner：啟用前驗證目標機器的 CPU／macOS 相容性，
+    # 不加入降級繞過）。
+    #
+    # 用 helper 的 `--check` 模式，**不會跳任何提示**。
+    #
+    # `capable?` 回 false 分兩種：helper 本身有問題（FAIL——交付包壞了），
+    # 或這台機器不能做生物辨識（FAIL——關帳會被拒，使用者需要知道，
+    # 不是 WARN）。兩種都讓關帳無法完成，所以都報 FAIL。
+    def presence_checks
+      problem = Presence.helper_problem
+      return [bad("presence_helper", problem)] unless problem.nil?
+
+      archs = `lipo -archs #{Presence.helper_path.shellescape} 2>/dev/null`.split
+      identity = Presence.identify
+      detail = "#{identity}／#{archs.join("+")}"
+      return [bad("presence_helper", "helper 自稱 #{identity.inspect}，預期 PRODUCTION")] unless identity == Presence::IDENTITY_PRODUCTION
+
+      if Presence.capable?
+        [ok("presence_helper", detail),
+         ok("presence_capability", "這台機器可以做生物辨識，關帳會跳一次確認")]
+      else
+        [ok("presence_helper", detail),
+         bad("presence_capability",
+             "這台機器無法做生物辨識（Touch ID 未註冊或被停用）；" \
+             "關帳會被拒。請到系統設定啟用 Touch ID")]
+      end
+    end
+
     def env_checks
       # 判準是 ABI 相容，不是版本字串相等——與 VersionGuard／pinned-ruby.sh
       # 同一個來源。修正前這裡是字串相等，Homebrew 把 ruby@3.4 升到 3.4.11

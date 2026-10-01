@@ -127,6 +127,7 @@ session 1 反向讀到 session 2 寫的列
 切換專案不得擴權
 切換專案可維持同等收窄
 切換專案不重建 store
+關帳測試用的 artifact 裡是協定相容的 stub（自稱 TEST_STUB）
 session 1 開的週期，session 2 可以接續收尾
 第二次 terminal closeout 被拒
 跨並行 session 的 retry 換掉 promotion identity 被拒

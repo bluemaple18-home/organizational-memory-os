@@ -23,7 +23,19 @@ func fail(_ code: Int32, _ message: String) -> Never {
 }
 
 guard let mode = args.first else {
-    fail(12, "usage: presence_confirm --check | --confirm <reason>\n")
+    fail(12, "usage: presence_confirm --identify | --check | --confirm <reason>\n")
+}
+
+// `--identify` 讓呼叫端分得出「正式 helper」與「測試 stub」。
+//
+// 為什麼需要：conformance 要跑真的 subprocess 關帳（MCP），但不能在開發機上
+// 跳出 Touch ID。測試因此在**測試 artifact** 裡放一支協定相容的 stub。
+// Ruby 端在 conformance 下**要求** helper 自稱 TEST_STUB——忘了放 stub 時
+// 會當場拒絕，而不是安靜地跳出提示。
+// 交付檢查則反過來要求正式包裡的 helper 自稱 PRODUCTION。
+if mode == "--identify" {
+    print("PRODUCTION")
+    exit(0)
 }
 
 let context = LAContext()
@@ -68,5 +80,5 @@ case "--confirm":
     fail(10, "PRESENCE_NOT_CONFIRMED: \(evalError?.localizedDescription ?? "declined")\n")
 
 default:
-    fail(12, "usage: presence_confirm --check | --confirm <reason>\n")
+    fail(12, "usage: presence_confirm --identify | --check | --confirm <reason>\n")
 }
