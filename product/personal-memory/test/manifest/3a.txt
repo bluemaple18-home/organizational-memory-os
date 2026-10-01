@@ -27,6 +27,8 @@ R5 mcp_server.rb 不得自己比對 tuple（projection 只留在 Runtime）
 R1 ReadTool 的實際回覆含 resource 內容（不只 kind／row_id）
 R1 ReadTool 回覆裡沒有別人的列（tuple projection 走到 MCP 端）
 沒有 install identity 時 ReadTool 明確拒絕（不降級成讀全部）
+合法 projected read 留下一筆 STORE_READ（證明真的走過 read_rows）
+被拒絕的 projected read 不留 STORE_READ（三種拒絕各一次）
 R6 非法 surface 仍被既有授權拒絕
 R6 缺 binding 仍被既有授權拒絕
 無 support link 的本體被拒

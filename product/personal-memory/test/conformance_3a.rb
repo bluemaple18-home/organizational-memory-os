@@ -343,6 +343,30 @@ Dir.mktmpdir("omos-3a") do |dir|
           no_id_reply["code"] == "MCP_MISSING_INSTALL_IDENTITY")
   OMOS::MCPServer.identity = me
 
+  # 真的走過既有 read_rows——以 journal 增量觀測，不是看原始碼長相。
+  reads_before = store.journal.count { |r| r[2] == "STORE_READ" }
+  rt.read_rows_projected(surface: mcp, identity: me, binding: mcp_binding)
+  reads_after = store.journal.count { |r| r[2] == "STORE_READ" }
+  C.check("合法 projected read 留下一筆 STORE_READ（證明真的走過 read_rows）",
+          "#{reads_before} → #{reads_after}", reads_after == reads_before + 1)
+
+  # 非法呼叫不得留下 STORE_READ：沒有真的讀成功的事不該進 journal。
+  before_bad = store.journal.count { |r| r[2] == "STORE_READ" }
+  [[-> { rt.read_rows_projected(surface: "REMOTE_HTTP", identity: me, binding: mcp_binding) },
+    "非法 surface"],
+   [-> { rt.read_rows_projected(surface: mcp, identity: me, binding: nil) }, "缺 binding"],
+   [-> { rt.read_rows_projected(surface: mcp, identity: {}, binding: mcp_binding) },
+    "identity 缺漏"]].each do |fn, label|
+    begin
+      fn.call
+    rescue OMOS::Runtime::Rejected
+      nil
+    end
+  end
+  after_bad = store.journal.count { |r| r[2] == "STORE_READ" }
+  C.check("被拒絕的 projected read 不留 STORE_READ（三種拒絕各一次）",
+          "#{before_bad} → #{after_bad}", after_bad == before_bad)
+
   # R6 非法 surface／binding 仍由既有授權拒絕
   C.expect_rejected("R6 非法 surface 仍被既有授權拒絕", "PMR_SURFACE_NOT_IN_CLOSED_ENUM", store) do
     rt.read_rows_projected(surface: "REMOTE_HTTP", identity: me, binding: mcp_binding)

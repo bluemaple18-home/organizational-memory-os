@@ -77,10 +77,20 @@ module OMOS
     # `owner:`，tenant 邊界就是這樣漏掉的。來源是 install receipt 的
     # `personal_identity`，由呼叫端讀本機檔案取得；**MCP tool schema 不得
     # 把這些欄位暴露成模型可填的參數**。
+    # **真的呼叫 `read_rows`**，不是自己 `authorize!` ＋ `store.rows`。
+    #
+    # 第一版就是自己走一遍，結果繞過了 `read_rows` 的 `STORE_READ` journal——
+    # B1／MCP 的所有讀取從 operation journal 消失，而且回歸仍然全綠，因為
+    # 既有 oracle 只驗「已存在的 entry 合法」，不要求某次呼叫一定留下 entry。
+    # 那是同一個根因第三次：**宣稱的事，斷言沒有真的去看**。
+    #
+    # tuple 先建（純驗證、不碰 store），再走 `read_rows`（授權→讀取→journal），
+    # 最後才 projection。identity 不合法時不會留下 `STORE_READ`——
+    # 沒有真的讀成功的事不該進 journal。
     def read_rows_projected(surface:, identity:, binding: nil)
-      authorize!(surface, binding)
       tuple = identity_tuple!(identity)
-      store.rows.select { |row| row_identity_matches?(row, tuple) }
+      read_rows(surface: surface, binding: binding)
+        .select { |row| row_identity_matches?(row, tuple) }
     end
 
     # 兩欄必須齊備。**形狀不在這裡驗**——install 時 `normalized_identity`
