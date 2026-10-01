@@ -14,6 +14,7 @@
 require "json"
 require "time"
 require_relative "contract"
+require_relative "presence"
 require_relative "store"
 
 module OMOS
@@ -256,8 +257,29 @@ module OMOS
 
     # --- closeout --------------------------------------------------------
 
+    # 關帳在場確認的注入點。
+    #
+    # **產品碼不得注入** ——預設就是真的 `Presence`，測試要注入 double 必須在
+    # 測試原始碼裡看得見（驗收 C6 有原始碼層斷言）。這樣「測試用了假的」
+    # 永遠是可見的，不會變成預設行為。
+    attr_writer :presence
+
+    def presence = @presence || Presence
+
+    # 關帳。**在場確認在最前面。**
+    #
+    # 三個受支援入口（`cmd_closeout`、`cmd_review_closeout`、MCP
+    # `CloseoutTool`）全部匯入這一支，所以 gate 放這裡就覆蓋全部——
+    # 這是 Record guard 那一輪的教訓：guard 放最深的共用入口，不要在每個
+    # 公開入口各放一個（會讓人以為每個都承重，而實際只有深的那個是）。
+    #
+    # 明確不在宣稱範圍：直接竄改 Store。
     def commit_closeout(closeout:, surface:, binding: nil)
       authorize!(surface, binding)
+      period_hint = closeout.is_a?(Hash) ? closeout["review_period_id"] : nil
+      presence_at = presence.confirm!(
+        reason: "確認關帳#{period_hint.nil? ? "" : "：#{period_hint}"}"
+      )
       raise Rejected, "PMR_CLOSEOUT_NOT_MAP" unless closeout.is_a?(Hash)
 
       period_id = closeout["review_period_id"]
@@ -283,7 +305,9 @@ module OMOS
         )
       end
       journal(surface, "CLOSEOUT_COMMIT", Contract.write_path, binding, closeout)
-      { review_period_id: period_id, terminal: terminal }
+      # `user_presence_at` ——**不是** informed_consent，**不是** accepted_by_human。
+      # 它只代表「有人在那個時刻碰了感測器」（卡 §1，Owner 明訂的措辭）。
+      { review_period_id: period_id, terminal: terminal, user_presence_at: presence_at }
     end
 
     # --- 證據：把 journal 還原成切片 1 validator 吃的 run 形狀 -----------

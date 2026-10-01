@@ -342,6 +342,29 @@ module Support
     Dir.exist?(File.join(root, "規格/v0.1")) ? root : nil
   end
 
+  # 測試用的在場確認 double。
+  #
+  # **注入一律在測試原始碼裡看得見**（驗收 C6 有斷言確認產品碼不注入）。
+  # conformance 下真的 `Presence` 會直接 raise，所以忘了注入不會變成
+  # 「安靜地跳過 gate」，而是當場失敗。
+  class PresenceDouble
+    attr_reader :calls, :reasons
+
+    def initialize(outcome: :confirm)
+      @outcome = outcome
+      @calls = 0
+      @reasons = []
+    end
+
+    def confirm!(reason:, now: Time.now.utc)
+      @calls += 1
+      @reasons << reason
+      return now.utc.iso8601 if @outcome == :confirm
+
+      raise OMOS::Runtime::Rejected.new("PMR_PRESENCE_NOT_CONFIRMED", "double：使用者取消")
+    end
+  end
+
   module FakeHome
     module_function
 

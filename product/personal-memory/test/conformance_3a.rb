@@ -13,6 +13,8 @@
 # 三者確認。journal 通過切片 1 validator 只是最後一項附加證據。
 
 require "tmpdir"
+require "shellwords"
+require "ripper"
 require "json"
 require "set"
 $LOAD_PATH.unshift(File.expand_path("../lib", __dir__))
@@ -37,6 +39,9 @@ Dir.mktmpdir("omos-3a") do |dir|
   path = File.join(dir, "personal.db")
   rt = OMOS::Runtime.open(path)
   store = rt.store
+  # 關帳 gate：這個檔案裡的既有關帳檢查都走 `rt`，統一注入一個會確認的 double。
+  # 專屬的 C1～C7 另外開自己的 runtime 與 double。
+  rt.presence = Support::PresenceDouble.new
 
   # --- 環境與 schema ---
   C.check("SQLite 版本（產品連線）", store.sqlite_version,
@@ -571,6 +576,232 @@ Dir.mktmpdir("omos-3a") do |dir|
     end
     C.check("共用 capture source：相同內容跨來源種類要報衝突（不靜默混用）",
             cross, cross == "INBOX_EVIDENCE_SOURCE_CONFLICT")
+  end
+
+  # --- 關帳在場確認（卡 C1～C7）------------------------------------------
+  #
+  # **定位**：讓關帳無法靜默完成。**不**宣稱不可偽造——`localizedReason`
+  # 是呼叫端給的（研究包 §3），所以呼叫端能顯示合理理由而做別的事。
+  # 證據欄位是 `user_presence_at`，不是 informed_consent。
+  # **直接竄改 Store 不在宣稱範圍**（Owner 明訂）。
+  Dir.mktmpdir("omos-3a-presence") do |pdir|
+    p_store = File.join(pdir, "p.db")
+    p_rt = OMOS::Runtime.open(p_store)
+    # 合法的 closeout payload。必填欄位來自
+    # `WeeklyCloseoutHistory::REQUIRED_FIELDS`——不自己列，避免與契約脫節。
+    closeout = {
+      "review_period_id" => "urn:omos:personal-memory:review-period:2026-W40",
+      "scheduled_review_period_start" => "2026-09-28",
+      "scheduled_anchor_at" => "2026-10-04T12:00:00Z",
+      "actual_closeout_at" => "2026-10-04T12:30:00Z",
+      "attempt_kind" => "SCHEDULED",
+      "final_status" => "NO_PROMOTION",
+      "catch_up_deadline_passed" => false,
+      "selected_item_refs" => [],
+      "item_dispositions" => {}
+    }
+
+    # 測試用的 double。**注入在測試原始碼裡看得見**（C6 另有斷言確認產品碼
+    # 不注入）。conformance 下真的 Presence 會直接 raise，所以忘了注入
+    # 不會變成「安靜地跳過 gate」，而是當場失敗。
+    confirmed = Class.new do
+      attr_reader :calls, :reasons
+      def initialize = (@calls = 0; @reasons = [])
+      def confirm!(reason:, now: Time.now.utc)
+        @calls += 1
+        @reasons << reason
+        now.utc.iso8601
+      end
+    end.new
+    refused = Class.new do
+      def confirm!(reason:, now: Time.now.utc)
+        raise OMOS::Runtime::Rejected.new("PMR_PRESENCE_NOT_CONFIRMED", "使用者取消")
+      end
+    end.new
+
+    # C1 確認成功 → 關帳完成，證據含 user_presence_at
+    p_rt.presence = confirmed
+    c1 = p_rt.commit_closeout(closeout: closeout, surface: CLI)
+    C.check("C1 在場確認成功後關帳完成，且回傳 user_presence_at",
+            "presence_calls=#{confirmed.calls} keys=#{c1.keys.sort.inspect}",
+            confirmed.calls == 1 && c1[:user_presence_at].to_s.match?(/\A\d{4}-\d{2}-\d{2}T/))
+    C.check("C1 提示理由帶得出期別（幫使用者發現異常；明寫不構成防護）",
+            confirmed.reasons.first.to_s,
+            confirmed.reasons.first.to_s.include?("2026-W40"))
+
+    # C2 確認失敗 → 拒絕且不落地
+    p_rt2 = OMOS::Runtime.open(File.join(pdir, "p2.db"))
+    p_rt2.presence = refused
+    rows_before = p_rt2.store.db.get_first_value("SELECT COUNT(*) FROM memory_rows")
+    c2 = begin
+      p_rt2.commit_closeout(closeout: closeout, surface: CLI)
+      "沒擋"
+    rescue OMOS::Runtime::Rejected => e
+      e.code
+    end
+    rows_after = p_rt2.store.db.get_first_value("SELECT COUNT(*) FROM memory_rows")
+    C.check("C2 在場確認失敗即拒絕", c2, c2 == "PMR_PRESENCE_NOT_CONFIRMED")
+    C.check("C2 被拒時關帳完全沒有落地", "#{rows_before} → #{rows_after}",
+            rows_before == rows_after)
+
+    # C3 helper 缺失／損壞／不可執行一律拒絕（fail closed，無降級繞過）
+    real_helper = OMOS::Presence.helper_path
+    real_sum = OMOS::Presence.checksum_path
+    C.check("C3 交付的 helper 本身通過完整性檢查（對照組）",
+            OMOS::Presence.helper_problem.inspect, OMOS::Presence.helper_problem.nil?)
+    fake_helper = File.join(pdir, "helper")
+    fake_sum = File.join(pdir, "helper.sha256")
+    C.check("C3 helper 不存在即拒絕",
+            OMOS::Presence.problem_for(helper: fake_helper, checksum: fake_sum).to_s[0, 20],
+            OMOS::Presence.problem_for(helper: fake_helper,
+                                       checksum: fake_sum).to_s.include?("不存在"))
+    FileUtils.cp(real_helper, fake_helper)
+    File.chmod(0o644, fake_helper)
+    C.check("C3 helper 不可執行即拒絕",
+            OMOS::Presence.problem_for(helper: fake_helper, checksum: real_sum).to_s[0, 24],
+            OMOS::Presence.problem_for(helper: fake_helper,
+                                       checksum: real_sum).to_s.include?("不可執行"))
+    File.chmod(0o755, fake_helper)
+    File.open(fake_helper, "ab") { |f| f.write("tamper") }
+    C.check("C3 helper 被竄改（checksum 不符）即拒絕",
+            OMOS::Presence.problem_for(helper: fake_helper, checksum: real_sum).to_s[0, 26],
+            OMOS::Presence.problem_for(helper: fake_helper,
+                                       checksum: real_sum).to_s.include?("checksum 不符"))
+    C.check("C3 checksum 檔不存在即拒絕",
+            OMOS::Presence.problem_for(helper: real_helper, checksum: fake_sum).to_s[0, 24],
+            OMOS::Presence.problem_for(helper: real_helper,
+                                       checksum: fake_sum).to_s.include?("checksum 檔不存在"))
+
+    # conformance 下真的 Presence 一律 raise（機器強制，不靠人遵守）
+    C.check("conformance 下真的 Presence 不得呼叫生物辨識（機器強制）",
+            (begin
+               OMOS::Presence.confirm!(reason: "x")
+               "沒擋"
+             rescue OMOS::Runtime::Rejected => e
+               e.code
+             end),
+            (begin
+               OMOS::Presence.confirm!(reason: "x")
+               false
+             rescue OMOS::Runtime::Rejected => e
+               e.code == "PMR_PRESENCE_HELPER_UNAVAILABLE"
+             end))
+
+    # fail-closed 判定本身要可觀測。
+    # 這兩組原本走不到——`confirm!` 在 conformance 下第一行就 raise，
+    # 所以「helper 缺失放行」與「未知退出碼當成功」是假綠（變異 R4／R5）。
+    C.expect_rejected("C3 helper 有問題時 guard 一律 raise（不得放行）",
+                      "PMR_PRESENCE_HELPER_UNAVAILABLE", p_rt.store) do
+      OMOS::Presence.guard_helper!("helper 不存在：假的")
+    end
+    C.check("C3 helper 沒問題時 guard 不 raise（對照組）",
+            OMOS::Presence.guard_helper!(nil).inspect,
+            OMOS::Presence.guard_helper!(nil).nil?)
+    C.check("C1 退出碼 0 回確認時間",
+            OMOS::Presence.outcome!(0, "").to_s[0, 10],
+            OMOS::Presence.outcome!(0, "").match?(/\A\d{4}-\d{2}-\d{2}T/))
+    { 10 => "PMR_PRESENCE_NOT_CONFIRMED",
+      11 => "PMR_PRESENCE_CAPABILITY_UNAVAILABLE",
+      12 => "PMR_PRESENCE_HELPER_UNAVAILABLE",
+      139 => "PMR_PRESENCE_HELPER_UNAVAILABLE",
+      nil => "PMR_PRESENCE_HELPER_UNAVAILABLE" }.each do |status, code|
+      got = begin
+        OMOS::Presence.outcome!(status, "e")
+        "沒擋"
+      rescue OMOS::Runtime::Rejected => e
+        e.code
+      end
+      C.check("C3 退出碼 #{status.inspect} → #{code}（未知碼不得當成成功）", got,
+              got == code)
+    end
+
+    # `confirm!` 的**接線**只能用原始碼層斷言，不是執行驗證。
+    #
+    # 誠實說明：conformance 下 `confirm!` 第一行就 raise（不得呼叫真的生物
+    # 辨識），所以「它有沒有真的呼叫 guard_helper! 與 outcome!」**執行不到**。
+    # 上面那幾條驗的是兩支純判定本身；這一條只保證接線沒被拆掉。
+    # 真的端到端要一次實體碰觸，屬 Owner 手動驗收（卡 §4 C5）。
+    confirm_body = begin
+      src = File.read(File.join(OMOS::Contract::ARTIFACT_ROOT, "lib/omos/presence.rb"))
+      src[/def confirm!.*?\n    end/m].to_s
+    end
+    wired = %w[guard_helper! outcome! helper_path].select { |m| confirm_body.include?(m) }
+    C.check("【原始碼層，非執行】confirm! 必須接上 guard_helper!／outcome!／helper_path",
+            wired.inspect, wired.size == 3)
+    C.check("【原始碼層，非執行】confirm! 不得自己回時間（繞過 outcome!）",
+            confirm_body.scan(/now\.utc\.iso8601/).size.to_s,
+            !confirm_body.match?(/now\.utc\.iso8601/))
+
+    # C4 三個受支援入口都匯入 Runtime#commit_closeout（Ripper 枚舉）
+    callers = []
+    %w[cli.rb mcp_server.rb].each do |f|
+      src = File.read(File.join(OMOS::Contract::ARTIFACT_ROOT, "lib/omos", f))
+      walk = lambda do |node, current|
+        return unless node.is_a?(Array)
+
+        here = current
+        if %i[def defs].include?(node[0])
+          name = node[0] == :def ? node[1] : node[3]
+          here = name[1] if name.is_a?(Array)
+        end
+        # `define_singleton_method(:call) do … end` 不是 def，Ripper 看到的是
+        # method_add_block。MCP 的 tool 就是這樣定義的，不處理會變成無名。
+        if node[0] == :method_add_block
+          callish = node[1].to_s
+          if callish.include?("define_singleton_method") || callish.include?("define_method")
+            m = node[1].flatten.each_cons(2).find { |a, b| a == :@label || (a == :symbol) }
+            sym = node[1].flatten.select { |x| x.is_a?(String) }
+            here = sym.last if sym.any?
+          end
+        end
+        callers << [f, here] if node[0] == :@ident && node[1] == "commit_closeout"
+        node.each { |c| walk.call(c, here) }
+      end
+      walk.call(Ripper.sexp(src), nil)
+    end
+    entries = callers.map { |f, m| "#{f}##{m}" }.uniq.sort
+    C.check("C4 commit_closeout 的呼叫點正是三個受支援入口（Ripper 枚舉）",
+            entries.inspect,
+            entries == ["cli.rb#cmd_closeout", "cli.rb#cmd_review_closeout",
+                        "mcp_server.rb#call"].sort)
+
+    # C6 產品碼不得注入 presence double
+    product_src = Dir.glob(File.join(OMOS::Contract::ARTIFACT_ROOT, "lib/omos/*.rb"))
+                     .map { |f| [File.basename(f), File.read(f)] }
+    injectors = product_src.select { |_, src| src.include?(".presence =") }.map(&:first)
+    C.check("C6 產品碼不得注入 presence double（只有測試能注入）",
+            injectors.inspect, injectors.empty?)
+
+    # C7 證據欄位名鎖定，且不得碰 personal_acceptance_ref
+    rt_src = File.read(File.join(OMOS::Contract::ARTIFACT_ROOT, "lib/omos/runtime.rb"))
+    C.check("C7 證據欄位名鎖定 user_presence_at",
+            c1.keys.sort.inspect, c1.key?(:user_presence_at))
+    # **排除註解行**：presence.rb 的註解本來就寫著「不得寫進
+    # personal_acceptance_ref」，比對原始字串會抓到自己的說明文字。
+    code_only = lambda do |file|
+      File.readlines(File.join(OMOS::Contract::ARTIFACT_ROOT, file))
+          .reject { |l| l.strip.start_with?("#") }.join
+    end
+    presence_code = code_only.call("lib/omos/presence.rb")
+    runtime_code = code_only.call("lib/omos/runtime.rb")
+    C.check("C7 presence 不得寫入 personal_acceptance_ref（Owner 明訂）",
+            [presence_code, runtime_code].join.scan(/personal_acceptance_ref/).uniq.inspect,
+            !presence_code.include?("personal_acceptance_ref") &&
+            !runtime_code.match?(/presence_at.*personal_acceptance|personal_acceptance.*presence_at/))
+    C.check("C7 不得出現 informed_consent／accepted_by_human 這類過強措辭",
+            [presence_code, runtime_code].join.scan(/informed_consent|accepted_by_human/)
+                                          .uniq.inspect,
+            ![presence_code, runtime_code].join.match?(/informed_consent|accepted_by_human/))
+
+    # helper 的預編譯產物必須同時支援兩種 CPU（Owner：啟用前驗證相容性）
+    archs = `lipo -archs #{OMOS::Presence.helper_path.shellescape} 2>/dev/null`.split
+    C.check("預編譯 helper 同時支援 arm64 與 x86_64（不得只出一種）",
+            archs.inspect, (%w[arm64 x86_64] - archs).empty?)
+    C.check("helper 原始碼一同納入交付（Owner 明訂）",
+            File.file?(File.join(OMOS::Contract::ARTIFACT_ROOT,
+                                 "helper/presence/presence_confirm.swift")).to_s,
+            File.file?(File.join(OMOS::Contract::ARTIFACT_ROOT,
+                                 "helper/presence/presence_confirm.swift")))
   end
 
   # --- 治理：被拒絕的寫入不得落地（直接查資料表）---

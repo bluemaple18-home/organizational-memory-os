@@ -94,7 +94,10 @@ module OMOS
     # skills/ 要跟著裝進 ~/.omos——AI 得在**已安裝的**路徑讀得到方法文件，
     # 否則使用者刪掉解壓資料夾之後 Skill 就不見了。
     # 它是純文字、不授予任何權限（CARD-WEEKLY-REVIEW-INTERVIEW-20261001 §4-5）。
-    PAYLOAD_ENTRIES = %w[lib exe bin vendor Gemfile Gemfile.lock .ruby-version .bundle
+    # `helper` 是在場確認 helper 的**原始碼**。預編譯產物在 `vendor/presence/`
+    # （`vendor` 已在列）。Owner 明訂原始碼與產物一同納入交付，
+    # 而且安裝時只部署既有產物、**不現場編譯**（目標機器不一定有 Xcode CLT）。
+    PAYLOAD_ENTRIES = %w[lib exe bin vendor helper Gemfile Gemfile.lock .ruby-version .bundle
                          native-dependencies.json runtime-profile.json skills].freeze
 
     def receipt

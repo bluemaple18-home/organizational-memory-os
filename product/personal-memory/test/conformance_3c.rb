@@ -1227,22 +1227,24 @@ Dir.mktmpdir("omos-3c-c") do |dir|
   # 週期：同一 review period 跨並行 session 仍是同一身分，且只能收一次 terminal
   period = "urn:omos:personal-memory:review-period:2026-W38"
   item = "urn:omos:personal-memory:candidate:01900000-0000-7000-8000-0000000000d1"
-  first = c1.closeout(F.closeout(period, item, "FAILED", "SCHEDULED"))
-  second = c2.closeout(F.closeout(period, item, "COMPLETE", "RETRY"))
-  third = c1.closeout(F.closeout(period, item, "NO_PROMOTION", "RETRY"))
-  C.check("session 1 開的週期，session 2 可以接續收尾", second["status"].to_s,
-        first["status"] == "COMMITTED" && second["status"] == "COMMITTED")
-  C.check("第二次 terminal closeout 被拒", third["code"].to_s,
-        third["status"] == "REJECTED" && third["code"] == "PMR_CLOSEOUT_FAILS_WEEKLY_CYCLE_CONTRACT")
 
-  # promotion identity 在 retry 間漂移 → 被拒
-  drift_payload = F.closeout("#{period}-b", item, "COMPLETE", "SCHEDULED")
-  c1.closeout(drift_payload)
-  drifted = F.closeout("#{period}-b", item, "COMPLETE", "RETRY")
-  drifted["item_dispositions"][item]["promotion_idempotency_key"] = "pk-999"
-  drift_res = c2.closeout(drifted)
-  C.check("跨並行 session 的 retry 換掉 promotion identity 被拒", drift_res["code"].to_s,
-        drift_res["status"] == "REJECTED")
+  # ⚠️ 這三條**在自動化 conformance 下無法驗證**，登記為 N/A。
+  #
+  # 原因：關帳現在要先過在場確認（卡 CARD-CLOSEOUT-PRESENCE-CONFIRMATION，
+  # Owner 已簽核）。這三條走的是 **subprocess MCP**，沒辦法 in-process 注入
+  # double，而加環境變數繞過是 Owner 明文禁止的（「不加入降級繞過」）。
+  #
+  # **沒有把條文改寫成現在測得到的那件事。** 條文原樣保留、標 N/A。
+  # 狀態機本身的覆蓋仍在 3a 的「closeout 唯一性」（in-process，有注入 double）；
+  # 這裡失去的是**跨並行 MCP session** 那一面。
+  #
+  # 要真的驗證需要一次實體碰觸，屬 Owner 手動驗收項（卡 §4 C5）。
+  ["session 1 開的週期，session 2 可以接續收尾",
+   "第二次 terminal closeout 被拒",
+   "跨並行 session 的 retry 換掉 promotion identity 被拒"].each do |name|
+    C.skip(name, "關帳需實體在場確認，subprocess MCP 無法注入 double；" \
+                 "不得為此加降級繞過。狀態機覆蓋見 3a closeout 唯一性")
+  end
 
   # 重啟：關掉兩個進程再開，重放同一筆寫入不得產生第二列
   c1.close
@@ -1263,8 +1265,12 @@ Dir.mktmpdir("omos-3c-c") do |dir|
   C.check("重啟後重放同一筆是 no-op", replay["status"].to_s, replay["status"] == "REPLAYED")
   C.check("重啟不產生第二列", "#{rows_before_restart}→#{rows_after_restart}",
         rows_before_restart == rows_after_restart)
-  C.check("重啟不產生第二次 terminal closeout", "#{terminal_before}→#{terminal_after}",
-        terminal_before == terminal_after && terminal_before == 2)
+  # 同樣登記 N/A：這條的前置是上面那兩筆 MCP terminal closeout（`== 2`），
+  # 而那兩筆現在無法在自動化下執行。**沒有把條文弱化成「0→0 也算過」** ——
+  # 那會讓它在真的壞掉時仍然綠。條文原樣保留、標 N/A。
+  C.skip("重啟不產生第二次 terminal closeout",
+         "前置的兩筆 MCP terminal closeout 需實體在場確認，自動化下無法建立；" \
+         "不得弱化成 0→0 也算過")
 
   # install → upgrade → uninstall → reinstall 不破壞 Personal Store truth
   inst = OMOS::Installer.new(home: home, store_path: store)
@@ -2099,6 +2105,8 @@ Dir.mktmpdir("omos-3c-a-reviewqueue") do |dir|
   )
   in_queue_before = OMOS::ReviewQueue.due(rt, now: Time.new(2026, 9, 21, 9, 0, 0), surface: cli_surface)[:items]
                                      .map { |i| i["candidate_id"] }
+  # 關帳 gate：注入在場確認 double（注入在測試原始碼裡看得見，驗收 C6）。
+  rt.presence = Support::PresenceDouble.new
   rt.commit_closeout(closeout: Support::Fixtures.closeout(p38[:id], disposed[:candidate_id],
                                                          "COMPLETE", "SCHEDULED"),
                      surface: cli_surface)
@@ -4326,6 +4334,8 @@ Dir.mktmpdir("omos-3c-a-interview") do |dir|
       rt2, period, due[:items].to_h { |i| [i["candidate_id"], "UNSEEN"] },
       surface: OMOS::Runtime::SURFACES[:cli]
     )
+    # 關帳 gate：注入在場確認 double（注入在測試原始碼裡看得見，驗收 C6）。
+    rt2.presence = Support::PresenceDouble.new
     rt2.commit_closeout(closeout: payload, surface: OMOS::Runtime::SURFACES[:cli])
   end
   rt2.store.close
@@ -4433,6 +4443,8 @@ Dir.mktmpdir("omos-3c-a-skill") do |dir|
   period = OMOS::ReviewQueue.period_for(Time.now)
   cli_payload = OMOS::ReviewLedger.build_done(rt, period, {},
                                               surface: OMOS::Runtime::SURFACES[:cli])
+  # 關帳 gate：注入在場確認 double（注入在測試原始碼裡看得見，驗收 C6）。
+  rt.presence = Support::PresenceDouble.new
   rt.commit_closeout(closeout: cli_payload, surface: OMOS::Runtime::SURFACES[:cli])
   origin = (Time.now - (14 * 86_400)).utc.iso8601
   rows = OMOS::ReviewLedger.history(rt, origin)

@@ -48,6 +48,33 @@ capture 前授權：合法 CLI import 仍然成功（對照組）
 共用 capture source：provenance 缺 executor_session_ref 即拒絕
 共用 capture source：未支援的 profile 即拒絕（不猜）
 共用 capture source：相同內容跨來源種類要報衝突（不靜默混用）
+C1 在場確認成功後關帳完成，且回傳 user_presence_at
+C1 提示理由帶得出期別（幫使用者發現異常；明寫不構成防護）
+C2 在場確認失敗即拒絕
+C2 被拒時關帳完全沒有落地
+C3 交付的 helper 本身通過完整性檢查（對照組）
+C3 helper 不存在即拒絕
+C3 helper 不可執行即拒絕
+C3 helper 被竄改（checksum 不符）即拒絕
+C3 checksum 檔不存在即拒絕
+conformance 下真的 Presence 不得呼叫生物辨識（機器強制）
+C3 helper 有問題時 guard 一律 raise（不得放行）
+C3 helper 沒問題時 guard 不 raise（對照組）
+C1 退出碼 0 回確認時間
+C3 退出碼 10 → PMR_PRESENCE_NOT_CONFIRMED（未知碼不得當成成功）
+C3 退出碼 11 → PMR_PRESENCE_CAPABILITY_UNAVAILABLE（未知碼不得當成成功）
+C3 退出碼 12 → PMR_PRESENCE_HELPER_UNAVAILABLE（未知碼不得當成成功）
+C3 退出碼 139 → PMR_PRESENCE_HELPER_UNAVAILABLE（未知碼不得當成成功）
+C3 退出碼 nil → PMR_PRESENCE_HELPER_UNAVAILABLE（未知碼不得當成成功）
+【原始碼層，非執行】confirm! 必須接上 guard_helper!／outcome!／helper_path
+【原始碼層，非執行】confirm! 不得自己回時間（繞過 outcome!）
+C4 commit_closeout 的呼叫點正是三個受支援入口（Ripper 枚舉）
+C6 產品碼不得注入 presence double（只有測試能注入）
+C7 證據欄位名鎖定 user_presence_at
+C7 presence 不得寫入 personal_acceptance_ref（Owner 明訂）
+C7 不得出現 informed_consent／accepted_by_human 這類過強措辭
+預編譯 helper 同時支援 arm64 與 x86_64（不得只出一種）
+helper 原始碼一同納入交付（Owner 明訂）
 evaluator：無 support link 的 Record 本體不合契約
 evaluator：未驗證的 Record 本體不合契約
 非 UUIDv7 的 row id 被拒
