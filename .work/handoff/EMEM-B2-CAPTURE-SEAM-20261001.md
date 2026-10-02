@@ -1,5 +1,7 @@
 # B2 capture｜提前施工與 A 線接縫需求
 
+> 歷史 partial checkpoint：以下接點等待已解除。B2 於 `552d917` 通過 targeted review；最新狀態見 `EMEM-B2-TARGETED-REVIEW-20261002.md`。B4 維持 DEFERRED，不因 B2 通過而開工。
+
 工作項狀態：IN_PROGRESS / BLOCKED_ON_A_SEAMS；不是 B2 ACCEPTED。
 
 本次接線 checkpoint：APPROVE AS PARTIAL CHECKPOINT（2026-10-01，依 Owner 於本對話轉交的互審結果），可交 A 整合。

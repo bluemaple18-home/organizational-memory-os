@@ -6,10 +6,12 @@
 base       7d87d0b   A 線 G1 L4 repair-02 基準
 branch     codex/emem-b-read-surface
 worktree   /Users/matt/Documents/ChatGPT/知識庫-emem-b
-status     READY_FOR_TARGETED_REVIEW
+status     APPROVE（2026-10-02 targeted review，reviewed HEAD 552d917）
 ```
 
 ## 本輪處理
+
+最新複核與收尾以 `EMEM-B2-TARGETED-REVIEW-20261002.md` 為準；下列重播數字保留為 rebase 當時紀錄，最新一輪 3c 為 494/494、無 N/A。
 
 - 將 B 線 rebase 到 `7d87d0b`。
 - A 已依 HARD STOP 撤除失真的 R5 identity 比對斷言；保留「不得把 Runtime

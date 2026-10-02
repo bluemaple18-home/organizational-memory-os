@@ -1,5 +1,7 @@
 # B2 接點整合與 MCP capture
 
+> 歷史整合紀錄：下列阻塞已由 A 修正及後續 rebase 解除。B2 於 `552d917` 通過 targeted review；目前狀態與證據以 `EMEM-B2-TARGETED-REVIEW-20261002.md` 為準，不再等待 A 測試所有權裁決。
+
 ## 狀態／邊界
 
 - root question：將 A 的 capture 前授權及共用 source 接到 B2，不重建 authority 或 pipeline。
