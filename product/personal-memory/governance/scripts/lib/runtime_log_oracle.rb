@@ -42,9 +42,15 @@ module RuntimeLogOracle
   STORE_ALLOWED_FIELDS = %w[engine journal_mode schema_version].freeze
   OPERATION_ALLOWED_FIELDS = %w[
     op_seq surface kind path host_session_binding transaction
-    migration row closeout
+    migration row closeout rejection
   ].freeze
   MIGRATION_ALLOWED_FIELDS = %w[migration_id from_version to_version applied_at].freeze
+  # 被拒的操作**只記週期與原因**。
+  #
+  # review P1：原本把整份未經契約驗證的 closeout 原樣寫進 journal，於是只要
+  # review_period_id 合法，任意額外欄位（含敏感內容）都會永久落地。
+  # L4 需要的只有「哪一週」與「為什麼被拒」。
+  REJECTION_ALLOWED_FIELDS = %w[review_period_id reason_code].freeze
   ROW_ALLOWED_FIELDS = %w[kind row_id idempotency_key supersedes_ref deleted resource].freeze
 
   # `CLOSEOUT_REJECTED`：一次被拒的關帳嘗試（對答內容缺／不完整）。
@@ -122,20 +128,44 @@ module RuntimeLogOracle
       # permission-before-retrieval 的確定性 seam：store 存取之前必須先有
       # policy check，而且是第一步。check 之後才回 allow 不算數。
       return "PMR_PERMISSION_CHECK_NOT_FIRST" unless path.first == "RUNTIME_POLICY_CHECK"
-      expected_path = kind == "STORE_READ" ? b[:read_path] : b[:write_path]
+      # 被拒的操作有自己的 path：走到 policy check 就停了。沿用 write_path
+      # 會宣稱走過 RUNTIME_TRANSACTION／STORE_WRITE，與「沒有 transaction」
+      # 自相矛盾（review P1）。
+      expected_path = case kind
+                      when "STORE_READ" then b[:read_path]
+                      when "CLOSEOUT_REJECTED" then b[:rejected_path]
+                      else b[:write_path]
+                      end
       return "PMR_PATH_NOT_DECLARED_PATH" unless path == expected_path
 
       # kind 與 payload 必須互相說得通；讀取操作不得夾帶落地列。
       expected_payload = { "SCHEMA_MIGRATION" => "migration", "STORE_WRITE" => "row",
                            "CLOSEOUT_COMMIT" => "closeout",
-                           "CLOSEOUT_REJECTED" => "closeout", "STORE_READ" => nil }[kind]
-      payload_keys = %w[migration row closeout].select { |f| !op[f].nil? }
+                           "CLOSEOUT_REJECTED" => "rejection", "STORE_READ" => nil }[kind]
+      payload_keys = %w[migration row closeout rejection].select { |f| !op[f].nil? }
       return "PMR_OPERATION_PAYLOAD_MISMATCH" unless payload_keys == [expected_payload].compact
 
       if WRITE_KINDS.include?(kind)
         transaction = op["transaction"]
         return "PMR_WRITE_OUTSIDE_TRANSACTION" unless transaction.is_a?(Hash)
         return "PMR_UNCOMMITTED_WRITE_DURABLE" unless transaction["committed"] == true
+      end
+
+      # **反向約束**：被拒的操作不得宣稱 transaction。
+      #
+      # review P1：原本只要求 WRITE_KINDS 必須有 transaction，**沒有反向
+      # 禁止** CLOSEOUT_REJECTED 帶 transaction——手工塞一個
+      # `committed: true` 進去，oracle 仍然回 nil。那等於允許一次拒絕在稽核
+      # 上偽裝成一次成功的落地。
+      if kind == "CLOSEOUT_REJECTED"
+        return "PMR_REJECTED_CLAIMS_TRANSACTION" unless op["transaction"].nil?
+
+        rejection = op["rejection"]
+        unless rejection.is_a?(Hash) &&
+               (rejection.keys - REJECTION_ALLOWED_FIELDS).empty? &&
+               REJECTION_ALLOWED_FIELDS.all? { |f| !MEPShape.blank?(rejection[f]) }
+          return "PMR_REJECTION_ENVELOPE_INVALID"
+        end
       end
 
       if kind == "SCHEMA_MIGRATION"

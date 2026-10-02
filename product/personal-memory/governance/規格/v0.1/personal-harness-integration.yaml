@@ -2149,6 +2149,8 @@ personal_memory_runtime:
   read_path:
     - RUNTIME_POLICY_CHECK
     - STORE_READ
+  rejected_path:
+    - RUNTIME_POLICY_CHECK
   path_rule: >-
     Every operation declares the path it actually took, and it must equal the
     declared path for its kind, in order. direct_sql is forbidden on every

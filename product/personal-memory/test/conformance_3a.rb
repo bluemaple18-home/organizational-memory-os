@@ -1140,9 +1140,59 @@ Dir.mktmpdir("omos-3a") do |dir|
             log["operations"].map { |o| o["kind"] }.tally.inspect[0, 70],
             rej_ops.size.positive? &&
             rej_ops.none? { |o| o["kind"] == "CLOSEOUT_COMMIT" })
-    C.check("驗收6 拒絕事件帶得出被拒的 closeout 內容（看得出想關哪一週）",
-            rej_ops.map { |o| o.dig("closeout", "review_period_id").to_s[-8..] }.uniq.sort.inspect,
-            rej_ops.all? { |o| o["closeout"].is_a?(Hash) })
+    # **最小 envelope**（review P1）：只有週期與原因，不得帶整份未驗證的
+    # closeout——那會把任意欄位含敏感內容永久落地。
+    C.check("驗收6 拒絕事件只帶週期與原因（最小 envelope）",
+            rej_ops.map { |o| o["rejection"]&.keys&.sort }.uniq.inspect,
+            rej_ops.all? { |o| o["rejection"].is_a?(Hash) &&
+                               o["rejection"].keys.sort == %w[reason_code review_period_id] })
+    C.check("驗收6 拒絕事件不得帶 closeout payload（未驗證的 request 不落地）",
+            rej_ops.map { |o| o["closeout"] }.uniq.inspect,
+            rej_ops.all? { |o| o["closeout"].nil? })
+    C.check("驗收6 拒絕事件看得出想關哪一週",
+            rej_ops.map { |o| o.dig("rejection", "review_period_id").to_s[-8..] }.uniq.sort.inspect,
+            rej_ops.all? { |o| o.dig("rejection", "review_period_id").to_s.start_with?("urn:omos:") })
+    C.check("驗收6 拒絕事件走 rejected_path（不宣稱走過 transaction／store write）",
+            rej_ops.map { |o| o["path"] }.uniq.inspect,
+            rej_ops.all? { |o| o["path"] == OMOS::Contract.rejected_path })
+
+    # **偽造一份壞 log，斷言 oracle 會拒絕。**
+    #
+    # review P1：只驗「產品不產生 transaction」是不夠的——那只證明投影乾淨，
+    # 沒有證明 oracle 擋得住偽裝。拿掉 oracle 的反向 guard 時，產品仍然正確，
+    # 所以沒有任何檢查轉紅（本輪變異 Y2／Y4 當場證實是假綠）。
+    forge = lambda do |&edit|
+      copy = Marshal.load(Marshal.dump(log))
+      op = copy["operations"].find { |o| o["kind"] == OMOS::Runtime::CLOSEOUT_REJECTED }
+      edit.call(op)
+      OMOS::Contract.runtime_log_problem(copy)
+    end
+    C.check("oracle 擋下：拒絕事件宣稱 committed transaction",
+            forge.call { |o| o["transaction"] = { "committed" => true } }.to_s,
+            forge.call { |o| o["transaction"] = { "committed" => true } } ==
+              "PMR_REJECTED_CLAIMS_TRANSACTION")
+    C.check("oracle 擋下：拒絕事件沿用 write_path",
+            forge.call { |o| o["path"] = OMOS::Contract.write_path }.to_s,
+            forge.call { |o| o["path"] = OMOS::Contract.write_path } ==
+              "PMR_PATH_NOT_DECLARED_PATH")
+    C.check("oracle 擋下：envelope 夾帶額外欄位（未驗證的 request 不得落地）",
+            forge.call { |o| o["rejection"]["secret"] = "x" }.to_s,
+            forge.call { |o| o["rejection"]["secret"] = "x" } ==
+              "PMR_REJECTION_ENVELOPE_INVALID")
+    C.check("oracle 擋下：envelope 缺 reason_code",
+            forge.call { |o| o["rejection"].delete("reason_code") }.to_s,
+            forge.call { |o| o["rejection"].delete("reason_code") } ==
+              "PMR_REJECTION_ENVELOPE_INVALID")
+    C.check("oracle 擋下：envelope 的 review_period_id 是空的",
+            forge.call { |o| o["rejection"]["review_period_id"] = "  " }.to_s,
+            forge.call { |o| o["rejection"]["review_period_id"] = "  " } ==
+              "PMR_REJECTION_ENVELOPE_INVALID")
+    C.check("oracle 擋下：拒絕事件改記成 CLOSEOUT_COMMIT（偽裝成一次成功關帳）",
+            forge.call { |o| o["kind"] = "CLOSEOUT_COMMIT" }.to_s,
+            !forge.call { |o| o["kind"] = "CLOSEOUT_COMMIT" }.nil?)
+    C.check("oracle 對未動過的真實 log 回 nil（對照組）",
+            OMOS::Contract.runtime_log_problem(log).inspect,
+            OMOS::Contract.runtime_log_problem(log).nil?)
 
     # 驗收 7：垃圾請求不得被記成「某週的 interview 拒絕」
     g7 = probe_rt

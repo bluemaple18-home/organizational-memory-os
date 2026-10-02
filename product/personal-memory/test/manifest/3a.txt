@@ -113,7 +113,17 @@ interview 先於 presence：缺對答時不得跳出任何確認提示
 驗收6 journal oracle 接受 CLOSEOUT_REJECTED
 驗收6 CLOSEOUT_REJECTED 不得宣稱 committed transaction（沒有東西落地）
 驗收6 拒絕事件有自己的 kind，不是 CLOSEOUT_COMMIT
-驗收6 拒絕事件帶得出被拒的 closeout 內容（看得出想關哪一週）
+驗收6 拒絕事件只帶週期與原因（最小 envelope）
+驗收6 拒絕事件不得帶 closeout payload（未驗證的 request 不落地）
+驗收6 拒絕事件看得出想關哪一週
+驗收6 拒絕事件走 rejected_path（不宣稱走過 transaction／store write）
+oracle 擋下：拒絕事件宣稱 committed transaction
+oracle 擋下：拒絕事件沿用 write_path
+oracle 擋下：envelope 夾帶額外欄位（未驗證的 request 不得落地）
+oracle 擋下：envelope 缺 reason_code
+oracle 擋下：envelope 的 review_period_id 是空的
+oracle 擋下：拒絕事件改記成 CLOSEOUT_COMMIT（偽裝成一次成功關帳）
+oracle 對未動過的真實 log 回 nil（對照組）
 驗收7 closeout 不是 Hash → 被拒，且**不是** INTERVIEW_REQUIRED
 驗收7 連 period 都沒有 → 被拒，且**不是** INTERVIEW_REQUIRED
 驗收7 period 是空白 → 被拒，且**不是** INTERVIEW_REQUIRED

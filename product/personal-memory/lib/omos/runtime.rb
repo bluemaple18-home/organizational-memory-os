@@ -320,7 +320,12 @@ module OMOS
       interview_problem = Interview.problem(closeout[Interview::KEY],
                                             closeout["selected_item_refs"])
       unless interview_problem.nil?
-        journal(surface, CLOSEOUT_REJECTED, Contract.write_path, binding, closeout)
+        # **最小 envelope**：只記週期與原因。
+        # 整份 closeout 還沒過週期契約驗證，原樣存下去等於把任意欄位
+        # （含敏感內容）永久落地（review P1）。L4 需要的只有這兩件事。
+        journal(surface, CLOSEOUT_REJECTED, Contract.rejected_path, binding,
+                { "review_period_id" => period_id,
+                  "reason_code" => "PMR_CLOSEOUT_INTERVIEW_REQUIRED" })
         raise Rejected.new("PMR_CLOSEOUT_INTERVIEW_REQUIRED", interview_problem)
       end
 
@@ -375,7 +380,8 @@ module OMOS
         payload = payload_json && JSON.parse(payload_json)
         case kind
         when "STORE_WRITE" then op["row"] = payload
-        when "CLOSEOUT_COMMIT", CLOSEOUT_REJECTED then op["closeout"] = payload
+        when "CLOSEOUT_COMMIT" then op["closeout"] = payload
+        when CLOSEOUT_REJECTED then op["rejection"] = payload
         end
         op
       end
