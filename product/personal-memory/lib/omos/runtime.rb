@@ -15,6 +15,7 @@ require "json"
 require "time"
 require_relative "contract"
 require_relative "presence"
+require_relative "interview"
 require_relative "store"
 
 module OMOS
@@ -313,17 +314,36 @@ module OMOS
       # terminal 唯一性、status／attempt 詞彙、SKIPPED catch-up 規則、
       # disposition 分類，以及 promotion identity 不得在 retry 間漂移，
       # 全部來自那一份實作。
-      history = store.closeouts_for(period_id) + [closeout]
+      # **產品蓋章**：呼叫端填的 `interview_schema` 會被蓋掉，否則 AI 只要
+      # 省略這個鍵就能假裝自己是 J3 的舊資料。
+      stamped = closeout.merge(Interview::SCHEMA_KEY => Interview::SCHEMA)
+
+      # **未確認的 attempt 不佔用 terminal 名額。**
+      #
+      # 否則 J1（照實保存）與 J2（完整 interview 才算確認）會互相矛盾：
+      # AI 先送一筆沒有 interview 的關帳 → 那一筆照實存了、但不算關掉 →
+      # 使用者之後想正確關帳時會被 `WRC_DUPLICATE_TERMINAL_CLOSEOUT` 拒絕，
+      # **AI 的爛關帳就永久堵住了使用者的正確關帳**。那比原來的問題更糟。
+      #
+      # 所以對契約來說，未確認的 attempt **不是** terminal closeout ——
+      # 它確實沒有把這個週期關掉。payload 原樣存著（J1），
+      # 只有衍生的 `is_terminal` 反映「這一筆沒有關掉這週」。
+      prior = store.closeouts_for(period_id).select { |e| Interview.confirmed?(e) }
+      history = prior + [closeout]
       problem = Contract.closeout_history_problem(period_id, history)
       raise Rejected.new("PMR_CLOSEOUT_FAILS_WEEKLY_CYCLE_CONTRACT", problem) unless problem.nil?
 
-      terminal = Contract::CloseoutHistory::TERMINAL_STATUSES.include?(closeout["final_status"])
+      # `is_terminal` 反映「這一筆有沒有把週期關掉」。未確認的沒有關掉，
+      # 所以存 0 ——與上面「不佔 terminal 名額」一致，不留兩套語意。
+      declared_terminal = Contract::CloseoutHistory::TERMINAL_STATUSES
+                                  .include?(closeout["final_status"])
+      terminal = declared_terminal && Interview.confirmed?(stamped)
       store.transaction do
         store.db.execute(
           "INSERT INTO closeouts (review_period_id, attempt_seq, final_status, is_terminal, payload_json, committed_at) " \
           "VALUES (?,?,?,?,?,?)",
           [period_id, store.next_attempt_seq(period_id), closeout["final_status"],
-           terminal ? 1 : 0, JSON.generate(closeout), now]
+           terminal ? 1 : 0, JSON.generate(stamped), now]
         )
       end
       journal(surface, "CLOSEOUT_COMMIT", Contract.write_path, binding, closeout)

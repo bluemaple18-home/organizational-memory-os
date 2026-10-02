@@ -4406,9 +4406,14 @@ Dir.mktmpdir("omos-3c-a-interview") do |dir|
 
     period = OMOS::ReviewLedger.period_from_iso_week(row["period"])
     due = OMOS::ReviewQueue.due_for(rt2, period, surface: OMOS::Runtime::SURFACES[:cli])
+    # 帶完整 interview：這條驗的是「週期都完成了就不提回顧」，
+    # 所以要用已確認的關帳（Owner 裁決 J2）。
     payload = OMOS::ReviewLedger.build_done(
       rt2, period, due[:items].to_h { |i| [i["candidate_id"], "UNSEEN"] },
-      surface: OMOS::Runtime::SURFACES[:cli]
+      surface: OMOS::Runtime::SURFACES[:cli],
+      interview: { "questions" => ["這週有哪些是真的決定了的？"],
+                   "answers" => ["都看過了"],
+                   "decided_by" => {} }
     )
     # 關帳 gate：注入在場確認 double（注入在測試原始碼裡看得見，驗收 C6）。
     rt2.presence = Support::PresenceDouble.new
@@ -4517,8 +4522,13 @@ Dir.mktmpdir("omos-3c-a-skill") do |dir|
   rt = OMOS::Runtime.open(store)
   owner = Support::Fixtures::EMP
   period = OMOS::ReviewQueue.period_for(Time.now)
+  # 帶完整 interview：這條驗的是 history 攤得出哪個 surface 提交的，
+  # 所以要用已確認的關帳（Owner 裁決 J2）。
   cli_payload = OMOS::ReviewLedger.build_done(rt, period, {},
-                                              surface: OMOS::Runtime::SURFACES[:cli])
+                                              surface: OMOS::Runtime::SURFACES[:cli],
+                                              interview: { "questions" => ["這週有哪些是真的決定了的？"],
+                   "answers" => ["都看過了"],
+                   "decided_by" => {} })
   # 關帳 gate：注入在場確認 double（注入在測試原始碼裡看得見，驗收 C6）。
   rt.presence = Support::PresenceDouble.new
   rt.commit_closeout(closeout: cli_payload, surface: OMOS::Runtime::SURFACES[:cli])

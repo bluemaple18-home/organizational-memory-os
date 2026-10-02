@@ -1,7 +1,7 @@
 # CARD｜R5「不得比對 identity 欄位」這條保護的去留
 
 ```
-status   待 Owner 裁決（HARD STOP，不再做第四版掃描器）
+status   CLOSED（Owner 裁決 2026-10-02：K1）
 opened   2026-10-02
 owner    A 線
 blocked  G1 無關；本卡只處理 R5 這一條
@@ -67,7 +67,21 @@ R5 mcp_server.rb 不得把 Runtime 回來的 rows 再過濾一次
 | **K2** | **執行期機制**：Runtime 回傳的 row 包成不可讀 identity 欄位的物件（例如 projection 時就把 identity 欄位剝掉），MCP 拿不到就無法比對 | 真的擋得住，**而且是資料流層面**。但要改 row 的回傳形狀，B1／B2 都要跟著改，屬 `PRODUCT_FIT_TRIGGER` |
 | **K3** | 再做第四版掃描器 | **我不建議，而且依規則不該做**。資料流分析不是語法分析能做的 |
 
-### 我的建議：K2，但不是現在
+### Owner 裁決：K1。並且更正了我 K2 的描述（見下）
+
+**K1 成立**：維持「不得重新過濾 Runtime rows」的可驗證保護；
+identity 比對降為**設計約定**。K2 **暫不開卡** ——
+要等第二種 reader、共享 store 或實際 confidentiality boundary 出現再評估。
+K3 不做。
+
+> **我的 K2 描述是錯的，Owner 更正了**：剝掉 row 的 identity 欄位**沒有用**，
+> 因為 **MCP 本來就持有 install identity**（`ReadTool` 需要它做 projection，
+> `CaptureTool` 需要它傳給 `import_source`）。所以「拿不到就不可能比對」
+> 不成立 —— 它拿得到。
+>
+> 記下來避免以後有人照我的錯描述去做。
+
+### 原本的（錯的）建議，保留供對照
 
 **K2 是唯一真的成立的做法** ——「拿不到就不可能比對」比「禁止比對」強，
 而且不需要偵測。做法是 `read_rows_projected` 回傳時就把 `employee_owner_ref`

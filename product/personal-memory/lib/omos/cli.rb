@@ -128,6 +128,9 @@ module OMOS
         o.on("--memory-kind KIND") { |v| opts[:memory_kind] = v }
         o.on("--owner REF") { |v| opts[:owner] = v }
         o.on("--tenant ID") { |v| opts[:tenant] = v }
+        # G1：關帳的對答內容。選填（Owner 裁決 J2），但只有帶完整對答的關帳
+        # 才算「使用者已回顧確認」、才會清掉提示。
+        o.on("--interview FILE") { |v| opts[:interview] = v }
         o.on("--notify") { opts[:notify] = true }
         o.on("--report") { opts[:report] = true }
         o.on("--no-schedule") { opts[:no_schedule] = true }
@@ -274,6 +277,19 @@ module OMOS
 
     # `opts` 要傳進來，因為在場確認的開關讀的是**目標 home** 的 receipt。
     # 不傳的話 `--home <X>` 會忽略 X 裡的設定（2026-10-02 review P1）。
+    # `--interview FILE` 的內容。沒給就 nil（選填，Owner 裁決 J2）。
+    # **壞掉的 JSON 直接報錯**，不要當成「沒給」——那會讓一次失敗的嘗試
+    # 看起來像刻意不帶對答。
+    def read_interview(opts)
+      path = opts[:interview]
+      return nil if path.nil?
+
+      JSON.parse(File.read(path, encoding: "UTF-8"))
+    rescue JSON::ParserError => e
+      raise ReviewLedger::Rejected.new("REVIEW_INTERVIEW_NOT_JSON",
+                                       "#{path}：#{e.message[0, 60]}")
+    end
+
     def with_runtime(path, opts = nil)
       receipt = Installer.new(home: (opts && opts[:home]) || Dir.home).receipt_path
       rt = Runtime.open(path, receipt_path: receipt)
@@ -415,7 +431,9 @@ module OMOS
       period = ReviewLedger.period_from_iso_week(opts[:period], **anchor_opts(opts))
       with_runtime(path, opts) do |rt|
         payload = if mode == :done
-                    ReviewLedger.build_done(rt, period, parse_dispositions(opts), surface: surface)
+                    ReviewLedger.build_done(rt, period, parse_dispositions(opts),
+                                            surface: surface,
+                                            interview: read_interview(opts))
                   else
                     ReviewLedger.build_skip(rt, period)
                   end

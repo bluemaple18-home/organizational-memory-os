@@ -17,6 +17,7 @@ require "date"
 require "time"
 require "set"
 require_relative "review_queue"
+require_relative "interview"
 require_relative "runtime"
 require_relative "contract"
 
@@ -224,7 +225,10 @@ module OMOS
     # 上游 allowlist 有四欄（category／record_ref／promotion_ref／
     # promotion_idempotency_key），只擋第五種——所以這是 **builder 自己保證**
     # 的收緊，沒有任何 evaluator 規則在守它。
-    def build_done(runtime, period, dispositions, now: Time.now, surface: Runtime::SURFACES[:cli])
+    # `interview` 是**選填**（Owner 裁決 J2）：不給也存得進去，
+    # 但只有完整的 interview 才算「使用者已回顧確認」、才會清掉提示。
+    def build_done(runtime, period, dispositions, now: Time.now,
+                   surface: Runtime::SURFACES[:cli], interview: nil)
       # T-4 必須**最先**檢查。實測 bug：原本先算 due items，於是指向未來週期時
       # 回的是「漏掉項目」，而真正的問題是「這個週期還沒開始」——錯誤訊息把人
       # 導向錯的方向。
@@ -272,8 +276,11 @@ module OMOS
       # T-2：final_status 固定 NO_PROMOTION。上游允許 COMPLETE／FAILED——
       # 但本產品的 review 只做「看過並分類」，不做 promotion，宣稱 COMPLETE
       # 會讓 closeout 讀起來像完成了一件其實沒做的事。
-      base(period, dispositions.keys, dispositions.transform_values { |c| { "category" => c } },
-           "NO_PROMOTION", runtime, now)
+      payload = base(period, dispositions.keys,
+                     dispositions.transform_values { |c| { "category" => c } },
+                     "NO_PROMOTION", runtime, now)
+      # 選填（J2）：給了就帶上，沒給就不帶——不塞一個空的假裝有。
+      interview.nil? ? payload : payload.merge(Interview::KEY => interview)
     end
 
     # T-8：review skip 固定送空集合。**上游並未要求 SKIPPED 必須是空集合**
@@ -343,7 +350,12 @@ module OMOS
       expected_periods(origin_at, now, anchor_hour: anchor_hour,
                                        anchor_weekday: anchor_weekday).map do |period|
         entries = runtime.store.closeouts_for(period[:id])
-        terminal = entries.find { |e| TERMINAL_STATUSES.include?(e["final_status"]) }
+        # **只有「完整 interview」的 terminal closeout 才算確認**（J2）。
+        # 不完整的照實存在（J1：`attempts` 仍算得到它），但不算把這週關掉，
+        # 所以 `status` 仍是 MISSING、提示不會被清掉。
+        all_terminal = entries.select { |e| TERMINAL_STATUSES.include?(e["final_status"]) }
+        terminal = all_terminal.find { |e| Interview.confirmed?(e) }
+        unconfirmed = all_terminal.reject { |e| Interview.confirmed?(e) }
         { "period" => period[:id].split(":").last,
           "period_ref" => period[:id],
           "scheduled_review_period_start" => period[:scheduled_review_period_start],
@@ -353,7 +365,11 @@ module OMOS
           "closed_at" => terminal && terminal["actual_closeout_at"],
           # 驗收 4：讓「誰關的」看得見。`LOCAL_STDIO_MCP` 代表是 AI 經 MCP
           # 提交的，`LOCAL_CLI` 代表是使用者自己下指令。
-          "committed_by" => closeout_surfaces(runtime, period[:id]) }
+          "committed_by" => closeout_surfaces(runtime, period[:id]),
+          # 可稽核：有關帳紀錄但沒有完整對答的，列出來讓使用者看見。
+          # **使用者是唯一看得出「那不是我說的」的人。**
+          "unconfirmed_attempts" => unconfirmed.size,
+          "interview" => (terminal || all_terminal.last)&.fetch(Interview::KEY, nil) }
       end
     end
   end

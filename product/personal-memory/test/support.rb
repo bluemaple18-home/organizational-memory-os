@@ -220,7 +220,14 @@ module Support
         "selected_item_refs" => [item],
         "item_dispositions" => { item => { "category" => "MATERIALLY_CHANGED",
                                            "promotion_ref" => "urn:omos:promotion:pr-001",
-                                           "promotion_idempotency_key" => promotion_key } } }
+                                           "promotion_idempotency_key" => promotion_key } },
+        # **完整的 interview**：這個 fixture 代表「一次正常、已確認的關帳」。
+        # G1 之後，沒有完整 interview 的關帳不算把週期關掉（Owner 裁決 J2），
+        # 所以驗 terminal 唯一性之類的測試必須用已確認的關帳當基準。
+        # 「沒有／不完整 interview」的案例在 conformance_3a 的 I2／I3 單獨驗。
+        "interview" => { "questions" => ["這週有哪些是真的決定了的？"],
+                         "answers" => ["WAL 那件事週三定了"],
+                         "decided_by" => { item => "USER" } } }
     end
   end
 

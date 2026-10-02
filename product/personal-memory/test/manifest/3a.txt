@@ -95,6 +95,25 @@ C7 presence 不得寫入 personal_acceptance_ref（Owner 明訂）
 C7 不得出現 informed_consent／accepted_by_human 這類過強措辭
 預編譯 helper 同時支援 arm64 與 x86_64（不得只出一種）
 helper 原始碼一同納入交付（Owner 明訂）
+I2 不帶 interview 的關帳照實落地（attempts 算得到）
+I2 不帶 interview 時 status 不算關掉，且仍然提示（J1）
+I2 未確認的 attempt 要看得見（可稽核）
+未確認的 attempt 不佔 terminal 名額（AI 的爛關帳不得堵住使用者）
+I1 完整 interview 的關帳算已確認並清掉提示（J2）
+I1 之前未確認的那筆仍然看得見（不被覆蓋掉）
+I4 review history 列出 interview 的問題與回答
+I5 decided_by 逐筆可見，分得出 USER 與 AI
+未確認的 attempt 存 is_terminal=0，已確認的存 1
+I3 interview 空 hash → 不算確認
+I3 interview questions 空 → 不算確認
+I3 interview 數量不一致 → 不算確認
+I3 interview decided_by 值不合法 → 不算確認
+I3 interview decided_by 不是 map → 不算確認
+I3 完整的 interview → 算確認（對照組）
+I6 未確認的週期在 history 裡不得是 terminal status
+J3 不回溯：沒有 schema 章的舊 closeout 仍算已確認
+J3 對照：有 schema 章但沒有 interview → 不算確認
+產品蓋章：呼叫端填的 interview_schema 會被覆寫（不得假裝是舊資料）
 evaluator：無 support link 的 Record 本體不合契約
 evaluator：未驗證的 Record 本體不合契約
 非 UUIDv7 的 row id 被拒

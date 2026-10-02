@@ -20,6 +20,8 @@ require "json"
 require "set"
 $LOAD_PATH.unshift(File.expand_path("../lib", __dir__))
 require "omos/version_guard"
+require "omos/review_ledger"
+require "omos/interview"
 OMOS::VersionGuard.assert!
 require "omos/runtime"
 require_relative "support"
@@ -990,6 +992,132 @@ Dir.mktmpdir("omos-3a") do |dir|
                                  "helper/presence/presence_confirm.swift")).to_s,
             File.file?(File.join(OMOS::Contract::ARTIFACT_ROOT,
                                  "helper/presence/presence_confirm.swift")))
+  end
+
+  # --- G1 關帳要帶對答內容（卡 I1～I7，Owner 裁決 J1／J2／J3）-------------
+  #
+  # **定位**：不是防護，是**可稽核**。AI 可以編一段假的對答填進來——
+  # 軟體層做不到不可偽造。它做到的是：使用者是唯一看得出「那不是我說的」
+  # 的人，而對答內容會攤在他眼前。
+  Dir.mktmpdir("omos-3a-interview") do |idir|
+    irt = OMOS::Runtime.open(File.join(idir, "i.db"))
+    irt.presence = Support::PresenceDouble.new
+    origin = "2026-09-01T00:00:00Z"
+    ip = "urn:omos:personal-memory:review-period:2026-W38"
+    ibase = { "review_period_id" => ip, "scheduled_review_period_start" => "2026-09-21",
+              "scheduled_anchor_at" => "2026-09-25T16:00:00Z",
+              "actual_closeout_at" => "2026-09-26T10:00:00Z", "attempt_kind" => "SCHEDULED",
+              "final_status" => "NO_PROMOTION", "catch_up_deadline_passed" => false,
+              "selected_item_refs" => [], "item_dispositions" => {} }
+    full = { "questions" => ["WAL 是這週決定的嗎？"], "answers" => ["是，週三決定的"],
+             "decided_by" => { "urn:omos:x" => "USER" } }
+    inow = Time.utc(2026, 10, 3)
+    state = lambda do
+      h = OMOS::ReviewLedger.history(irt, origin, now: inow)
+           .find { |x| x["period_ref"] == ip }
+      o = OMOS::ReviewLedger.outstanding(irt, origin, now: inow)
+      [h, o[:overdue_periods].include?("2026-W38")]
+    end
+
+    # I2／I3 不帶或不完整 → 照實保存，但仍提示（J1）
+    irt.commit_closeout(closeout: ibase, surface: CLI)
+    h2, still2 = state.call
+    C.check("I2 不帶 interview 的關帳照實落地（attempts 算得到）",
+            "attempts=#{h2["attempts"]}", h2["attempts"] == 1)
+    C.check("I2 不帶 interview 時 status 不算關掉，且仍然提示（J1）",
+            "status=#{h2["status"]} 仍提示=#{still2}",
+            h2["status"] == "MISSING" && still2)
+    C.check("I2 未確認的 attempt 要看得見（可稽核）",
+            h2["unconfirmed_attempts"].to_s, h2["unconfirmed_attempts"] == 1)
+
+    # I1 完整 interview 跟上 → 算關掉、清提示，且未確認那筆仍看得見
+    #
+    # **包起來**：若「未確認的 attempt 佔住 terminal 名額」這條壞掉，這裡會
+    # 被 WRC_DUPLICATE_TERMINAL_CLOSEOUT 拒絕。包起來才能讓變異落在具名的
+    # 檢查上，而不是讓整支測試崩潰——崩潰只證明「有東西變了」，
+    # 不證明「宣稱抓這件事的那條斷言抓到了」。
+    second = begin
+      irt.commit_closeout(closeout: ibase.merge("attempt_kind" => "RETRY",
+                                                "interview" => full), surface: CLI)
+      "COMMITTED"
+    rescue OMOS::Runtime::Rejected => e
+      e.code
+    end
+    C.check("未確認的 attempt 不佔 terminal 名額（AI 的爛關帳不得堵住使用者）",
+            second, second == "COMMITTED")
+    h1, still1 = state.call
+    C.check("I1 完整 interview 的關帳算已確認並清掉提示（J2）",
+            "status=#{h1["status"]} 仍提示=#{still1}",
+            h1["status"] == "NO_PROMOTION" && !still1)
+    C.check("I1 之前未確認的那筆仍然看得見（不被覆蓋掉）",
+            "attempts=#{h1["attempts"]} 未確認=#{h1["unconfirmed_attempts"]}",
+            h1["attempts"] == 2 && h1["unconfirmed_attempts"] == 1)
+    # **nil-safe**：變異讓 interview 變 nil 時要轉紅，不是讓整支測試崩潰。
+    # 報表是最後才印的，崩潰等於一條 FAIL 都看不到——那會讓變異工具把崩潰
+    # 誤判成綠（本輪實際發生過）。
+    iv1 = h1["interview"]
+    C.check("I4 review history 列出 interview 的問題與回答",
+            iv1.to_s[0, 40],
+            iv1.is_a?(Hash) && iv1["questions"] == full["questions"] &&
+            iv1["answers"] == full["answers"])
+    C.check("I5 decided_by 逐筆可見，分得出 USER 與 AI",
+            iv1.is_a?(Hash) ? iv1["decided_by"].inspect[0, 40] : iv1.inspect,
+            iv1.is_a?(Hash) && iv1["decided_by"] == { "urn:omos:x" => "USER" })
+
+    # 未確認的 attempt 在資料表裡存 is_terminal=0（與「不佔名額」同一語意，
+    # 不留兩套）。
+    terminal_flags = irt.store.db.execute(
+      "SELECT attempt_seq, is_terminal FROM closeouts WHERE review_period_id = ? " \
+      "ORDER BY attempt_seq", [ip]
+    )
+    C.check("未確認的 attempt 存 is_terminal=0，已確認的存 1",
+            terminal_flags.inspect, terminal_flags == [[1, 0], [2, 1]])
+
+    # I3 各種不完整的形狀
+    [[{}, "空 hash"],
+     [{ "questions" => [], "answers" => [], "decided_by" => {} }, "questions 空"],
+     [{ "questions" => %w[a b], "answers" => ["x"], "decided_by" => {} }, "數量不一致"],
+     [{ "questions" => ["a"], "answers" => ["x"], "decided_by" => { "k" => "MAYBE" } },
+      "decided_by 值不合法"],
+     [{ "questions" => ["a"], "answers" => ["x"], "decided_by" => [] }, "decided_by 不是 map"]
+    ].each do |iv, label|
+      C.check("I3 interview #{label} → 不算確認",
+              OMOS::Interview.problem(iv).to_s[0, 30],
+              !OMOS::Interview.problem(iv).nil?)
+    end
+    C.check("I3 完整的 interview → 算確認（對照組）",
+            OMOS::Interview.problem(full).inspect, OMOS::Interview.problem(full).nil?)
+
+    # I6 未確認的關帳不得在任何輸出被描述成「已回顧確認」
+    C.check("I6 未確認的週期在 history 裡不得是 terminal status",
+            h2["status"], h2["status"] == "MISSING")
+
+    # J3 不回溯：沒有 schema 章的舊資料仍算已確認
+    jp = "urn:omos:personal-memory:review-period:2026-W37"
+    legacy = ibase.merge("review_period_id" => jp)
+    irt.store.db.execute(
+      "INSERT INTO closeouts (review_period_id, attempt_seq, final_status, is_terminal, " \
+      "payload_json, committed_at) VALUES (?,?,?,?,?,?)",
+      [jp, 1, "NO_PROMOTION", 1, JSON.generate(legacy), "2026-09-19T10:00:00Z"]
+    )
+    jh = OMOS::ReviewLedger.history(irt, origin, now: inow).find { |x| x["period_ref"] == jp }
+    C.check("J3 不回溯：沒有 schema 章的舊 closeout 仍算已確認",
+            "status=#{jh["status"]}", jh["status"] == "NO_PROMOTION")
+    C.check("J3 對照：有 schema 章但沒有 interview → 不算確認",
+            OMOS::Interview.confirmed?(legacy.merge(OMOS::Interview::SCHEMA_KEY => 1)).to_s,
+            !OMOS::Interview.confirmed?(legacy.merge(OMOS::Interview::SCHEMA_KEY => 1)))
+
+    # 產品蓋章：呼叫端自己填的 schema 會被蓋掉（否則可以假裝是舊資料）
+    kp = "urn:omos:personal-memory:review-period:2026-W36"
+    irt.commit_closeout(closeout: ibase.merge("review_period_id" => kp,
+                                              OMOS::Interview::SCHEMA_KEY => nil),
+                        surface: CLI)
+    stored = JSON.parse(irt.store.db.get_first_value(
+      "SELECT payload_json FROM closeouts WHERE review_period_id = ?", [kp]
+    ))
+    C.check("產品蓋章：呼叫端填的 interview_schema 會被覆寫（不得假裝是舊資料）",
+            stored[OMOS::Interview::SCHEMA_KEY].inspect,
+            stored[OMOS::Interview::SCHEMA_KEY] == OMOS::Interview::SCHEMA)
   end
 
   # --- 治理：被拒絕的寫入不得落地（直接查資料表）---
