@@ -107,7 +107,8 @@ module OMOS
       # 這條 gate 預設關閉（Owner 裁決：正常回顧不依賴指紋），所以能力不足
       # 不影響任何功能，報 FAIL 會讓 setup exit 1、讓使用者以為機器壞了。
       # 開啟時才是真的阻斷，那時報 FAIL。
-      unless Presence.enabled?
+      # 讀**這個 doctor 被告知的 home** 的 receipt，不是 process HOME。
+      unless Presence.enabled?(@installer.receipt_path)
         return [ok("presence_helper", detail),
                 ok("presence_capability", "關帳在場確認未啟用（預設），關帳不需要指紋")]
       end

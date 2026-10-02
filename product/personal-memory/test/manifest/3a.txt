@@ -28,7 +28,7 @@ R4 identity 不是 Hash 即拒絕
 R4 identity 欄位是空白字串即拒絕（不得用空字串當身分）
 R5 ReadTool schema 不暴露 owner／tenant（模型不得自填身分）
 R5 所有 MCP tool 的參數都不含 owner／tenant
-R5 mcp_server.rb 不得比對 identity 欄位（傳遞可以，比對不行）
+R5 mcp_server.rb 不得比對 identity 欄位（Ripper；傳遞可以，比對不行）
 R5 mcp_server.rb 不得把 Runtime 回來的 rows 再過濾一次
 R1 ReadTool 的實際回覆含 resource 內容（不只 kind／row_id）
 R1 ReadTool 回覆裡沒有別人的列（tuple projection 走到 MCP 端）
@@ -71,6 +71,14 @@ C3 退出碼 139 → PMR_PRESENCE_HELPER_UNAVAILABLE（未知碼不得當成成�
 C3 退出碼 nil → PMR_PRESENCE_HELPER_UNAVAILABLE（未知碼不得當成成功）
 【原始碼層，非執行】confirm! 必須接上 guard_helper!／outcome!／helper_path
 【原始碼層，非執行】confirm! 不得自己回時間（繞過 outcome!）
+在場確認開關：明確 true 的 receipt → 啟用
+在場確認開關：沒有該鍵 → 關閉（預設）
+在場確認開關：receipt 不存在 → 關閉
+在場確認開關：receipt 壞掉 → 關閉（不炸、不猜）
+Runtime 讀被告知的 receipt（on → gate 啟用）
+Runtime 讀被告知的 receipt（off → gate 關閉）
+Runtime 沒被告知時才退回 process HOME 的 receipt
+產品碼不得呼叫無參數的 enabled?（那等於讀 process HOME）
 identity guard：production ＋ 自稱 "PRODUCTION" → ok
 identity guard：conformance ＋ 自稱 "TEST_STUB" → ok
 identity guard：production ＋ 自稱 "TEST_STUB" → reject

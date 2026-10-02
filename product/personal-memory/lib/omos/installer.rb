@@ -159,7 +159,8 @@ module OMOS
         refuse_unknown_legacy!(hosts)
 
         # 1. 本機 store
-        runtime = Runtime.open(store_path)
+        # 安裝流程知道自己的 home，明確傳 receipt（不要讓 Runtime 猜）。
+        runtime = Runtime.open(store_path, receipt_path: receipt_path)
         schema_version = runtime.store.schema_version
         runtime.store.close
 

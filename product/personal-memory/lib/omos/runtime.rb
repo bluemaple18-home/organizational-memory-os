@@ -34,14 +34,29 @@ module OMOS
 
     attr_reader :store
 
-    def initialize(store)
+    def initialize(store, receipt_path: nil)
       @store = store
+      @receipt_path = receipt_path
     end
 
-    def self.open(path)
+    # 在場確認的開關要讀**這個 runtime 被告知的那份 receipt**。
+    def presence_receipt_path
+      @receipt_path || File.expand_path(Installer::RECEIPT_PATH)
+    end
+
+    # `receipt_path` 是**哪一份 install receipt** 決定在場確認的開關。
+    #
+    # 不給時退回 process `HOME` 下的那份。但**凡是知道 home 的呼叫端都必須
+    # 傳** ——`Presence.enabled?` 原本只讀 process `HOME`，於是
+    # `doctor --home <X>` 與 `cli --home <X>` 都會忽略 X 裡的設定，
+    # 使用者在目標 home 明確開啟也不生效（2026-10-02 review P1）。
+    #
+    # 這與 `Doctor#presence_checks` 原本忽略自己 `product_root` 是同一類錯誤：
+    # **用了全域路徑，而不是被告知的那個。**
+    def self.open(path, receipt_path: nil)
       store = Store.open(path)
       store.migrate!
-      new(store)
+      new(store, receipt_path: receipt_path)
     end
 
     # --- 讀取路徑 --------------------------------------------------------
@@ -282,7 +297,7 @@ module OMOS
       # 關閉時 `user_presence_at` 是 **nil，不是編一個時間** ——
       # 沒發生的事不得在結果裡看起來像發生過。
       period_hint = closeout.is_a?(Hash) ? closeout["review_period_id"] : nil
-      presence_at = if presence.enabled?
+      presence_at = if presence.enabled?(presence_receipt_path)
                       presence.confirm!(
                         reason: "確認關帳#{period_hint.nil? ? "" : "：#{period_hint}"}"
                       )

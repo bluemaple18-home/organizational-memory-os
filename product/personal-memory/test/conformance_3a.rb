@@ -395,11 +395,35 @@ Dir.mktmpdir("omos-3a") do |dir|
   #   · 不得**比對**這兩個欄位（那是 Runtime 的職責）
   #   · 不得把 Runtime 回來的 rows **再過濾一次**
   mcp_src = File.read(File.join(__dir__, "..", "lib", "omos", "mcp_server.rb"))
-  tuple_compare = mcp_src.scan(
-    /(?:employee_owner_ref|tenant_id)["']?\]?\s*[=!]=|[=!]=\s*[^\n]*(?:employee_owner_ref|tenant_id)/
-  )
-  C.check("R5 mcp_server.rb 不得比對 identity 欄位（傳遞可以，比對不行）",
-          tuple_compare.uniq.inspect, tuple_compare.empty?)
+  # **用 Ripper，不用正規式。**
+  #
+  # 第一版只抓 `==`／`!=`，所以 `eql?`、`equal?`、`casecmp`、`case/when`
+  # 這些比較形式不會轉紅（2026-10-02 review P2）。這與 Record 掃描器那一輪
+  # 同一個教訓：不要維護簡化版 Ruby parser，用 Ruby 自己的。
+  IDENTITY_KEYS = %w[employee_owner_ref tenant_id].freeze
+  COMPARE_OPS = %i[== != === <=> eql? equal?].freeze
+  COMPARE_METHODS = %w[eql? equal? casecmp casecmp? include? member? index].freeze
+  mentions_identity = lambda do |node|
+    node.is_a?(Array) ? node.flatten.any? { |x| IDENTITY_KEYS.include?(x) } : false
+  end
+  identity_compares = []
+  walk_cmp = lambda do |node|
+    return unless node.is_a?(Array)
+
+    case node[0]
+    when :binary
+      identity_compares << node[2] if COMPARE_OPS.include?(node[2]) && mentions_identity.call(node)
+    when :when, :case
+      identity_compares << :case_when if mentions_identity.call(node)
+    when :call, :command_call, :method_add_arg
+      name = node.flatten.find { |x| COMPARE_METHODS.include?(x.to_s) }
+      identity_compares << name.to_s if name && mentions_identity.call(node)
+    end
+    node.each { |c| walk_cmp.call(c) }
+  end
+  walk_cmp.call(Ripper.sexp(mcp_src))
+  C.check("R5 mcp_server.rb 不得比對 identity 欄位（Ripper；傳遞可以，比對不行）",
+          identity_compares.uniq.inspect, identity_compares.empty?)
   refilter = mcp_src.scan(/\brows\s*=\s*rows\b|\brows\.(?:select|reject|filter)\b/)
   C.check("R5 mcp_server.rb 不得把 Runtime 回來的 rows 再過濾一次",
           refilter.uniq.inspect, refilter.empty?)
@@ -782,6 +806,58 @@ Dir.mktmpdir("omos-3a") do |dir|
     C.check("【原始碼層，非執行】confirm! 不得自己回時間（繞過 outcome!）",
             confirm_body.scan(/now\.utc\.iso8601/).size.to_s,
             !confirm_body.match?(/now\.utc\.iso8601/))
+
+    # 在場確認的開關要讀**被告知的那份 receipt**，不是 process HOME。
+    #
+    # review P1：`Presence.enabled?` 原本只讀 process `HOME`，於是
+    # `doctor --home X` 與 `cli --home X` 都忽略 X 裡的設定——使用者在目標
+    # home 明確開啟也不生效。這與 `Doctor` 原本忽略自己 `product_root` 是
+    # 同一類錯誤：**用了全域路徑，而不是被告知的那個。**
+    Dir.mktmpdir("omos-3a-flag") do |fdir|
+      on = File.join(fdir, "on.json")
+      off = File.join(fdir, "off.json")
+      File.write(on, JSON.generate({ OMOS::Presence::RECEIPT_FLAG => true }))
+      File.write(off, JSON.generate({}))
+      C.check("在場確認開關：明確 true 的 receipt → 啟用",
+              OMOS::Presence.enabled?(on).to_s, OMOS::Presence.enabled?(on))
+      C.check("在場確認開關：沒有該鍵 → 關閉（預設）",
+              OMOS::Presence.enabled?(off).to_s, !OMOS::Presence.enabled?(off))
+      C.check("在場確認開關：receipt 不存在 → 關閉",
+              OMOS::Presence.enabled?(File.join(fdir, "nope.json")).to_s,
+              !OMOS::Presence.enabled?(File.join(fdir, "nope.json")))
+      File.write(File.join(fdir, "bad.json"), "不是 JSON")
+      C.check("在場確認開關：receipt 壞掉 → 關閉（不炸、不猜）",
+              OMOS::Presence.enabled?(File.join(fdir, "bad.json")).to_s,
+              !OMOS::Presence.enabled?(File.join(fdir, "bad.json")))
+
+      # Runtime 要用被告知的那份，不是 process HOME
+      flag_store = File.join(fdir, "flag.db")
+      rt_on = OMOS::Runtime.open(flag_store, receipt_path: on)
+      rt_off = OMOS::Runtime.open(flag_store, receipt_path: off)
+      C.check("Runtime 讀被告知的 receipt（on → gate 啟用）",
+              rt_on.presence_receipt_path == on ? "on" : rt_on.presence_receipt_path.to_s,
+              rt_on.presence_receipt_path == on)
+      C.check("Runtime 讀被告知的 receipt（off → gate 關閉）",
+              rt_off.presence_receipt_path == off ? "off" : rt_off.presence_receipt_path.to_s,
+              rt_off.presence_receipt_path == off)
+      # 不給時才退回 process HOME——而且是明確退回，不是忽略參數
+      C.check("Runtime 沒被告知時才退回 process HOME 的 receipt",
+              OMOS::Runtime.open(flag_store).presence_receipt_path ==
+                File.expand_path(OMOS::Installer::RECEIPT_PATH) ? "退回預設" : "錯",
+              OMOS::Runtime.open(flag_store).presence_receipt_path ==
+                File.expand_path(OMOS::Installer::RECEIPT_PATH))
+      # 產品碼不得在 Presence.enabled? 不帶參數的情況下呼叫（＝讀全域）
+      # **排除註解行**：runtime.rb 的註解本來就在解釋這個坑，比對原始字串會
+      # 抓到自己的說明文字（C7 那條踩過同一個坑）。
+      callers = Dir.glob(File.join(OMOS::Contract::ARTIFACT_ROOT, "lib/omos/**/*.rb"))
+                   .select do |f|
+                     File.readlines(f).reject { |l| l.strip.start_with?("#") }
+                         .join.match?(/(?:Presence|presence)\.enabled\?(?!\()/)
+                   end
+                   .map { |f| f.sub("#{OMOS::Contract::ARTIFACT_ROOT}/", "") }
+      C.check("產品碼不得呼叫無參數的 enabled?（那等於讀 process HOME）",
+              callers.inspect, callers.empty?)
+    end
 
     # identity guard **兩個方向都要擋**。
     #

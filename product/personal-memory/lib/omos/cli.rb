@@ -218,7 +218,7 @@ module OMOS
       end
 
       owner, tenant = import_identity(opts, err)
-      with_runtime(path) do |rt|
+      with_runtime(path, opts) do |rt|
         result = Inbox.import(rt, path, source, memory_kind: opts[:memory_kind],
                                                 owner_ref: owner, tenant_id: tenant,
                                                 surface: surface)
@@ -272,8 +272,11 @@ module OMOS
       0
     end
 
-    def with_runtime(path)
-      rt = Runtime.open(path)
+    # `opts` 要傳進來，因為在場確認的開關讀的是**目標 home** 的 receipt。
+    # 不傳的話 `--home <X>` 會忽略 X 裡的設定（2026-10-02 review P1）。
+    def with_runtime(path, opts = nil)
+      receipt = Installer.new(home: (opts && opts[:home]) || Dir.home).receipt_path
+      rt = Runtime.open(path, receipt_path: receipt)
       begin
         yield rt
       ensure
@@ -311,7 +314,7 @@ module OMOS
         raise ArgumentError, "缺少 --#{required}" if opts[required].nil?
       end
       resource = JSON.parse(File.read(opts[:resource], encoding: "UTF-8"))
-      with_runtime(path) do |rt|
+      with_runtime(path, opts) do |rt|
         result = rt.write_row(kind: opts[:kind], resource: resource, idempotency_key: opts[:key],
                               supersedes_ref: opts[:supersedes], surface: surface)
         out.puts(result[:replayed] ? "REPLAYED #{result[:row_id]}" : "WROTE #{result[:row_id]}")
@@ -332,7 +335,7 @@ module OMOS
       raise ArgumentError, "缺少 --file" if opts[:file].nil?
 
       closeout = JSON.parse(File.read(opts[:file], encoding: "UTF-8"))
-      with_runtime(path) do |rt|
+      with_runtime(path, opts) do |rt|
         result = rt.commit_closeout(closeout: closeout, surface: surface)
         out.puts "COMMITTED #{result[:review_period_id]} terminal=#{result[:terminal]}"
       end
@@ -376,7 +379,7 @@ module OMOS
         return 2
       end
 
-      with_runtime(path) do |rt|
+      with_runtime(path, opts) do |rt|
         rows = ReviewLedger.history(rt, origin, **anchor_opts(opts))
         out.puts "週期帳（自 #{origin} 起）"
         rows.each do |r|
@@ -410,7 +413,7 @@ module OMOS
       end
 
       period = ReviewLedger.period_from_iso_week(opts[:period], **anchor_opts(opts))
-      with_runtime(path) do |rt|
+      with_runtime(path, opts) do |rt|
         payload = if mode == :done
                     ReviewLedger.build_done(rt, period, parse_dispositions(opts), surface: surface)
                   else
@@ -446,7 +449,7 @@ module OMOS
       identity = installed_identity_at(identity_path)
       trigger_at = Schedule.trigger_observation(home: home, period_id: period[:id])
       receipt = nil
-      with_runtime(path) do |rt|
+      with_runtime(path, opts) do |rt|
         state = ReviewLedger.receipt_state(rt, period)
         receipt = {
           "employee_ref" => identity["employee_owner_ref"],
@@ -481,7 +484,7 @@ module OMOS
         return 2
       end
 
-      with_runtime(path) do |rt|
+      with_runtime(path, opts) do |rt|
         q = ReviewQueue.due(rt, **anchor_opts(opts), surface: surface)
         out.puts Schedule.trigger_marker(q[:id]) if opts[:scheduled_trigger]
         notified = opts[:notify] ? Schedule.notify(q[:items].size, io: err) : nil
@@ -518,7 +521,7 @@ module OMOS
                  "#{r[:anchor_hour]}:00（本機時區）＋ RunAtLoad 補喚醒"
         out.puts "  已載入: #{r[:loaded] ? "是" : "否"}"
       when "status"
-        with_runtime(path) do |rt|
+        with_runtime(path, opts) do |rt|
           st = Schedule.status(home: home, runtime: rt, surface: surface)
           out.puts "schedule: #{st[:installed] ? "已安裝且已載入" : "未安裝"}（#{st[:label]}）"
           out.puts "  plist:         #{st[:plist_present] ? (st[:plist_is_ours] ? "存在（本產品）" : "存在但不是本產品的") : "不存在"}"

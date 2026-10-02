@@ -259,7 +259,11 @@ module OMOS
     end
 
     def self.build(store_path)
-      self.runtime = Runtime.open(store_path)
+      # 與 `load_identity!` 讀同一份 receipt：MCP server 的 home 就是
+      # process `HOME`（stdio、單一使用者），所以明確傳進去而不是讓
+      # Runtime 自己去猜。
+      self.runtime = Runtime.open(store_path,
+                                  receipt_path: File.expand_path(Installer::RECEIPT_PATH))
       load_identity!
       establish_binding!
       tools = ENV["OMOS_HOST"] == "Codex" ? (TOOLS + [BindSessionTool]) : TOOLS
