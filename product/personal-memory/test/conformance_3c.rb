@@ -4612,6 +4612,16 @@ Dir.mktmpdir("omos-3c-a-skill") do |dir|
 
   # 舊「沒有程式在擋」的兩條文字斷言已退休：G1 已要求完整 interview。
   # 完整性拒絕由既有 Runtime 測試驗證；方法文件另以 agent 應用測試驗證。
+  # review 要求的持久文件契約閘門：只驗證指引未遺失，不冒稱模型遵從。
+  C.check("Skill 關帳命令必須帶 interview", "文件契約，非 Host 問答驗收",
+          skill.match?(/review done[^`]*--interview/m))
+  C.check("Skill 列齊 interview 三個必要欄位", "",
+          %w[questions answers decided_by].all? { |field| skill.include?("`#{field}`") })
+  C.check("Skill 明確要求問後等待回答", "", skill.include?("停下等回答"))
+  C.check("Skill MCP 拒絕不得轉 CLI 繞過", "",
+          skill.match?(/MCP_NO_SESSION_RECORD[^\n]*或其他拒絕[^`]*不得改用 CLI 繞過拒絕/m))
+  C.check("Skill 不得把開始同意當最後關帳確認", "",
+          skill.include?("把開始回顧的「可以」當成最後關帳確認"))
 
   # 驗收 5：Skill **不取得新的 authority**
   C.check("Skill 自己宣告不授予新權限", skill.include?("不授予任何新權限").to_s,
@@ -4667,6 +4677,38 @@ Dir.mktmpdir("omos-3c-a-skill") do |dir|
           [OMOS::Runtime::SURFACES[:cli], OMOS::Runtime::SURFACES[:mcp]].inspect,
           OMOS::Runtime::SURFACES[:cli] != OMOS::Runtime::SURFACES[:mcp])
   rt.store.close
+  C.group = nil
+end
+
+# G6 review：實際執行說明入口，避免 usage 與 history 把人導回失效命令。
+Dir.mktmpdir("omos-3c-g6-guidance") do |dir|
+  C.group = "A"
+  home = File.join(dir, "home")
+  Support::FakeHome.seed_install_receipt(home)
+  receipt_path = File.join(home, ".omos/personal-memory/install-receipt.json")
+  receipt = JSON.parse(File.read(receipt_path))
+  receipt["weekly_review_origin_at"] = (Time.now - 21 * 86_400).utc.iso8601
+  File.write(receipt_path, JSON.generate(receipt))
+  exe = File.join(OMOS::Contract::ARTIFACT_ROOT, "exe/omos-personal-memory")
+  usage, _, usage_st = Open3.capture3({ "HOME" => home }, exe, "help")
+  %w[done skip].each do |operation|
+    line = usage.lines.find { |s| s.include?("review #{operation} --period") }.to_s
+    C.check("CLI help 的 review #{operation} 包含必要 interview", "exit=#{usage_st.exitstatus}",
+            usage_st.success? && line.include?("--interview"))
+  end
+  history, _, history_st = Open3.capture3({ "HOME" => home }, exe, "review", "history",
+                                          "--store", File.join(home, ".omos/personal-memory/personal.db"))
+  C.check("history 補做提示包含必要 interview", "exit=#{history_st.exitstatus}",
+          history_st.success? && history.include?("MISSING") &&
+          history.lines.any? { |s| s.include?("補做：") && s.include?("--interview") })
+  install_doc = File.read(File.join(OMOS::Contract::ARTIFACT_ROOT, "INSTALL.md"))
+  example_text = install_doc[/```json\n([^`]*"questions"[^`]*)\n```/m, 1]
+  example = example_text && JSON.parse(example_text)
+  C.check("INSTALL 對答範例符合 Runtime interview 契約", "範例不代表真人對答",
+          example && OMOS::Interview.problem(example, ["<完整 Candidate URN>"]).nil?)
+  commands = install_doc.lines.grep(/omos-personal-memory review (done|skip) --period/)
+  C.check("INSTALL 的關帳與跳過範例都帶 interview", "文件契約",
+          commands.size == 2 && commands.all? { |line| line.include?("--interview") })
   C.group = nil
 end
 

@@ -84,3 +84,26 @@ Ruby syntax、`git diff --check` 通過；3c 包含 packaged drift。
 此測試補強後重跑 3c：496/496 PASS，exit 0，無 N/A；syntax／diff check 通過。
 最終 log 為 `/private/tmp/emem-g6-3c-final.log`。
 本輪只可交付局部修補供 review；G6-a 根治與 G6 真 Host 多輪問答仍未完成。
+
+## fff63da 獨立 review 後補正
+
+- P2（使用者入口）：CLI help 的 done／skip、history 補做提示均補必要 `--interview`；
+  INSTALL 提供對答 JSON 形狀、逐筆分類來源、拒絕時行為及 presence 預設關閉說明。
+  明說 CLI 是提交入口，不自行展開問答；不變更 Runtime 或在場確認設定。
+- P2（持久閘門）：3c 新增五項 Skill 必要指引檢查、三項真 CLI 說明輸出檢查、
+  一項 INSTALL 範例送既有 Interview validator 檢查，以及一項文件命令檢查。
+  506 為新 baseline，manifest 同步；沒有退休既有檢查。
+  靜態文件閘門僅防止指引遺失，不宣稱 agent 會遵從。
+- P3（歷史文件）：`EMEM-G6-TRIGGER-PROBE-20261002.md` 頂端標記 f5ec398 歷史探測，
+  說明 fff63da 已補文件路徑、後續 429／session 證據，並指向本紀錄。保留原始觀測。
+
+驗證：修改前 CLI help 的 done／skip 均缺 --interview；新增測試的 RED 回合
+為 501/505（3 個 CLI 失敗與新增 manifest 尚未同步）；補正後第一輪 506/506。
+Skill 的七個記憶體刪除變異（--interview、三欄位、等待回答、拒絕不繞 CLI、
+開始不等於確認）全被新增檢查抓到；未修改磁碟上的 skill，也未呼叫模型。
+變異探測腳本：`/private/tmp/emem-g6-guidance-mutations.rb`。
+3a 164/164、3b 87/87、upstream 4/4；工具鏈 Ruby 3.4 syntax 及 diff check 通過。
+曾誤用系統 Ruby 做 syntax 檢查，不支援既有 endless method 語法；已改用正式工具鏈重驗。
+3c 最終重跑 506/506 PASS（exit 0，無 N/A），輸出在
+`/private/tmp/emem-g6-review-final.log`，含新增 CLI／INSTALL 具名檢查。
+本輪未再次呼叫真 Host，未改變 G6 未完成結論。

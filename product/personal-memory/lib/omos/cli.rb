@@ -36,9 +36,9 @@ module OMOS
         review history          週期帳：每個 ISO 週一列，MISSING 即「少了哪週」
         review receipt --period YYYY-Www
                                 輸出本機 content-free pilot receipt（不自動上傳）
-        review done --period YYYY-Www --item <candidate>=<CATEGORY> [--item ...]
-                                把該週期記成已完成（NO_PROMOTION）
-        review skip --period YYYY-Www
+        review done --period YYYY-Www --item <candidate>=<CATEGORY> [--item ...] --interview FILE
+                                提交實際問答紀錄，把該週期記成已完成（NO_PROMOTION）
+        review skip --period YYYY-Www --interview FILE
                                 catch-up 期限過後，把該週期明確記成 SKIPPED
         schedule install [--home DIR] [--anchor-hour H] [--anchor-weekday D]
                                 安裝週五提醒（macOS launchd LaunchAgent）
@@ -128,8 +128,7 @@ module OMOS
         o.on("--memory-kind KIND") { |v| opts[:memory_kind] = v }
         o.on("--owner REF") { |v| opts[:owner] = v }
         o.on("--tenant ID") { |v| opts[:tenant] = v }
-        # G1：關帳的對答內容。選填（Owner 裁決 J2），但只有帶完整對答的關帳
-        # 才算「使用者已回顧確認」、才會清掉提示。
+        # parser 允許省略，讓 Runtime 統一拒絕並稽核；不是可成功關帳的選項。
         o.on("--interview FILE") { |v| opts[:interview] = v }
         o.on("--notify") { opts[:notify] = true }
         o.on("--report") { opts[:report] = true }
@@ -277,7 +276,7 @@ module OMOS
 
     # `opts` 要傳進來，因為在場確認的開關讀的是**目標 home** 的 receipt。
     # 不傳的話 `--home <X>` 會忽略 X 裡的設定（2026-10-02 review P1）。
-    # `--interview FILE` 的內容。沒給就 nil（選填，Owner 裁決 J2）。
+    # `--interview FILE` 的內容。沒給就 nil，由 Runtime 拒絕並留下稽核事件。
     # **壞掉的 JSON 直接報錯**，不要當成「沒給」——那會讓一次失敗的嘗試
     # 看起來像刻意不帶對答。
     def read_interview(opts)
@@ -431,7 +430,7 @@ module OMOS
         end
         missing = rows.count { |r| r["status"] == "MISSING" }
         out.puts "\n共 #{rows.size} 週，其中 #{missing} 週未完成。"
-        out.puts "補做： omos-personal-memory review done --period <YYYY-Www> …" if missing.positive?
+        out.puts "補做： omos-personal-memory review done --period <YYYY-Www> --item <candidate>=<CATEGORY> … --interview <FILE>" if missing.positive?
       end
       0
     end

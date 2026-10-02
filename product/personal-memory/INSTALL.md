@@ -204,26 +204,40 @@ Finder 會打開，裡面每個資料夾的名字就是那份內容的指紋。�
 `v` 做完了，`x` 還沒。**原則是一週一次，哪一天做都可以**；漏掉的那週之後
 補做一樣算數，不會一直欠著。
 
-    ~/OMOS-Personal-Memory/exe/omos-personal-memory review done --period 2026-W40
+先讓 AI 讀待辦、提出問題，**等你回答並明確確認整理結果後**，才提交關帳。
+下面的 CLI 是提交入口，不會自行展開問答，也不能代替你的回答。
 
-> **會跳一次 Touch ID。** 關帳是「我確認這週做完了」，所以要你本人按一下指紋，
-> 不能由 AI 代勞——AI 跟你用同一個終端機，沒有這道確認的話它自己就關掉了，
-> 而你不會知道。
->
-> 按下去之後就完成了，不會再問。如果你的 Mac 沒有 Touch ID 或還沒註冊指紋，
-> 先去「系統設定 → Touch ID 與密碼」加一個，否則關帳會被拒絕。
-> 想先確認這台機器可以的話：
->
->     ~/OMOS-Personal-Memory/exe/omos-personal-memory doctor
->
-> 看 `presence_capability` 那一行是不是 `OK`（這個指令**不會**跳提示）。
->
-> 這道確認保證的是「有人實體碰了一次」，**不保證**「這個人看懂了內容」——
-> 提示文字是程式給的。它的用途是讓關帳不可能在你不知情的情況下發生。
+將實際對答存成私人位置的 `interview.json`，不要放進共用 repo 或持久 log。
+內容格式如下；範例的問題、回答、完整 Candidate URN 與決定者都必須換成實際資料：
+
+```json
+{
+  "questions": ["本次整理與分類是否確認，可以存起來嗎？"],
+  "answers": ["確認，存起來。"],
+  "decided_by": {"<完整 Candidate URN>": "AI"}
+}
+```
+
+`questions`／`answers` 必須是數量相等的非空字串陣列；`decided_by` 必須涵蓋
+這次所有項目，值僅 `USER` 或 `AI`，依分類真正由誰決定填寫。
+使用者同意存檔，不代表 AI 提出的分類就改記為 USER。沒有對答就先問、等回答，不填造資料。
+從 `review due` 取得完整 URN，逐筆帶入實際分類與同一份對答紀錄：
+
+    ~/OMOS-Personal-Memory/exe/omos-personal-memory review done --period 2026-W40 --item '<完整 Candidate URN>=<分類>' --interview '<私人路徑/interview.json>'
+
+缺少或不完整的對答會被 Runtime 以 `PMR_CLOSEOUT_INTERVIEW_REQUIRED` 拒絕，
+留下稽核事件，但不關帳、不清除待辦提示。欄位完整只證明紀錄形狀符合要求，
+不證明回答來自真人；仍須如實記錄。
+
+**Touch ID 預設不要求。** 只有安裝 receipt 的 `closeout_presence_confirmation`
+明確為 `true` 才會啟用既有在場確認；正常回顧不必先設定指紋。
+這個選項不取代問答或你的確認，也不是本輪 G6 問答驗收的前置條件。
 
 真的整週沒空、決定跳過（要等補做期限過了才能宣告）：
 
-    ~/OMOS-Personal-Memory/exe/omos-personal-memory review skip --period 2026-W40
+    ~/OMOS-Personal-Memory/exe/omos-personal-memory review skip --period 2026-W40 --interview '<私人路徑/skip-interview.json>'
+
+跳過也須記錄實際詢問與確認；這種紀錄沒有選取項目，`decided_by` 應為 `{}`。
 
 > **剛裝完會顯示「共 0 週」，那是正常的。** 你安裝之前的週期不會算到你頭上，
 > 本週的提醒時間還沒到之前也不會列出來。等第一個週五過了就會開始有東西。

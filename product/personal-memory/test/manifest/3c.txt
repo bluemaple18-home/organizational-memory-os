@@ -494,3 +494,13 @@ B3 Inbox 的 transient kind 也直接讀契約單一來源
 B5 review due 顯示完整 candidate ref 與可讀內容
 B5 人工摘錄安全轉義 ESC／C0／DEL／C1 控制字元
 B5 排程整份 stdout／stderr 不含私密摘錄或 Candidate 明細
+Skill 關帳命令必須帶 interview
+Skill 列齊 interview 三個必要欄位
+Skill 明確要求問後等待回答
+Skill MCP 拒絕不得轉 CLI 繞過
+Skill 不得把開始同意當最後關帳確認
+CLI help 的 review done 包含必要 interview
+CLI help 的 review skip 包含必要 interview
+history 補做提示包含必要 interview
+INSTALL 對答範例符合 Runtime interview 契約
+INSTALL 的關帳與跳過範例都帶 interview

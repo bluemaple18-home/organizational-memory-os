@@ -22,3 +22,11 @@ B2 不重開、B4 DEFERRED。證據：`.work/handoff/EMEM-G6-B-REPAIR-20261002.m
 不新增 registry、authority、capture pipeline、指紋要求或 B4 分類推導。
 選最小既有 hook → skill 路徑接線，不增加全域 skill 安裝／移除副作用。
 若必要修正跨越此邊界，先回報。
+
+## fff63da review 補正
+
+核對後接受兩項 P2 與一項 P3。CLI help／history 與 INSTALL 同步既有 interview
+必填及 presence 預設關閉的事實；不改 parser／Runtime 語意。
+3c 新增五條必要指引存在性檢查、三條真 CLI 說明入口及兩條 INSTALL 範例檢查，manifest 同步。
+固定文件檢查不代表 Host 模型遵從；真多輪驗收仍未完成。
+舊探測文件保留為歷史證據，標明 fff63da 之後的狀態。
