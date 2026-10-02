@@ -3,21 +3,22 @@
 ## 鎖定
 
 ```text
-base       ad417c9   A 線 G1 L4 repair-01 基準
+base       7d87d0b   A 線 G1 L4 repair-02 基準
 branch     codex/emem-b-read-surface
 worktree   /Users/matt/Documents/ChatGPT/知識庫-emem-b
-status     COMPATIBLE_BUT_BLOCKED_BY_A_RUNTIME_CONTRACT_VALIDATOR
+status     READY_FOR_TARGETED_REVIEW
 ```
 
 ## 本輪處理
 
-- 將 B 線 rebase 到 `ad417c9`。
+- 將 B 線 rebase 到 `7d87d0b`。
 - A 已依 HARD STOP 撤除失真的 R5 identity 比對斷言；保留「不得把 Runtime
   回來的 rows 再過濾一次」。B2 `CaptureTool` 的合法身分傳遞不再被誤殺。
 - G1 L4 repair-01 的 `CLOSEOUT_REJECTED`、`rejected_path`、最小 rejection
   envelope 與 oracle 反向約束已納入；B2 capture／read 整合回歸維持全綠。
-- A/B 的 `validate_personal_memory_runtime_contract.rb` 仍因兩個新 oracle
-  錯碼未進 `ERROR_CONTRACT` 而失敗；這是 A 基準 blocker，不是 B2 行為回歸。
+- A 已補齊 runtime-contract validator 的 `ERROR_CONTRACT`、`rejected_path`
+  binding 與必要鍵；B 線新增執行 `conformance_upstream.rb`，兩個上游 gate
+  與兩份逐位元組比對皆通過。
 - `inbox.rb` 衝突保留 A 的正式 `import_source` 與
   `authorize_capture!(surface:, binding:)`，移除 B 早期「A seam 尚未交付」的
   暫時 fallback。
@@ -31,7 +32,7 @@ status     COMPATIBLE_BUT_BLOCKED_BY_A_RUNTIME_CONTRACT_VALIDATOR
 
 ## checkpoint-1 重對基準
 
-`test/support.rb` 與 `test/conformance_3a.rb` 均與 A 線 `ad417c9`
+`test/support.rb` 與 `test/conformance_3a.rb` 均與 A 線 `7d87d0b`
 逐位元組一致，已包含：
 
 - `MCPClient` 的 `home:` 必填
@@ -45,10 +46,12 @@ checkpoint-1 對基準完成；B2 未另改 `support.rb`。
 ## 驗證
 
 ```text
-3a  163/163 PASS｜總檢查 163
+3a  164/164 PASS｜總檢查 164
 3b   87/87  PASS｜總檢查 87
 3c  491/491 PASS｜總檢查 494（3 項本環境 N/A）
-runtime contract validator：FAIL（繼承 A 基準尚未登記的新 oracle 錯碼）
+upstream 4/4 PASS｜總檢查 4
+runtime contract validator：PASS（codes=51）
+packaged governance drift：PASS（9 files byte-identical）
 Ruby syntax：inbox.rb、mcp_server.rb、conformance_3b.rb、conformance_3c.rb 全通過
 git diff --check：通過
 ```
