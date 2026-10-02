@@ -45,12 +45,18 @@ closeout_presence_confirmation: true   ← 只有明確這樣寫才啟用
 
 ### 現在由什麼觸發？
 
+> **措辭更正（Owner 指定 2026-10-02）**：不得寫成「每週回顧**正常觸發**」。
+> 已驗證的只有「**SessionStart 已產生 `additionalContext`**」；
+> **AI 是否實際開口待 G6 驗證**。中間那一段（Host 把 context 送進模型、
+> 模型因此載入 skill 並開口）**沒有被觀測**。
+
+
 **兩個不同的東西，不要混在一起：**
 
 | | 做什麼 | 能不能開始對話 |
 |---|---|---|
 | **launchd 排程**（週五 16:00） | 跑 `review due --notify --scheduled-trigger` → 送 macOS 通知 ＋ 印一行 `OMOS_SCHEDULE_TRIGGER` | **不能。** 它只是通知 |
-| **SessionStart hook** | 在 `hookSpecificOutput.additionalContext` 注入待辦提示 | **這才是 AI 開口的來源** |
+| **SessionStart hook** | 在 `hookSpecificOutput.additionalContext` 注入待辦提示 | **已驗證到這裡為止**：提示字串產生了。AI 是否因此開口**待 G6 驗證** |
 
 **所以：排程只能留下提示，不能啟動對話。** 這是你要我明確說明的那一點。
 對話一定要等使用者下次打開 Host。
@@ -73,7 +79,7 @@ omos-personal-memory 已綁定此 session（effective_scope=SELF_ONLY）。寫�
 我第一次實測就是這個情況，additionalContext 只有綁定那一句。**那是刻意的**
 （「你安裝之前的週期不會算到你頭上」），但容易被誤判成壞掉。
 
-### 在哪裡開始問？
+### 在哪裡開始問？（**這一段是推論，不是觀測**）
 
 AI 讀到那段 context → `weekly-review` skill 的 `description` 比對到
 「當 SessionStart 提到『回顧尚未完成』」→ 載入 skill → 五步。
