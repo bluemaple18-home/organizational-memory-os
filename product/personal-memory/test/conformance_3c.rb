@@ -4129,7 +4129,25 @@ end
 # install 失敗即停；排程失敗時 install 的結果保留、繼續跑 doctor。
 Dir.mktmpdir("omos-3c-a-setup") do |dir|
   C.group = "A"
-  exe = File.join(OMOS::Contract::ARTIFACT_ROOT, "exe/omos-personal-memory")
+  # setup 的成功路徑要從**帶 TEST_STUB 的測試 artifact** 跑。
+  #
+  # 原因：setup 最後會跑 doctor，而 doctor 的 `presence_capability` 依
+  # **執行者機器能不能做生物辨識**而變。能力不足時 doctor 回 FAIL → setup
+  # exit 1 → 「setup 成功時 exit 0」在不同機器上給不同結果（reviewer 的環境
+  # 因此 485/487）。
+  #
+  # **沒有把 production 的 capability FAIL 弱化成成功** ——那個語意保留著：
+  # 不能做生物辨識的機器關不了帳，doctor 照實報 FAIL、setup 照實 exit 1。
+  # 這裡換的是**測試用的 artifact**，讓成功路徑有固定的能力。
+  setup_artifact = File.join(dir, "setup-artifact")
+  FileUtils.mkdir_p(setup_artifact)
+  %w[lib exe bin vendor governance helper Gemfile Gemfile.lock .bundle .ruby-version
+     native-dependencies.json runtime-profile.json skills INSTALL.md].each do |e|
+    src = File.join(OMOS::Contract::ARTIFACT_ROOT, e)
+    FileUtils.cp_r(src, setup_artifact) if File.exist?(src)
+  end
+  Support::PresenceStub.install!(setup_artifact)
+  exe = File.join(setup_artifact, "exe/omos-personal-memory")
   owner = Support::Fixtures::EMP
   # **子行程一律帶 --no-schedule。**
   #
