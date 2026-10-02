@@ -1017,6 +1017,10 @@ Dir.mktmpdir("omos-3c-a-standalone") do |dir|
           wrote_body["status"].to_s, wrote_body["status"] == "WROTE")
   C.check("無 source checkout：MCP 讀得回剛寫的列", "",
           read_body.is_a?(Array) && read_body.any? { |r| r["row_id"] == link })
+  C.check("B1 無 source checkout：MCP 回傳完整 resource，不只識別碼", "",
+          read_body.is_a?(Array) &&
+            read_body.find { |r| r["row_id"] == link }&.fetch("resource", nil) ==
+              F.link_body(link, F.record_id("e2")))
   C.check("無 source checkout：MCP server 沒有在 stderr 抱怨治理來源",
           mcp_err_text[0, 60], !mcp_err_text.include?("GOVERNANCE"))
 
