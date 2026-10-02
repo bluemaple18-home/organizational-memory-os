@@ -225,6 +225,9 @@ module Support
         # G1 之後，沒有完整 interview 的關帳不算把週期關掉（Owner 裁決 J2），
         # 所以驗 terminal 唯一性之類的測試必須用已確認的關帳當基準。
         # 「沒有／不完整 interview」的案例在 conformance_3a 的 I2／I3 單獨驗。
+        # `decided_by` 的 key 必須與 `selected_item_refs` 完全對齊
+        # （L4：逐筆可見）。這裡 selected 是 `[item]`，所以 decided_by 恰好
+        # 一筆。
         "interview" => { "questions" => ["這週有哪些是真的決定了的？"],
                          "answers" => ["WAL 那件事週三定了"],
                          "decided_by" => { item => "USER" } } }

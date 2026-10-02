@@ -2305,7 +2305,10 @@ Dir.mktmpdir("omos-3c-a-schedule") do |dir|
     out: receipt_out, err: StringIO.new
   )
   receipt = JSON.parse(receipt_out.string)
-  expected_keys = %w[attempt_count employee_ref observed_at review_period_id review_status
+  # **刻意擴充**：`rejected_attempts` 是 L4 的稽核出口（被拒的關帳嘗試次數）。
+  # shape 仍然封閉，而且仍然 content-free——它是一個計數，不帶任何知識內容。
+  expected_keys = %w[attempt_count employee_ref observed_at rejected_attempts
+                     review_period_id review_status
                      schedule_observed schedule_observed_at terminal_closeout].sort
   C.check("pilot observability：receipt shape 封閉且不含知識內容",
           receipt.keys.sort.inspect,
@@ -4411,9 +4414,11 @@ Dir.mktmpdir("omos-3c-a-interview") do |dir|
     payload = OMOS::ReviewLedger.build_done(
       rt2, period, due[:items].to_h { |i| [i["candidate_id"], "UNSEEN"] },
       surface: OMOS::Runtime::SURFACES[:cli],
+      # `decided_by` 必須與 `selected_item_refs` 對齊（L4：逐筆可見），
+      # 所以從 due items 推出來，不寫死空的。
       interview: { "questions" => ["這週有哪些是真的決定了的？"],
                    "answers" => ["都看過了"],
-                   "decided_by" => {} }
+                   "decided_by" => due[:items].to_h { |i| [i["candidate_id"], "USER"] } }
     )
     # 關帳 gate：注入在場確認 double（注入在測試原始碼裡看得見，驗收 C6）。
     rt2.presence = Support::PresenceDouble.new

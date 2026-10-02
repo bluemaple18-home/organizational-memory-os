@@ -95,39 +95,41 @@ C7 presence 不得寫入 personal_acceptance_ref（Owner 明訂）
 C7 不得出現 informed_consent／accepted_by_human 這類過強措辭
 預編譯 helper 同時支援 arm64 與 x86_64（不得只出一種）
 helper 原始碼一同納入交付（Owner 明訂）
-I2 不帶 interview 的關帳照實落地（attempts 算得到）
-I2 不帶 interview 時 status 不算關掉，且仍然提示（J1）
-I2 未確認的 attempt 要看得見（可稽核）
-未確認的 attempt 不佔 terminal 名額（AI 的爛關帳不得堵住使用者）
-I1 完整 interview 的關帳算已確認並清掉提示（J2）
-I1 之前未確認的那筆仍然看得見（不被覆蓋掉）
-I4 review history 列出 interview 的問題與回答
-I5 decided_by 逐筆可見，分得出 USER 與 AI
-未確認的 attempt 存 is_terminal=0，已確認的存 1
-I3 interview 空 hash → 不算確認
-I3 interview questions 空 → 不算確認
-I3 interview 數量不一致 → 不算確認
-I3 interview decided_by 值不合法 → 不算確認
-I3 interview decided_by 不是 map → 不算確認
-I3 完整的 interview → 算確認（對照組）
-I6 未確認的週期在 history 裡不得是 terminal status
-J3 不回溯：沒有 schema 章的舊 closeout 仍算已確認
-J3 對照：有 schema 章但沒有 interview → 不算確認
-產品蓋章：呼叫端填的 interview_schema 會被覆寫（不得假裝是舊資料）
-CLI：不帶 interview 的 review done 落地但 terminal=false
-CLI：history 警告使用者「沒有附對答內容，不算你確認過」
-CLI：未確認時該週仍算未完成
-CLI：receipt 不得把未確認說成 terminal（I6）
-CLI：先前未確認的 attempt 不得擋住帶對答的正確關帳
-CLI：history 把對答的問與答印給使用者看（I4 的真正出口）
-CLI：已確認之後，未確認那次仍然看得見（可稽核）
-CLI：不帶 interview 的 review skip 不算關掉
-CLI：帶 interview 的 review skip 算關掉（SKIPPED terminal 行為保住）
-CLI：壞掉的 interview JSON 明確報錯（不當成沒給）
-I3 interview questions 空字串 → 不算確認（逐項非空字串）
-I3 interview answers nil → 不算確認（逐項非空字串）
-I3 interview answers 只有空白 → 不算確認（逐項非空字串）
-I3 interview questions 非字串 → 不算確認（逐項非空字串）
+驗收1 review done 缺 interview → PMR_CLOSEOUT_INTERVIEW_REQUIRED
+驗收1 review done interview 不完整 → PMR_CLOSEOUT_INTERVIEW_REQUIRED
+驗收1 review skip 缺 interview → PMR_CLOSEOUT_INTERVIEW_REQUIRED
+驗收1 第三個入口（Runtime／MCP CloseoutTool）同樣拒絕
+驗收2 每次拒絕恰好 +1 筆 CLOSEOUT_REJECTED（4 次拒絕）
+驗收3 closeouts 筆數不變
+驗收3 terminal 數不變
+驗收4 被拒之後該週仍是 MISSING（提示不清）
+驗收4 history 顯示被拒次數（使用者看得見）
+驗收5 隨後帶完整 interview 可正常 terminal closeout
+驗收5 review skip 帶完整 interview 也關得掉（SKIPPED terminal 保住）
+驗收5 關帳後 history 印出問與答
+驗收5 關帳後被拒的紀錄仍然看得見（可稽核）
+驗收5 receipt 帶出被拒次數（不只在內部成立）
+interview 先於 presence：缺對答時不得跳出任何確認提示
+驗收6 journal oracle 接受 CLOSEOUT_REJECTED
+驗收6 CLOSEOUT_REJECTED 不得宣稱 committed transaction（沒有東西落地）
+驗收6 拒絕事件有自己的 kind，不是 CLOSEOUT_COMMIT
+驗收6 拒絕事件帶得出被拒的 closeout 內容（看得出想關哪一週）
+驗收7 closeout 不是 Hash → 被拒，且**不是** INTERVIEW_REQUIRED
+驗收7 連 period 都沒有 → 被拒，且**不是** INTERVIEW_REQUIRED
+驗收7 period 是空白 → 被拒，且**不是** INTERVIEW_REQUIRED
+驗收7 未授權的 surface → 被拒，且**不是** INTERVIEW_REQUIRED
+驗收7 垃圾請求不得增加 CLOSEOUT_REJECTED（不宣稱是某週的 interview 拒絕）
+壞掉的 interview JSON 明確報錯（不當成沒給）
+interview 空 hash → 不完整
+interview questions 空字串 → 不完整
+interview answers nil → 不完整
+interview answers 只有空白 → 不完整
+interview questions 非字串 → 不完整
+interview 數量不一致 → 不完整
+interview decided_by 值不合法 → 不完整
+interview decided_by 缺了選到的項目 → 不完整
+interview decided_by 有範圍外的項目 → 不完整
+interview 完整且 decided_by 與 selected 對齊 → 完整（對照組）
 evaluator：無 support link 的 Record 本體不合契約
 evaluator：未驗證的 Record 本體不合契約
 非 UUIDv7 的 row id 被拒

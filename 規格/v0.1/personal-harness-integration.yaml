@@ -2203,6 +2203,33 @@ personal_memory_runtime:
     rewriting a superseded row is history_erasure. Migration receipts are
     immutable for the same reason (receipt_mutation): re-emitting a
     migration_id with different content is rejected.
+  closeout_interview_accountability:
+    derived_from: weekly_review_cycle
+    evaluator_ref: scripts/lib/runtime_log_oracle.rb
+    rejected_event: CLOSEOUT_REJECTED
+    requirement_rule: >-
+      A closeout write requires an interview block that names the questions the
+      reviewer actually asked, the answers the person gave, and, per selected
+      item, whether the disposition was decided by USER or AI. A closeout
+      without it is REJECTED, not stored: the weekly cycle contract forbids any
+      attempt after a terminal one, so storing an unconfirmed terminal closeout
+      would permanently block the person's own later closeout.
+    audit_rule: >-
+      A rejected attempt is recorded in the operation journal as
+      CLOSEOUT_REJECTED and nowhere else. It adds no closeouts row, takes no
+      terminal slot, and does not clear the outstanding-review prompt, so an
+      agent that closes out without asking gains nothing and stays visible.
+    no_masquerade_rule: >-
+      CLOSEOUT_REJECTED is its own operation kind. It must not be recorded as
+      CLOSEOUT_COMMIT, and it must not claim a committed transaction: nothing
+      landed. Reusing an existing kind would make a refusal read as a
+      successful closeout in the audit trail.
+    not_claimed_rule: >-
+      This is auditability, not prevention. An agent can fabricate an
+      interview; what the mechanism guarantees is that a silent closeout is
+      impossible and that the person -- the only one who can tell that the
+      quoted answers are not theirs -- can see both the interview and the
+      refusal count.
   closeout_uniqueness:
     derived_from: weekly_review_cycle
     identity_field: review_period_id

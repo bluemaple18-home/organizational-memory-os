@@ -81,19 +81,9 @@ module OMOS
     #
     # 「最後一筆」是全部重點：取第一筆在
     # `SCHEDULED FAILED → 跨進 CATCH_UP → CATCH_UP FAILED` 上就會判錯。
-    # **「已確認的 terminal」的單一判定**。
-    #
-    # review P1：terminal 的語意原本只在 Runtime 與 history 改了一半，
-    # builder（`reduce_history`）、receipt（`receipt_state`）都還只看
-    # `final_status`，於是 CLI 的 `review done` 仍會被先前未確認的 attempt
-    # 擋成 `REVIEW_PERIOD_ALREADY_TERMINAL`。**同一個語意不得有兩套判定。**
-    def confirmed_terminal?(entry)
-      TERMINAL_STATUSES.include?(entry["final_status"]) && Interview.confirmed?(entry)
-    end
-
     def reduce_history(closeouts, period)
       return { has_terminal: true, prior_failed_phase: nil } if
-        closeouts.any? { |c| confirmed_terminal?(c) }
+        closeouts.any? { |c| TERMINAL_STATUSES.include?(c["final_status"]) }
 
       last_failed = closeouts.reverse.find { |c| c["final_status"] == "FAILED" }
       return { has_terminal: false, prior_failed_phase: nil } if last_failed.nil?
@@ -314,20 +304,26 @@ module OMOS
 
     # Pilot receipt 只投影週期帳的 content-free 事實，不輸出 disposition 內容。
     # 非 terminal 的 FAILED attempt 仍要看得到；完全沒有 attempt 才是 MISSING。
+    # 這個週期被拒過幾次（L4 的稽核來源）。讀既有的 operation_journal，
+    # **不新增表**。
+    def rejected_count(runtime, period_id)
+      runtime.store.db.get_first_value(
+        "SELECT COUNT(*) FROM operation_journal WHERE kind = ? " \
+        "AND json_extract(payload_json, '$.review_period_id') = ?",
+        [Runtime::CLOSEOUT_REJECTED, period_id]
+      ).to_i
+    end
+
     def receipt_state(runtime, period)
       entries = runtime.store.closeouts_for(period[:id])
-      terminal = entries.reverse.find { |e| confirmed_terminal?(e) }
+      terminal = entries.reverse.find { |e| TERMINAL_STATUSES.include?(e["final_status"]) }
       latest = entries.last
-      unconfirmed = entries.count do |e|
-        TERMINAL_STATUSES.include?(e["final_status"]) && !Interview.confirmed?(e)
-      end
-      # **未確認的 attempt 不得被回報成 terminal**（驗收 I6）。
-      # 但它要看得見——所以另外給一個計數，不是把它藏起來。
+      # 被拒的關帳嘗試**不在 closeouts 裡**（L4：拒絕而不是存一筆未確認的
+      # closeout），所以計數從 operation journal 來。
       { review_status: terminal&.fetch("final_status", nil) ||
-                       (unconfirmed.positive? ? "UNCONFIRMED" : nil) ||
                        latest&.fetch("final_status", nil) || "MISSING",
         attempt_count: entries.size,
-        unconfirmed_terminal_attempts: unconfirmed,
+        rejected_attempts: rejected_count(runtime, period[:id]),
         terminal_closeout: !terminal.nil? }
     end
 
@@ -375,9 +371,7 @@ module OMOS
         # **只有「完整 interview」的 terminal closeout 才算確認**（J2）。
         # 不完整的照實存在（J1：`attempts` 仍算得到它），但不算把這週關掉，
         # 所以 `status` 仍是 MISSING、提示不會被清掉。
-        all_terminal = entries.select { |e| TERMINAL_STATUSES.include?(e["final_status"]) }
-        terminal = all_terminal.find { |e| confirmed_terminal?(e) }
-        unconfirmed = all_terminal.reject { |e| confirmed_terminal?(e) }
+        terminal = entries.find { |e| TERMINAL_STATUSES.include?(e["final_status"]) }
         { "period" => period[:id].split(":").last,
           "period_ref" => period[:id],
           "scheduled_review_period_start" => period[:scheduled_review_period_start],
@@ -388,10 +382,11 @@ module OMOS
           # 驗收 4：讓「誰關的」看得見。`LOCAL_STDIO_MCP` 代表是 AI 經 MCP
           # 提交的，`LOCAL_CLI` 代表是使用者自己下指令。
           "committed_by" => closeout_surfaces(runtime, period[:id]),
-          # 可稽核：有關帳紀錄但沒有完整對答的，列出來讓使用者看見。
-          # **使用者是唯一看得出「那不是我說的」的人。**
-          "unconfirmed_attempts" => unconfirmed.size,
-          "interview" => (terminal || all_terminal.last)&.fetch(Interview::KEY, nil) }
+          # 可稽核（L4）：被拒的嘗試在 operation journal 裡，不在 closeouts。
+          # **使用者是唯一看得出「那不是我說的」的人**，所以兩件事都要露出來：
+          # 成功關帳的對答內容，以及被拒過幾次。
+          "rejected_attempts" => rejected_count(runtime, period[:id]),
+          "interview" => terminal&.fetch(Interview::KEY, nil) }
       end
     end
   end

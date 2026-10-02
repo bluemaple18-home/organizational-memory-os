@@ -47,7 +47,13 @@ module RuntimeLogOracle
   MIGRATION_ALLOWED_FIELDS = %w[migration_id from_version to_version applied_at].freeze
   ROW_ALLOWED_FIELDS = %w[kind row_id idempotency_key supersedes_ref deleted resource].freeze
 
-  OPERATION_KINDS = %w[SCHEMA_MIGRATION STORE_READ STORE_WRITE CLOSEOUT_COMMIT].freeze
+  # `CLOSEOUT_REJECTED`：一次被拒的關帳嘗試（對答內容缺／不完整）。
+  #
+  # **刻意不在 WRITE_KINDS 裡** ——它什麼都沒落地，不得宣稱 committed
+  # transaction。也**不得用 CLOSEOUT_COMMIT 偽裝**：那會讓一次拒絕在稽核上
+  # 看起來像一次成功關帳。
+  OPERATION_KINDS = %w[SCHEMA_MIGRATION STORE_READ STORE_WRITE CLOSEOUT_COMMIT
+                       CLOSEOUT_REJECTED].freeze
   WRITE_KINDS = %w[SCHEMA_MIGRATION STORE_WRITE CLOSEOUT_COMMIT].freeze
   PATH_STEPS = %w[RUNTIME_POLICY_CHECK RUNTIME_TRANSACTION STORE_WRITE STORE_READ].freeze
 
@@ -121,7 +127,8 @@ module RuntimeLogOracle
 
       # kind 與 payload 必須互相說得通；讀取操作不得夾帶落地列。
       expected_payload = { "SCHEMA_MIGRATION" => "migration", "STORE_WRITE" => "row",
-                           "CLOSEOUT_COMMIT" => "closeout", "STORE_READ" => nil }[kind]
+                           "CLOSEOUT_COMMIT" => "closeout",
+                           "CLOSEOUT_REJECTED" => "closeout", "STORE_READ" => nil }[kind]
       payload_keys = %w[migration row closeout].select { |f| !op[f].nil? }
       return "PMR_OPERATION_PAYLOAD_MISMATCH" unless payload_keys == [expected_payload].compact
 

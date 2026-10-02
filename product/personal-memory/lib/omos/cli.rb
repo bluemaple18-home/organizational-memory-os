@@ -408,9 +408,8 @@ module OMOS
           # period／status／attempts，所以使用者**看不到**可稽核的內容 ——
           # 而「使用者是唯一看得出『那不是我說的』的人」是 G1 的全部意義。
           # 內部有資料不等於產品有出口。
-          if r["unconfirmed_attempts"].to_i.positive?
-            out.puts "      ⚠ 有 #{r["unconfirmed_attempts"]} 次關帳沒有附對答內容，" \
-                     "不算你確認過"
+          if r["rejected_attempts"].to_i.positive?
+            out.puts "      ⚠ 有 #{r["rejected_attempts"]} 次關帳嘗試因為沒有附對答內容被拒"
           end
           iv = r["interview"]
           next unless iv.is_a?(Hash)
@@ -422,9 +421,12 @@ module OMOS
             out.puts "        問 #{q}"
             out.puts "        答 #{as[i]}"
           end
-          decided = (iv["decided_by"] || {}).group_by { |_, v| v }
+          # **逐筆**，不是彙總（review P1）：彙總會把 candidate ref 丟掉，
+          # 使用者就無法知道哪一筆是誰決定的。
+          decided = iv["decided_by"] || {}
           unless decided.empty?
-            out.puts "      決定者： " + decided.map { |k, v| "#{k}×#{v.size}" }.join("、")
+            out.puts "      決定者："
+            decided.each { |ref, who| out.puts "        #{ref} → #{who}" }
           end
         end
         missing = rows.count { |r| r["status"] == "MISSING" }
@@ -502,6 +504,8 @@ module OMOS
           "schedule_observed" => trigger_at.nil? ? "unknown" : true,
           "schedule_observed_at" => trigger_at,
           "terminal_closeout" => state[:terminal_closeout],
+          # 被拒的嘗試要進產品輸出，不能只在內部成立（review P2）。
+          "rejected_attempts" => state[:rejected_attempts],
           "observed_at" => Time.now.iso8601
         }
       end

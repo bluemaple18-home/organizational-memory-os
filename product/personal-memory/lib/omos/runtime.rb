@@ -181,6 +181,10 @@ module OMOS
     # 見 CARD-PERSONAL-READ-AUTHORITY-DEFERRED 的 D6。
     RECORD_UNAVAILABLE = "PMR_RECORD_MATERIALIZATION_UNAVAILABLE"
 
+    # operation journal 的新事件（Owner 核准的最小擴充）。
+    # **不得用既有 kind 偽裝** ——被拒的嘗試不是一次 commit。
+    CLOSEOUT_REJECTED = "CLOSEOUT_REJECTED"
+
     def materialize_record(**)
       raise Rejected.new(RECORD_UNAVAILABLE,
                          "Record 需要 Candidate → verification → acceptance → " \
@@ -292,17 +296,6 @@ module OMOS
     # 明確不在宣稱範圍：直接竄改 Store。
     def commit_closeout(closeout:, surface:, binding: nil)
       authorize!(surface, binding)
-      # **在場確認預設關閉**（Owner 裁決 2026-10-02：正常回顧不得依賴指紋）。
-      # 只有 install receipt 明確開啟 `closeout_presence_confirmation` 才要求。
-      #
-      # 關閉時 `user_presence_at` 是 **nil，不是編一個時間** ——
-      # 沒發生的事不得在結果裡看起來像發生過。
-      period_hint = closeout.is_a?(Hash) ? closeout["review_period_id"] : nil
-      presence_at = if presence.enabled?(presence_receipt_path)
-                      presence.confirm!(
-                        reason: "確認關帳#{period_hint.nil? ? "" : "：#{period_hint}"}"
-                      )
-                    end
       raise Rejected, "PMR_CLOSEOUT_NOT_MAP" unless closeout.is_a?(Hash)
 
       period_id = closeout["review_period_id"]
@@ -310,40 +303,49 @@ module OMOS
         raise Rejected, "PMR_CLOSEOUT_REVIEW_PERIOD_ID_INVALID"
       end
 
+      # **對答內容是寫入 closeout 的必要條件**（Owner 裁決 2026-10-02，L4）。
+      #
+      # 缺／不完整就**拒絕**，並把這次嘗試寫進既有的 operation journal。
+      # 不寫 closeouts、不佔 terminal 名額、不清提示。
+      #
+      # 為什麼是拒絕而不是「存一筆未確認的 closeout」：契約的
+      # `WRC_CLOSEOUT_AFTER_TERMINAL` 規定 terminal attempt 之後不得再追加
+      # 任何東西，所以存一筆未確認的 terminal closeout 會**永久堵住**使用者
+      # 之後的正確關帳——除非把 terminal 重新定義一次，而那是 9 個以上的
+      # 消費端（上一版就是這樣失敗的）。
+      #
+      # **順序**：在 presence 之前。明知會拒絕還跳 Touch ID 是在騷擾使用者。
+      # 而且要在 period_id 驗證**之後**——連哪一週都認不出來的垃圾請求
+      # 不得被記成「某週的 interview 拒絕」（驗收 7）。
+      interview_problem = Interview.problem(closeout[Interview::KEY],
+                                            closeout["selected_item_refs"])
+      unless interview_problem.nil?
+        journal(surface, CLOSEOUT_REJECTED, Contract.write_path, binding, closeout)
+        raise Rejected.new("PMR_CLOSEOUT_INTERVIEW_REQUIRED", interview_problem)
+      end
+
+      # **在場確認預設關閉**（Owner 裁決：正常回顧不得依賴指紋）。
+      # 只有 install receipt 明確開啟 `closeout_presence_confirmation` 才要求。
+      # 關閉時 `user_presence_at` 是 **nil，不是編一個時間**。
+      presence_at = if presence.enabled?(presence_receipt_path)
+                      presence.confirm!(reason: "確認關帳：#{period_id}")
+                    end
+
       # 把這一筆接在既有歷程後面，整段交給切片 4 的共用 evaluator 判定。
       # terminal 唯一性、status／attempt 詞彙、SKIPPED catch-up 規則、
       # disposition 分類，以及 promotion identity 不得在 retry 間漂移，
       # 全部來自那一份實作。
-      # **產品蓋章**：呼叫端填的 `interview_schema` 會被蓋掉，否則 AI 只要
-      # 省略這個鍵就能假裝自己是 J3 的舊資料。
-      stamped = closeout.merge(Interview::SCHEMA_KEY => Interview::SCHEMA)
-
-      # **未確認的 attempt 不佔用 terminal 名額。**
-      #
-      # 否則 J1（照實保存）與 J2（完整 interview 才算確認）會互相矛盾：
-      # AI 先送一筆沒有 interview 的關帳 → 那一筆照實存了、但不算關掉 →
-      # 使用者之後想正確關帳時會被 `WRC_DUPLICATE_TERMINAL_CLOSEOUT` 拒絕，
-      # **AI 的爛關帳就永久堵住了使用者的正確關帳**。那比原來的問題更糟。
-      #
-      # 所以對契約來說，未確認的 attempt **不是** terminal closeout ——
-      # 它確實沒有把這個週期關掉。payload 原樣存著（J1），
-      # 只有衍生的 `is_terminal` 反映「這一筆沒有關掉這週」。
-      prior = store.closeouts_for(period_id).select { |e| Interview.confirmed?(e) }
-      history = prior + [closeout]
+      history = store.closeouts_for(period_id) + [closeout]
       problem = Contract.closeout_history_problem(period_id, history)
       raise Rejected.new("PMR_CLOSEOUT_FAILS_WEEKLY_CYCLE_CONTRACT", problem) unless problem.nil?
 
-      # `is_terminal` 反映「這一筆有沒有把週期關掉」。未確認的沒有關掉，
-      # 所以存 0 ——與上面「不佔 terminal 名額」一致，不留兩套語意。
-      declared_terminal = Contract::CloseoutHistory::TERMINAL_STATUSES
-                                  .include?(closeout["final_status"])
-      terminal = declared_terminal && Interview.confirmed?(stamped)
+      terminal = Contract::CloseoutHistory::TERMINAL_STATUSES.include?(closeout["final_status"])
       store.transaction do
         store.db.execute(
           "INSERT INTO closeouts (review_period_id, attempt_seq, final_status, is_terminal, payload_json, committed_at) " \
           "VALUES (?,?,?,?,?,?)",
           [period_id, store.next_attempt_seq(period_id), closeout["final_status"],
-           terminal ? 1 : 0, JSON.generate(stamped), now]
+           terminal ? 1 : 0, JSON.generate(closeout), now]
         )
       end
       journal(surface, "CLOSEOUT_COMMIT", Contract.write_path, binding, closeout)
@@ -365,11 +367,15 @@ module OMOS
       recorded = store.journal.map do |(_, surface, kind, path_json, binding_json, payload_json)|
         op = { "surface" => surface, "kind" => kind, "path" => JSON.parse(path_json) }
         op["host_session_binding"] = JSON.parse(binding_json) if binding_json
-        op["transaction"] = { "committed" => true } unless kind == "STORE_READ"
+        # `CLOSEOUT_REJECTED` **不是 committed write** ——它代表一次被拒的
+        # 嘗試，什麼都沒落地。宣稱 committed 等於用既有語彙偽裝它。
+        unless %w[STORE_READ CLOSEOUT_REJECTED].include?(kind)
+          op["transaction"] = { "committed" => true }
+        end
         payload = payload_json && JSON.parse(payload_json)
         case kind
         when "STORE_WRITE" then op["row"] = payload
-        when "CLOSEOUT_COMMIT" then op["closeout"] = payload
+        when "CLOSEOUT_COMMIT", CLOSEOUT_REJECTED then op["closeout"] = payload
         end
         op
       end

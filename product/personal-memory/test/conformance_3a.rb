@@ -668,7 +668,11 @@ Dir.mktmpdir("omos-3a") do |dir|
       "final_status" => "NO_PROMOTION",
       "catch_up_deadline_passed" => false,
       "selected_item_refs" => [],
-      "item_dispositions" => {}
+      "item_dispositions" => {},
+      # L4 之後對答內容是寫入 closeout 的必要條件。這一組驗的是在場確認，
+      # 所以帶一份完整的（`selected_item_refs` 是空的，`decided_by` 也空）。
+      "interview" => { "questions" => ["這週有什麼要記的？"], "answers" => ["沒有"],
+                       "decided_by" => {} }
     }
 
     # 測試用的 double。**注入在測試原始碼裡看得見**（C6 另有斷言確認產品碼
@@ -993,211 +997,210 @@ Dir.mktmpdir("omos-3a") do |dir|
             File.file?(File.join(OMOS::Contract::ARTIFACT_ROOT,
                                  "helper/presence/presence_confirm.swift")))
   end
-
-  # --- G1 關帳要帶對答內容（卡 I1～I7，Owner 裁決 J1／J2／J3）-------------
+  # --- G1 關帳要帶對答內容（Owner 裁決 2026-10-02，L4）--------------------
   #
   # **定位**：不是防護，是**可稽核**。AI 可以編一段假的對答填進來——
-  # 軟體層做不到不可偽造。它做到的是：使用者是唯一看得出「那不是我說的」
-  # 的人，而對答內容會攤在他眼前。
-  Dir.mktmpdir("omos-3a-interview") do |idir|
-    irt = OMOS::Runtime.open(File.join(idir, "i.db"))
-    irt.presence = Support::PresenceDouble.new
-    origin = "2026-09-01T00:00:00Z"
-    ip = "urn:omos:personal-memory:review-period:2026-W38"
-    ibase = { "review_period_id" => ip, "scheduled_review_period_start" => "2026-09-21",
-              "scheduled_anchor_at" => "2026-09-25T16:00:00Z",
-              "actual_closeout_at" => "2026-09-26T10:00:00Z", "attempt_kind" => "SCHEDULED",
-              "final_status" => "NO_PROMOTION", "catch_up_deadline_passed" => false,
-              "selected_item_refs" => [], "item_dispositions" => {} }
-    full = { "questions" => ["WAL 是這週決定的嗎？"], "answers" => ["是，週三決定的"],
-             "decided_by" => { "urn:omos:x" => "USER" } }
-    inow = Time.utc(2026, 10, 3)
-    state = lambda do
-      h = OMOS::ReviewLedger.history(irt, origin, now: inow)
-           .find { |x| x["period_ref"] == ip }
-      o = OMOS::ReviewLedger.outstanding(irt, origin, now: inow)
-      [h, o[:overdue_periods].include?("2026-W38")]
+  # 軟體層做不到不可偽造。做到的是：偷關帳不可能靜默（會被拒且留痕），
+  # 而使用者是唯一看得出「那不是我說的」的人。
+  #
+  # **L4 撤銷了先前 J1 的「存一筆未確認的 closeout」解讀**：契約的
+  # `WRC_CLOSEOUT_AFTER_TERMINAL` 規定 terminal 之後不得再追加，所以那樣會
+  # 永久堵住使用者之後的正確關帳。改成拒絕 ＋ 寫 operation journal。
+  #
+  # **驗收全部走真正的 CLI 出口**——上一版直接組 payload 呼叫 Runtime，
+  # 所以 builder／receipt／skip／CLI 輸出的缺陷一個都沒抓到。
+  Dir.mktmpdir("omos-3a-g1") do |gdir|
+    ghome = File.join(gdir, "home")
+    FileUtils.mkdir_p(ghome)
+    gexe = File.join(OMOS::Contract::ARTIFACT_ROOT, "exe/omos-personal-memory")
+    gstore = File.join(ghome, ".omos/personal-memory/personal.db")
+    genv = { "HOME" => ghome }
+    grun = lambda do |*args|
+      o, e, st = Open3.capture3(genv, gexe, *args, "--home", ghome)
+      [o + e, st.exitstatus]
+    end
+    grun.call("install", "--owner", F::EMP, "--tenant", F::TENANT)
+    greceipt = File.join(ghome, ".omos/personal-memory/install-receipt.json")
+    gr = JSON.parse(File.read(greceipt))
+    gr["weekly_review_origin_at"] = "2026-09-01T00:00:00Z"
+    File.write(greceipt, JSON.pretty_generate(gr))
+
+    # **單一連線**：Store 的連線是共用的，反覆 open/close 會讓後續查詢撞到
+    # 「prepare called on a closed database」。
+    probe_rt = OMOS::Runtime.open(gstore)
+    gdb = ->(sql, *bind) { probe_rt.store.db.get_first_value(sql, bind) }
+    counts = lambda do
+      [gdb.call("SELECT COUNT(*) FROM closeouts"),
+       gdb.call("SELECT COUNT(*) FROM closeouts WHERE is_terminal = 1"),
+       gdb.call("SELECT COUNT(*) FROM operation_journal WHERE kind = ?",
+                OMOS::Runtime::CLOSEOUT_REJECTED)]
     end
 
-    # I2／I3 不帶或不完整 → 照實保存，但仍提示（J1）
-    irt.commit_closeout(closeout: ibase, surface: CLI)
-    h2, still2 = state.call
-    C.check("I2 不帶 interview 的關帳照實落地（attempts 算得到）",
-            "attempts=#{h2["attempts"]}", h2["attempts"] == 1)
-    C.check("I2 不帶 interview 時 status 不算關掉，且仍然提示（J1）",
-            "status=#{h2["status"]} 仍提示=#{still2}",
-            h2["status"] == "MISSING" && still2)
-    C.check("I2 未確認的 attempt 要看得見（可稽核）",
-            h2["unconfirmed_attempts"].to_s, h2["unconfirmed_attempts"] == 1)
+    full = File.join(gdir, "full.json")
+    File.write(full, JSON.generate({ "questions" => ["這週真的決定了什麼？"],
+                                     "answers" => ["WAL 週三定了"],
+                                     "decided_by" => {} }))
+    partial = File.join(gdir, "partial.json")
+    File.write(partial, JSON.generate({ "questions" => ["a"], "answers" => [""],
+                                        "decided_by" => {} }))
 
-    # I1 完整 interview 跟上 → 算關掉、清提示，且未確認那筆仍看得見
-    #
-    # **包起來**：若「未確認的 attempt 佔住 terminal 名額」這條壞掉，這裡會
-    # 被 WRC_DUPLICATE_TERMINAL_CLOSEOUT 拒絕。包起來才能讓變異落在具名的
-    # 檢查上，而不是讓整支測試崩潰——崩潰只證明「有東西變了」，
-    # 不證明「宣稱抓這件事的那條斷言抓到了」。
-    second = begin
-      irt.commit_closeout(closeout: ibase.merge("attempt_kind" => "RETRY",
-                                                "interview" => full), surface: CLI)
-      "COMMITTED"
+    # 驗收 1：三個正式入口，缺／壞 interview 都拒絕
+    before = counts.call
+    [[%w[review done --period 2026-W38], "review done 缺 interview"],
+     [["review", "done", "--period", "2026-W37", "--interview", partial],
+      "review done interview 不完整"],
+     [%w[review skip --period 2026-W36], "review skip 缺 interview"]].each do |args, label|
+      o, = grun.call(*args)
+      C.check("驗收1 #{label} → PMR_CLOSEOUT_INTERVIEW_REQUIRED",
+              o[/PMR_CLOSEOUT_INTERVIEW_REQUIRED/].to_s,
+              o.include?("PMR_CLOSEOUT_INTERVIEW_REQUIRED"))
+    end
+    # 第三個入口：MCP CloseoutTool（走 Runtime，與 CLI 同一個最深入口）
+    mcp_rt = probe_rt
+    mcp_refused = begin
+      mcp_rt.commit_closeout(
+        closeout: F.closeout("urn:omos:personal-memory:review-period:2026-W35",
+                             "urn:omos:personal-memory:candidate:01900000-0000-7000-8000-0000000000c9",
+                             "NO_PROMOTION", "SCHEDULED").tap { |c| c.delete("interview") },
+        surface: CLI
+      )
+      "沒擋"
     rescue OMOS::Runtime::Rejected => e
       e.code
     end
-    C.check("未確認的 attempt 不佔 terminal 名額（AI 的爛關帳不得堵住使用者）",
-            second, second == "COMMITTED")
-    h1, still1 = state.call
-    C.check("I1 完整 interview 的關帳算已確認並清掉提示（J2）",
-            "status=#{h1["status"]} 仍提示=#{still1}",
-            h1["status"] == "NO_PROMOTION" && !still1)
-    C.check("I1 之前未確認的那筆仍然看得見（不被覆蓋掉）",
-            "attempts=#{h1["attempts"]} 未確認=#{h1["unconfirmed_attempts"]}",
-            h1["attempts"] == 2 && h1["unconfirmed_attempts"] == 1)
-    # **nil-safe**：變異讓 interview 變 nil 時要轉紅，不是讓整支測試崩潰。
-    # 報表是最後才印的，崩潰等於一條 FAIL 都看不到——那會讓變異工具把崩潰
-    # 誤判成綠（本輪實際發生過）。
-    iv1 = h1["interview"]
-    C.check("I4 review history 列出 interview 的問題與回答",
-            iv1.to_s[0, 40],
-            iv1.is_a?(Hash) && iv1["questions"] == full["questions"] &&
-            iv1["answers"] == full["answers"])
-    C.check("I5 decided_by 逐筆可見，分得出 USER 與 AI",
-            iv1.is_a?(Hash) ? iv1["decided_by"].inspect[0, 40] : iv1.inspect,
-            iv1.is_a?(Hash) && iv1["decided_by"] == { "urn:omos:x" => "USER" })
+    C.check("驗收1 第三個入口（Runtime／MCP CloseoutTool）同樣拒絕",
+            mcp_refused, mcp_refused == "PMR_CLOSEOUT_INTERVIEW_REQUIRED")
 
-    # 未確認的 attempt 在資料表裡存 is_terminal=0（與「不佔名額」同一語意，
-    # 不留兩套）。
-    terminal_flags = irt.store.db.execute(
-      "SELECT attempt_seq, is_terminal FROM closeouts WHERE review_period_id = ? " \
-      "ORDER BY attempt_seq", [ip]
-    )
-    C.check("未確認的 attempt 存 is_terminal=0，已確認的存 1",
-            terminal_flags.inspect, terminal_flags == [[1, 0], [2, 1]])
+    after = counts.call
+    # 驗收 2：每次拒絕恰好增加一筆 CLOSEOUT_REJECTED
+    C.check("驗收2 每次拒絕恰好 +1 筆 CLOSEOUT_REJECTED（4 次拒絕）",
+            "#{before[2]} → #{after[2]}", after[2] - before[2] == 4)
+    # 驗收 3：closeouts 筆數與 terminal 狀態完全不變
+    C.check("驗收3 closeouts 筆數不變", "#{before[0]} → #{after[0]}", before[0] == after[0])
+    C.check("驗收3 terminal 數不變", "#{before[1]} → #{after[1]}", before[1] == after[1])
+    # 驗收 4：outstanding 仍為 MISSING
+    hist, = grun.call("review", "history")
+    C.check("驗收4 被拒之後該週仍是 MISSING（提示不清）",
+            hist[/x 2026-W38[^\n]*/].to_s[0, 40], hist.match?(/x 2026-W38\s+MISSING/))
+    C.check("驗收4 history 顯示被拒次數（使用者看得見）",
+            hist[/⚠[^\n]*/].to_s[0, 44], hist.include?("次關帳嘗試因為沒有附對答內容被拒"))
 
-    # I3 各種不完整的形狀
-    [[{}, "空 hash"],
-     [{ "questions" => [], "answers" => [], "decided_by" => {} }, "questions 空"],
-     [{ "questions" => %w[a b], "answers" => ["x"], "decided_by" => {} }, "數量不一致"],
-     [{ "questions" => ["a"], "answers" => ["x"], "decided_by" => { "k" => "MAYBE" } },
-      "decided_by 值不合法"],
-     [{ "questions" => ["a"], "answers" => ["x"], "decided_by" => [] }, "decided_by 不是 map"]
-    ].each do |iv, label|
-      C.check("I3 interview #{label} → 不算確認",
-              OMOS::Interview.problem(iv).to_s[0, 30],
-              !OMOS::Interview.problem(iv).nil?)
-    end
-    C.check("I3 完整的 interview → 算確認（對照組）",
-            OMOS::Interview.problem(full).inspect, OMOS::Interview.problem(full).nil?)
+    # 驗收 5：隨後帶完整 interview 可正常 terminal closeout
+    done, dst = grun.call("review", "done", "--period", "2026-W38", "--interview", full)
+    C.check("驗收5 隨後帶完整 interview 可正常 terminal closeout",
+            "exit=#{dst} #{done[/terminal:\s*\S+/]}",
+            dst.zero? && done.match?(/terminal:\s*true/))
+    skipped, sst = grun.call("review", "skip", "--period", "2026-W36", "--interview", full)
+    C.check("驗收5 review skip 帶完整 interview 也關得掉（SKIPPED terminal 保住）",
+            "exit=#{sst} #{skipped[/terminal:\s*\S+/]}",
+            sst.zero? && skipped.match?(/terminal:\s*true/))
 
-    # I6 未確認的關帳不得在任何輸出被描述成「已回顧確認」
-    C.check("I6 未確認的週期在 history 裡不得是 terminal status",
-            h2["status"], h2["status"] == "MISSING")
-
-    # J3 不回溯：沒有 schema 章的舊資料仍算已確認
-    jp = "urn:omos:personal-memory:review-period:2026-W37"
-    legacy = ibase.merge("review_period_id" => jp)
-    irt.store.db.execute(
-      "INSERT INTO closeouts (review_period_id, attempt_seq, final_status, is_terminal, " \
-      "payload_json, committed_at) VALUES (?,?,?,?,?,?)",
-      [jp, 1, "NO_PROMOTION", 1, JSON.generate(legacy), "2026-09-19T10:00:00Z"]
-    )
-    jh = OMOS::ReviewLedger.history(irt, origin, now: inow).find { |x| x["period_ref"] == jp }
-    C.check("J3 不回溯：沒有 schema 章的舊 closeout 仍算已確認",
-            "status=#{jh["status"]}", jh["status"] == "NO_PROMOTION")
-    C.check("J3 對照：有 schema 章但沒有 interview → 不算確認",
-            OMOS::Interview.confirmed?(legacy.merge(OMOS::Interview::SCHEMA_KEY => 1)).to_s,
-            !OMOS::Interview.confirmed?(legacy.merge(OMOS::Interview::SCHEMA_KEY => 1)))
-
-    # 產品蓋章：呼叫端自己填的 schema 會被蓋掉（否則可以假裝是舊資料）
-    kp = "urn:omos:personal-memory:review-period:2026-W36"
-    irt.commit_closeout(closeout: ibase.merge("review_period_id" => kp,
-                                              OMOS::Interview::SCHEMA_KEY => nil),
-                        surface: CLI)
-    stored = JSON.parse(irt.store.db.get_first_value(
-      "SELECT payload_json FROM closeouts WHERE review_period_id = ?", [kp]
-    ))
-    C.check("產品蓋章：呼叫端填的 interview_schema 會被覆寫（不得假裝是舊資料）",
-            stored[OMOS::Interview::SCHEMA_KEY].inspect,
-            stored[OMOS::Interview::SCHEMA_KEY] == OMOS::Interview::SCHEMA)
-  end
-
-  # --- G1 走**真正的 CLI 出口**（review P1：上一版的驗收繞過了 builder 與
-  #     CLI 輸出，所以 4 個 P1 全部沒被抓到）------------------------------
-  #
-  # 內部 Hash 有資料**不等於**產品有出口。可稽核的全部意義在使用者看得到。
-  Dir.mktmpdir("omos-3a-g1cli") do |cdir|
-    chome = File.join(cdir, "home")
-    FileUtils.mkdir_p(chome)
-    exe = File.join(OMOS::Contract::ARTIFACT_ROOT, "exe/omos-personal-memory")
-    env = { "HOME" => chome }
-    run = lambda do |*args|
-      o, e, st = Open3.capture3(env, exe, *args, "--home", chome)
-      [o + e, st.exitstatus]
-    end
-    run.call("install", "--owner", F::EMP, "--tenant", F::TENANT)
-    receipt = File.join(chome, ".omos/personal-memory/install-receipt.json")
-    r = JSON.parse(File.read(receipt))
-    r["weekly_review_origin_at"] = "2026-09-01T00:00:00Z"
-    File.write(receipt, JSON.pretty_generate(r))
-    iv = File.join(cdir, "iv.json")
-    File.write(iv, JSON.generate({ "questions" => ["這週真的決定了什麼？"],
-                                   "answers" => ["WAL 週三定了"], "decided_by" => {} }))
-
-    # 不帶 interview → 照實落地但不算關掉（J1）
-    done1, = run.call("review", "done", "--period", "2026-W38")
-    C.check("CLI：不帶 interview 的 review done 落地但 terminal=false",
-            done1[/terminal:\s*\S+/].to_s, done1.match?(/terminal:\s*false/))
-    hist1, = run.call("review", "history")
-    C.check("CLI：history 警告使用者「沒有附對答內容，不算你確認過」",
-            hist1[/⚠[^\n]*/].to_s[0, 50],
-            hist1.include?("沒有附對答內容，不算你確認過"))
-    C.check("CLI：未確認時該週仍算未完成",
-            hist1[/x 2026-W38[^\n]*/].to_s[0, 40], hist1.match?(/x 2026-W38\s+MISSING/))
-    rec1, = run.call("review", "receipt", "--period", "2026-W38")
-    C.check("CLI：receipt 不得把未確認說成 terminal（I6）",
-            rec1[/"review_status":[^\n]*/].to_s + rec1[/"terminal_closeout":[^\n]*/].to_s,
-            rec1.include?('"review_status": "UNCONFIRMED"') &&
-            rec1.include?('"terminal_closeout": false'))
-
-    # 帶 interview 的第二次 → 必須成功（builder 不得擋）
-    done2, st2 = run.call("review", "done", "--period", "2026-W38", "--interview", iv)
-    C.check("CLI：先前未確認的 attempt 不得擋住帶對答的正確關帳",
-            "exit=#{st2} #{done2[/terminal:\s*\S+/]}",
-            st2.zero? && done2.match?(/terminal:\s*true/))
-    hist2, = run.call("review", "history")
-    C.check("CLI：history 把對答的問與答印給使用者看（I4 的真正出口）",
-            hist2.scan(/^\s+[問答] .*/).first(2).inspect[0, 60],
+    hist2, = grun.call("review", "history")
+    C.check("驗收5 關帳後 history 印出問與答",
+            hist2.scan(/^\s+[問答] .*/).first(2).inspect[0, 56],
             hist2.include?("問 這週真的決定了什麼？") && hist2.include?("答 WAL 週三定了"))
-    C.check("CLI：已確認之後，未確認那次仍然看得見（可稽核）",
+    C.check("驗收5 關帳後被拒的紀錄仍然看得見（可稽核）",
             hist2[/⚠[^\n]*/].to_s[0, 40], hist2.include?("⚠"))
+    rec, = grun.call("review", "receipt", "--period", "2026-W38")
+    C.check("驗收5 receipt 帶出被拒次數（不只在內部成立）",
+            rec[/"rejected_attempts":[^\n]*/].to_s,
+            rec.match?(/"rejected_attempts":\s*[1-9]/))
 
-    # skip 也要能帶對答（review P1-3：原本 skip 永遠無法真正關帳）
-    skip1, = run.call("review", "skip", "--period", "2026-W36")
-    C.check("CLI：不帶 interview 的 review skip 不算關掉",
-            skip1[/terminal:\s*\S+/].to_s, skip1.match?(/terminal:\s*false/))
-    skip2, sst = run.call("review", "skip", "--period", "2026-W36", "--interview", iv)
-    C.check("CLI：帶 interview 的 review skip 算關掉（SKIPPED terminal 行為保住）",
-            "exit=#{sst} #{skip2[/terminal:\s*\S+/]}",
-            sst.zero? && skip2.match?(/terminal:\s*true/))
+    # **順序**：interview 先驗，才做可選的 Touch ID。
+    # 明知會拒絕還跳提示是在騷擾使用者（Owner 明訂）。
+    order_rt = OMOS::Runtime.open(gstore)
+    counting = Support::PresenceDouble.new
+    order_rt.presence = counting
+    order_code = begin
+      order_rt.commit_closeout(
+        closeout: { "review_period_id" => "urn:omos:personal-memory:review-period:2026-W33" },
+        surface: CLI
+      )
+      "沒擋"
+    rescue OMOS::Runtime::Rejected => e
+      e.code
+    end
+    C.check("interview 先於 presence：缺對答時不得跳出任何確認提示",
+            "code=#{order_code} presence_calls=#{counting.calls}",
+            order_code == "PMR_CLOSEOUT_INTERVIEW_REQUIRED" && counting.calls.zero?)
+
+    # 驗收 6：journal oracle 接受新事件，且不得用既有 kind 偽裝
+    orc_rt = probe_rt
+    log = orc_rt.operation_log
+    rej_ops = log["operations"].select { |o| o["kind"] == OMOS::Runtime::CLOSEOUT_REJECTED }
+    C.check("驗收6 journal oracle 接受 CLOSEOUT_REJECTED",
+            OMOS::Contract.runtime_log_problem(log).inspect,
+            OMOS::Contract.runtime_log_problem(log).nil?)
+    C.check("驗收6 CLOSEOUT_REJECTED 不得宣稱 committed transaction（沒有東西落地）",
+            rej_ops.map { |o| o["transaction"] }.uniq.inspect,
+            !rej_ops.empty? && rej_ops.all? { |o| o["transaction"].nil? })
+    # 不寫死次數（前面每加一條拒絕的檢查就會變）——驗的是「有自己的 kind
+    # 而且不是 CLOSEOUT_COMMIT」。
+    C.check("驗收6 拒絕事件有自己的 kind，不是 CLOSEOUT_COMMIT",
+            log["operations"].map { |o| o["kind"] }.tally.inspect[0, 70],
+            rej_ops.size.positive? &&
+            rej_ops.none? { |o| o["kind"] == "CLOSEOUT_COMMIT" })
+    C.check("驗收6 拒絕事件帶得出被拒的 closeout 內容（看得出想關哪一週）",
+            rej_ops.map { |o| o.dig("closeout", "review_period_id").to_s[-8..] }.uniq.sort.inspect,
+            rej_ops.all? { |o| o["closeout"].is_a?(Hash) })
+
+    # 驗收 7：垃圾請求不得被記成「某週的 interview 拒絕」
+    g7 = probe_rt
+    before7 = gdb.call("SELECT COUNT(*) FROM operation_journal WHERE kind = ?",
+                       OMOS::Runtime::CLOSEOUT_REJECTED)
+    [[-> { g7.commit_closeout(closeout: "不是 Hash", surface: CLI) }, "closeout 不是 Hash"],
+     [-> { g7.commit_closeout(closeout: {}, surface: CLI) }, "連 period 都沒有"],
+     [-> { g7.commit_closeout(closeout: { "review_period_id" => "  " }, surface: CLI) },
+      "period 是空白"],
+     [-> { g7.commit_closeout(closeout: { "review_period_id" => "x" }, surface: "HTTP_TUNNEL") },
+      "未授權的 surface"]].each do |fn, label|
+      code = begin
+        fn.call
+        "沒擋"
+      rescue OMOS::Runtime::Rejected => e
+        e.code
+      end
+      C.check("驗收7 #{label} → 被拒，且**不是** INTERVIEW_REQUIRED", code,
+              code != "PMR_CLOSEOUT_INTERVIEW_REQUIRED" && code != "沒擋")
+    end
+    after7 = gdb.call("SELECT COUNT(*) FROM operation_journal WHERE kind = ?",
+                      OMOS::Runtime::CLOSEOUT_REJECTED)
+    C.check("驗收7 垃圾請求不得增加 CLOSEOUT_REJECTED（不宣稱是某週的 interview 拒絕）",
+            "#{before7} → #{after7}", before7 == after7)
 
     # 壞掉的 interview JSON 要明確報錯，不得當成「沒給」
-    bad = File.join(cdir, "bad.json")
-    File.write(bad, "不是 JSON")
-    badout, bst = run.call("review", "done", "--period", "2026-W35", "--interview", bad)
-    C.check("CLI：壞掉的 interview JSON 明確報錯（不當成沒給）",
-            "exit=#{bst} #{badout[/REVIEW_INTERVIEW_NOT_JSON/]}",
-            !bst.zero? && badout.include?("REVIEW_INTERVIEW_NOT_JSON"))
+    badf = File.join(gdir, "bad.json")
+    File.write(badf, "不是 JSON")
+    bo, bst = grun.call("review", "done", "--period", "2026-W34", "--interview", badf)
+    C.check("壞掉的 interview JSON 明確報錯（不當成沒給）",
+            "exit=#{bst} #{bo[/REVIEW_INTERVIEW_NOT_JSON/]}",
+            !bst.zero? && bo.include?("REVIEW_INTERVIEW_NOT_JSON"))
   end
 
-  # P2：逐項要求非空字串
-  [[{ "questions" => [""], "answers" => ["x"], "decided_by" => {} }, "questions 空字串"],
-   [{ "questions" => ["q"], "answers" => [nil], "decided_by" => {} }, "answers nil"],
-   [{ "questions" => ["q"], "answers" => ["   "], "decided_by" => {} }, "answers 只有空白"],
-   [{ "questions" => [123], "answers" => ["x"], "decided_by" => {} }, "questions 非字串"]
-  ].each do |ivv, label|
-    C.check("I3 interview #{label} → 不算確認（逐項非空字串）",
-            OMOS::Interview.problem(ivv).to_s[0, 30],
-            !OMOS::Interview.problem(ivv).nil?)
+  # Interview.problem 的逐項規則
+  sel = ["urn:omos:personal-memory:candidate:01900000-0000-7000-8000-0000000000d7"]
+  [[{}, nil, "空 hash"],
+   [{ "questions" => [""], "answers" => ["x"], "decided_by" => {} }, nil, "questions 空字串"],
+   [{ "questions" => ["q"], "answers" => [nil], "decided_by" => {} }, nil, "answers nil"],
+   [{ "questions" => ["q"], "answers" => ["   "], "decided_by" => {} }, nil, "answers 只有空白"],
+   [{ "questions" => [123], "answers" => ["x"], "decided_by" => {} }, nil, "questions 非字串"],
+   [{ "questions" => %w[a b], "answers" => ["x"], "decided_by" => {} }, nil, "數量不一致"],
+   [{ "questions" => ["q"], "answers" => ["x"], "decided_by" => { "k" => "MAYBE" } }, nil,
+    "decided_by 值不合法"],
+   [{ "questions" => ["q"], "answers" => ["x"], "decided_by" => {} }, sel,
+    "decided_by 缺了選到的項目"],
+   [{ "questions" => ["q"], "answers" => ["x"], "decided_by" => { "其他" => "USER" } }, sel,
+    "decided_by 有範圍外的項目"]
+  ].each do |ivv, selected, label|
+    C.check("interview #{label} → 不完整",
+            OMOS::Interview.problem(ivv, selected).to_s[0, 30],
+            !OMOS::Interview.problem(ivv, selected).nil?)
   end
+  C.check("interview 完整且 decided_by 與 selected 對齊 → 完整（對照組）",
+          OMOS::Interview.problem({ "questions" => ["q"], "answers" => ["x"],
+                                    "decided_by" => { sel.first => "USER" } }, sel).inspect,
+          OMOS::Interview.problem({ "questions" => ["q"], "answers" => ["x"],
+                                    "decided_by" => { sel.first => "USER" } }, sel).nil?)
 
   # --- 治理：被拒絕的寫入不得落地（直接查資料表）---
   #
