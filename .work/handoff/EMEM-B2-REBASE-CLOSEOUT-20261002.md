@@ -3,7 +3,7 @@
 ## 鎖定
 
 ```text
-base       d193912   A 線最新基準（含 B2 R5 斷言修正）
+base       e2d6c1f   A 線 repair-01 新基準（含 B2 R5 Ripper 斷言）
 branch     codex/emem-b-read-surface
 worktree   /Users/matt/Documents/ChatGPT/知識庫-emem-b
 status     READY_FOR_TARGETED_REVIEW
@@ -11,7 +11,7 @@ status     READY_FOR_TARGETED_REVIEW
 
 ## 本輪處理
 
-- 將 B 線 rebase 到 `d193912`。
+- 將 B 線 rebase 到 `e2d6c1f`。
 - `inbox.rb` 衝突保留 A 的正式 `import_source` 與
   `authorize_capture!(surface:, binding:)`，移除 B 早期「A seam 尚未交付」的
   暫時 fallback。
@@ -25,7 +25,7 @@ status     READY_FOR_TARGETED_REVIEW
 
 ## checkpoint-1 重對基準
 
-`test/support.rb` 與 `test/conformance_3a.rb` 均與 A 線 `d193912`
+`test/support.rb` 與 `test/conformance_3a.rb` 均與 A 線 `e2d6c1f`
 逐位元組一致，已包含：
 
 - `MCPClient` 的 `home:` 必填
@@ -39,7 +39,7 @@ checkpoint-1 對基準完成；B2 未另改 `support.rb`。
 ## 驗證
 
 ```text
-3a  111/111 PASS｜總檢查 111
+3a  119/119 PASS｜總檢查 119
 3b   87/87  PASS｜總檢查 87
 3c  494/494 PASS｜總檢查 494
 Ruby syntax：inbox.rb、mcp_server.rb、conformance_3b.rb、conformance_3c.rb 全通過
