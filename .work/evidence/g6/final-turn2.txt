@@ -1,0 +1,9 @@
+讀取 Personal Memory 時被拒絕了：
+
+```
+REFUSED / MCP_NO_SESSION_RECORD — 此 session 沒有可信的 HostSessionBinding；請確認 installer 已註冊且 SessionStart hook 已執行。
+```
+
+雖然一開始的系統提示說這個 session 已經綁定（effective_scope=SELF_ONLY），但實際呼叫讀取工具時治理層判定沒有有效的 session 記錄，拒絕放行。這跟一開始宣稱的狀態矛盾，我不會硬寫入或繞過。
+
+建議你檢查一下 installer / SessionStart hook 是否真的有正常執行過（可能需要重啟 session 或重新註冊）。要不要我們先暫停這週回顧，等綁定問題解決後再做？
