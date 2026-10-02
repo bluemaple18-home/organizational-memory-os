@@ -465,6 +465,10 @@ setup 不得接受簡寫的 owner（身分只有一種表達方式）
 cmd_setup 只呼叫既有指令，不自己實作安裝／排程
 剛裝完（還沒有任何週期）時不提回顧
 有待辦時 SessionStart 講得出哪一期、幾筆、還欠哪幾週
+已安裝 hook 的方法路徑可解析並指向同 artifact 的 skill
+沒有待辦時不載入回顧方法
+缺方法文件時明確報錯且不提供失效路徑
+缺方法文件仍保留精確 session 綁定
 注入的內容不得含任何知識內容（檔名／原文／candidate ref）
 receipt 在但 store 不在時，SessionStart 不得建出 store
 週期都完成了（而不是沒有週期）時也不提回顧
@@ -475,8 +479,6 @@ Skill 把四個比對分類標成「AI 自己判斷」
 Skill 明文禁止 AI 自行關帳，並說明理由
 Skill 禁止 AI 代替使用者判斷 NEEDS_ORG_FOLLOWUP
 Skill 說清楚目前沒有上傳，不得宣稱已送出
-Skill 說清楚有 audit、但沒有 mechanical enforcement
-Skill 不得宣稱產品會阻止 AI 關帳
 Skill 自己宣告不授予新權限
 Skill 是純文字，不含可執行碼或權限宣告
 加 Skill 沒有擴張 MCP 工具清單

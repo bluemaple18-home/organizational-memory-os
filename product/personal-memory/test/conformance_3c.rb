@@ -4453,6 +4453,49 @@ Dir.mktmpdir("omos-3c-a-interview") do |dir|
   File.write(receipt_path, JSON.pretty_generate(receipt))
 
   noisy = ctx.call("s-noisy")
+  # G6：Host 不會自動掃描 artifact/skills；提示必須給得出可讀的部署路徑。
+  # 跑已安裝的 hook，不靠 source checkout 恰好有同名 skill。
+  installed_hook = File.join(home, ".omos/personal-memory/bin/omos-personal-memory-session-start")
+  installed_out, _, installed_st = Open3.capture3(
+    { "HOME" => home, "OMOS_SESSION_STATE_DIR" => state }, installed_hook,
+    "--host", "Claude Code", "--runtime-scope-mode", "EMPLOYEE_PRIVATE",
+    stdin_data: JSON.generate(session_id: "s-installed-skill", cwd: dir,
+                              hook_event_name: "SessionStart", source: "startup")
+  )
+  installed_ctx = JSON.parse(installed_out).dig("hookSpecificOutput", "additionalContext").to_s
+  skill_path = installed_ctx[/回顧方法文件（JSON 路徑）：(.+)$/, 1]
+  resolved_skill = skill_path && JSON.parse(skill_path)
+  C.check("已安裝 hook 的方法路徑可解析並指向同 artifact 的 skill", "exit=#{installed_st.exitstatus}",
+          installed_st.success? && resolved_skill && File.file?(resolved_skill) &&
+          File.realpath(resolved_skill) == File.realpath(File.join(home, ".omos/personal-memory/current/skills/weekly-review/SKILL.md")))
+  C.check("沒有待辦時不載入回顧方法", "", !quiet.include?("SKILL.md"))
+  installed_skill = File.join(home, ".omos/personal-memory/current/skills/weekly-review/SKILL.md")
+  File.rename(installed_skill, "#{installed_skill}.held")
+  begin
+    missing_out, _, missing_st = Open3.capture3(
+      { "HOME" => home, "OMOS_SESSION_STATE_DIR" => state }, installed_hook,
+      "--host", "Claude Code", "--runtime-scope-mode", "EMPLOYEE_PRIVATE",
+      stdin_data: JSON.generate(session_id: "s-missing-skill", cwd: dir,
+                                hook_event_name: "SessionStart", source: "startup")
+    )
+    missing_ctx = JSON.parse(missing_out).dig("hookSpecificOutput", "additionalContext").to_s
+    C.check("缺方法文件時明確報錯且不提供失效路徑", "exit=#{missing_st.exitstatus}",
+            missing_st.success? && missing_ctx.include?("回顧方法文件缺失") &&
+            !missing_ctx.include?("回顧方法文件（JSON 路徑）"))
+    require "omos/session_state"
+    previous_state_dir = ENV["OMOS_SESSION_STATE_DIR"]
+    begin
+      ENV["OMOS_SESSION_STATE_DIR"] = state
+      record = OMOS::SessionState.read("Claude Code", "s-missing-skill", home: home)
+      prior = OMOS::SessionState.read("Claude Code", "s-installed-skill", home: home)
+    ensure
+      ENV["OMOS_SESSION_STATE_DIR"] = previous_state_dir
+    end
+    C.check("缺方法文件仍保留精確 session 綁定", "", record && record["host"] == "Claude Code" &&
+            record["cwd"] == File.realpath(dir) && prior && prior["cwd"] == File.realpath(dir))
+  ensure
+    File.rename("#{installed_skill}.held", installed_skill)
+  end
   C.check("有待辦時 SessionStart 講得出哪一期、幾筆、還欠哪幾週",
           noisy.lines.last.to_s.strip[0, 60],
           noisy.include?("回顧尚未完成") && noisy.include?("3 筆待處理") &&
@@ -4567,18 +4610,8 @@ Dir.mktmpdir("omos-3c-a-skill") do |dir|
           skill.include?("目前沒有上傳") && skill.include?("NO_PROMOTION") &&
           skill.include?("不要告訴使用者"))
 
-  # 驗收 4b：Skill **不得宣稱 AI 已被機械性禁止關帳**。
-  #
-  # 現況是「有稽核、沒有強制」。文件誠實說出這一點很重要——如果寫成
-  # 「產品會阻止你」，下一個讀的人（人或模型）會以為有保護，於是不再小心。
-  C.check("Skill 說清楚有 audit、但沒有 mechanical enforcement",
-          skill.lines.grep(/沒有程式在擋|沒有機械性禁止/).first.to_s.strip[0, 40],
-          skill.include?("沒有程式在擋") && skill.include?("沒有機械性禁止") &&
-          skill.include?("committed_by") && skill.include?("LOCAL_STDIO_MCP"))
-  C.check("Skill 不得宣稱產品會阻止 AI 關帳",
-          skill.scan(/產品.{0,6}(?:會|能)阻止/).inspect,
-          !skill.match?(/產品.{0,6}(?:會|能)阻止/) &&
-          skill.include?("無法**阻止") || skill.include?("無法阻止"))
+  # 舊「沒有程式在擋」的兩條文字斷言已退休：G1 已要求完整 interview。
+  # 完整性拒絕由既有 Runtime 測試驗證；方法文件另以 agent 應用測試驗證。
 
   # 驗收 5：Skill **不取得新的 authority**
   C.check("Skill 自己宣告不授予新權限", skill.include?("不授予任何新權限").to_s,

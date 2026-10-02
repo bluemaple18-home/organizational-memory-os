@@ -1,6 +1,6 @@
 ---
 name: omos-weekly-review
-description: 帶使用者完成 Personal Memory 的每週回顧。當 SessionStart 提到「回顧尚未完成」，或使用者說要做每週回顧／週報／整理這週記的東西時使用。
+description: 當 SessionStart 提到「回顧尚未完成」，或使用者說要做每週回顧／週報／整理這週記的東西時使用。
 ---
 
 # 每週回顧：先消化，再開口
@@ -23,19 +23,20 @@ closeout 把這週關掉。**不要這樣做。**
 所以：**提議分類可以，關帳一定要等使用者明確同意。** 一句「可以」就夠，
 但一定要有。使用者沒有回應、或只是沉默，就不要關。
 
-### 這一條目前**沒有程式在擋**
+### 程式會驗對答完整性，不會替你確認真人說過什麼
 
 說清楚現況，因為這會影響你怎麼看待這條規則：
 
 - **有稽核**：每一次關帳都記得住是哪個介面提交的。`review history` 的
   `committed_by` 會顯示 `LOCAL_CLI`（使用者自己下指令）或 `LOCAL_STDIO_MCP`
   （你經 MCP 提交）。你自己關的帳**看得出來**。
-- **沒有機械性禁止**：產品目前**無法**阻止你呼叫 `personal_memory_closeout`。
-  沒有同意關卡，因為任何「使用者已同意」的旗標都是由你自己填的，
-  那種關卡等於沒有。真正不可偽造的人類授權接縫還在研究
-  （見 `CARD-HUMAN-ONLY-CLOSEOUT-AUTHORITY`）。
+- **有完整性檢查**：Runtime 拒絕缺少或不完整 `interview` 的新關帳，留下
+  `CLOSEOUT_REJECTED` 稽核事件；不寫 closeout、不清除待辦提示。
+- **不是真人身分證明**：完整欄位不代表使用者真的說過那些話。不得編造問答、
+  把開始回顧的「可以」當成最後關帳確認，或把 AI 的判斷登記為 USER。
+  此流程不要求新增 Touch ID 驗收或變更既有在場確認設定。
 
-也就是說**這條是行為規則，靠你遵守**。遵守它的理由不是「會被擋」，
+也就是說**如實記錄對答仍是行為規則**。遵守它的理由不只是「會被擋」，
 而是：你自行關的帳在稽核上留著 `LOCAL_STDIO_MCP`，而那筆紀錄聲稱
 「有人回顧過」——那是不實的，而且會被看到。
 
@@ -45,6 +46,12 @@ closeout 把這週關掉。**不要這樣做。**
 ## 步驟
 
 ### 1. 先全部讀完
+
+使用者同意開始後，以 `personal_memory_read` 讀實際內容，再核對本期待辦。
+若工具回 `MCP_NO_SESSION_RECORD` 或其他拒絕，停止並說明讀取失敗；
+不得當成「記憶庫是空的」，也不得改用 CLI 繞過拒絕。
+Claude Code 的 `--continue` 已觀測到 session ID 分歧；可請使用者明確指定
+原 session 的 `--resume <id>` 重開，仍須工具成功才能繼續。
 
 ```
 omos-personal-memory review due
@@ -63,6 +70,8 @@ omos-personal-memory review history
 ```
 
 ### 2. 自己完成比對
+
+以下是人工／AI 可提出的分類建議，不代表 B4 自動分類已交付（B4 維持 DEFERRED）。
 
 這四個分類**是比對結論，你自己判斷**，不要問使用者：
 
@@ -101,10 +110,20 @@ omos-personal-memory review history
 
 ### 5. 等使用者同意，才關帳
 
+先把問題問出來並停下等回答，再展示本次整理與分類，取得明確的關帳同意。
+將實際對答整理成 `interview.json`：`questions` 與 `answers` 為數量相等的
+非空字串陣列；`decided_by` 必須逐筆涵蓋本次所有完整 Candidate URN，值僅
+`USER` 或 `AI`。依分類實際由誰決定填寫，不因使用者同意存檔就把 AI 改成 USER。
+沒有實際問題、回答或關帳同意，就繼續詢問並等待，不造附檔、不送 closeout。
+附檔包含私人對答，放在使用者允許的私人位置；不要寫入共用 repo 或持久 log。
+
 ```
 omos-personal-memory review done --period <YYYY-Www> \
-  --item <完整 candidate URN>=<分類> ...
+  --item <完整 candidate URN>=<分類> ... --interview <私人路徑/interview.json>
 ```
+
+若使用 `personal_memory_closeout`，同樣在既有 closeout payload 的 `interview`
+欄位帶入上述資料；不要另造授權或捕捉流程。
 
 **每一筆都要有分類，漏一筆會被擋下來**（`REVIEW_DONE_ITEMS_INCOMPLETE`，
 它會列出漏掉哪些）。完整 URN 要從 `personal_memory_read` 或
