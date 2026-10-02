@@ -33,7 +33,7 @@ module RuntimeLogOracle
 
   REQUIRED_BINDING_KEYS = %i[
     engine journal_mode surfaces forbidden_surfaces supported_hosts identity_fields
-    binding_shape write_path read_path id_patterns spec common_vocab
+    binding_shape write_path read_path rejected_path id_patterns spec common_vocab
     row_identity_fields disposition_categories candidate_ref_prefix record_ref_prefix
     genesis_version
   ].freeze
@@ -51,6 +51,12 @@ module RuntimeLogOracle
   # review_period_id 合法，任意額外欄位（含敏感內容）都會永久落地。
   # L4 需要的只有「哪一週」與「為什麼被拒」。
   REJECTION_ALLOWED_FIELDS = %w[review_period_id reason_code].freeze
+  # `CLOSEOUT_REJECTED` 目前**只代表 interview 缺失**，所以 reason_code 要
+  # 鎖死成那一個值。
+  #
+  # review P2：原本只驗非空，於是把它改成 `NOT_AN_INTERVIEW_ERROR` oracle 仍
+  # 回 nil ——留一個有語意但不驗值的欄位，等於讓拒絕的原因可以被亂寫。
+  REJECTION_REASON = "PMR_CLOSEOUT_INTERVIEW_REQUIRED"
   ROW_ALLOWED_FIELDS = %w[kind row_id idempotency_key supersedes_ref deleted resource].freeze
 
   # `CLOSEOUT_REJECTED`：一次被拒的關帳嘗試（對答內容缺／不完整）。
@@ -163,7 +169,8 @@ module RuntimeLogOracle
         rejection = op["rejection"]
         unless rejection.is_a?(Hash) &&
                (rejection.keys - REJECTION_ALLOWED_FIELDS).empty? &&
-               REJECTION_ALLOWED_FIELDS.all? { |f| !MEPShape.blank?(rejection[f]) }
+               REJECTION_ALLOWED_FIELDS.all? { |f| !MEPShape.blank?(rejection[f]) } &&
+               rejection["reason_code"] == REJECTION_REASON
           return "PMR_REJECTION_ENVELOPE_INVALID"
         end
       end

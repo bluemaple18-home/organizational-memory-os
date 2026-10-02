@@ -123,6 +123,7 @@ oracle 擋下：envelope 夾帶額外欄位（未驗證的 request 不得落地�
 oracle 擋下：envelope 缺 reason_code
 oracle 擋下：envelope 的 review_period_id 是空的
 oracle 擋下：拒絕事件改記成 CLOSEOUT_COMMIT（偽裝成一次成功關帳）
+oracle 擋下：reason_code 被改成別的值（拒絕原因不得亂寫）
 oracle 對未動過的真實 log 回 nil（對照組）
 驗收7 closeout 不是 Hash → 被拒，且**不是** INTERVIEW_REQUIRED
 驗收7 連 period 都沒有 → 被拒，且**不是** INTERVIEW_REQUIRED

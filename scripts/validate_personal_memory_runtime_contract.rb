@@ -212,7 +212,13 @@ assert(write_path == %w[RUNTIME_POLICY_CHECK RUNTIME_TRANSACTION STORE_WRITE],
        "write_path 必須是 policy check → transaction → store write", failures)
 assert(read_path == %w[RUNTIME_POLICY_CHECK STORE_READ],
        "read_path 必須以 policy check 起頭", failures)
-assert((write_path + read_path).all? { |s| Oracle::PATH_STEPS.include?(s) },
+# 被拒的操作走到 policy check 就停了：沒有 transaction、沒有 store write。
+# 沿用 write_path 會宣稱走過那兩步，與「沒有 transaction」自相矛盾。
+rejected_path = pmr.fetch("rejected_path", [])
+assert(rejected_path == %w[RUNTIME_POLICY_CHECK],
+       "rejected_path 必須只有 policy check（拒絕不得宣稱 transaction／store write）",
+       failures)
+assert((write_path + read_path + rejected_path).all? { |s| Oracle::PATH_STEPS.include?(s) },
        "宣告的 path step 必須都在 evaluator 認得的步驟詞彙裡", failures)
 floor = spec.dig("capability_safety_floor", "invariants") || []
 assert(floor.include?("permission_before_retrieval"),
@@ -346,6 +352,7 @@ BINDINGS = {
   },
   write_path: write_path,
   read_path: read_path,
+  rejected_path: rejected_path,
   id_patterns: id_patterns,
   spec: spec,
   common_vocab: vocab,
@@ -454,6 +461,8 @@ ERROR_CONTRACT = {
   "PMR_OPERATION_PAYLOAD_MISMATCH" => "personal_memory_runtime.error.operation_payload_mismatch",
   "PMR_WRITE_OUTSIDE_TRANSACTION" => "personal_memory_runtime.error.write_outside_transaction",
   "PMR_UNCOMMITTED_WRITE_DURABLE" => "personal_memory_runtime.error.uncommitted_write_durable",
+  "PMR_REJECTED_CLAIMS_TRANSACTION" => "personal_memory_runtime.error.rejected_claims_transaction",
+  "PMR_REJECTION_ENVELOPE_INVALID" => "personal_memory_runtime.error.rejection_envelope_invalid",
   "PMR_MIGRATION_NOT_MAP" => "personal_memory_runtime.error.migration_not_map",
   "PMR_MIGRATION_RECEIPT_INCOMPLETE" => "personal_memory_runtime.error.migration_receipt_incomplete",
   "PMR_MIGRATION_CHAIN_BROKEN" => "personal_memory_runtime.error.migration_chain_broken",

@@ -1190,6 +1190,10 @@ Dir.mktmpdir("omos-3a") do |dir|
     C.check("oracle 擋下：拒絕事件改記成 CLOSEOUT_COMMIT（偽裝成一次成功關帳）",
             forge.call { |o| o["kind"] = "CLOSEOUT_COMMIT" }.to_s,
             !forge.call { |o| o["kind"] = "CLOSEOUT_COMMIT" }.nil?)
+    C.check("oracle 擋下：reason_code 被改成別的值（拒絕原因不得亂寫）",
+            forge.call { |o| o["rejection"]["reason_code"] = "NOT_AN_INTERVIEW_ERROR" }.to_s,
+            forge.call { |o| o["rejection"]["reason_code"] = "NOT_AN_INTERVIEW_ERROR" } ==
+              "PMR_REJECTION_ENVELOPE_INVALID")
     C.check("oracle 對未動過的真實 log 回 nil（對照組）",
             OMOS::Contract.runtime_log_problem(log).inspect,
             OMOS::Contract.runtime_log_problem(log).nil?)
