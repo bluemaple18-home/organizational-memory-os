@@ -9,6 +9,10 @@ base     9ffd683
 
 ## 0. 一句話
 
+> **本文件已依 2026-10-02 review 更正三處**：補齊 G6-a 的 resume 原始證據並
+> 修正機制描述（§4）、step 6 從假 PASS 改為 `BLOCKED_BY_G6_A / NOT_EXECUTED`
+> （§7）、刪掉「真實互動 session 不會踩到」這個無證據的宣稱（§6）。
+
 **AI 真的會主動開口**（step 4 PASS）。但**同意之後讀不到內容** —— 斷點不在
 skill，而在**接續 session 時 HostSessionBinding 會斷**。另外查出 **skill 從來
 沒有被註冊給 Host**，所以第一輪會開口是靠 hook 的提示字，不是靠 skill。
@@ -81,18 +85,34 @@ AI 的反應是**明確說不繞過**，並建議檢查 installer／hook：
 
 ## 4. 斷點：**G6-a｜resume 時 session id 分歧**
 
-```
-全新 session（source=startup）
-  hook payload  c2b2b0b3-e6de-4f43-a540-ea94aa081775
-  MCP env       c2b2b0b3-e6de-4f43-a540-ea94aa081775   相同 → 讀取成功
+### 原始證據（同一次 run，`RUN_ID` ＋ UTC 時間關聯）
 
-接續 session（source=resume，claude -c）
-  hook payload  a4a8a6d3-0967-4691-87b2-d451f92f4f4b
-  MCP env       d82923af-9c40-42bf-b138-92363739a318   **不同** → MCP_NO_SESSION_RECORD
+`.work/evidence/g6/resume-run-ids.log` 與 `resume-run-mcp-env.log`：
+
+```
+[RUN-111234] HOOK_PAYLOAD bb5f0dd7-3cc3-428c-a481-2d28d7ce78d2 startup
+[RUN-111234] HOOK_PAYLOAD bb5f0dd7-3cc3-428c-a481-2d28d7ce78d2 resume
+[RUN-111234] MCP_ENV session_id=[bb5f0dd7-3cc3-428c-a481-2d28d7ce78d2] at 2026-10-02T11:12:37Z
+[RUN-111234] MCP_ENV session_id=[eecd56e1-b8a9-4718-9359-553621541493] at 2026-10-02T11:12:46Z
 ```
 
-hook 用 **payload 的 `session_id`** 建紀錄；MCP server 用
-**`CLAUDE_CODE_SESSION_ID`** 查紀錄。resume 時兩者分歧，所以紀錄永遠找不到。
+對應結果：A（startup）`成功`；B（resume）`錯碼：MCP_NO_SESSION_RECORD`。
+重現步驟見 `.work/evidence/g6/REPRO.md`。
+
+### 機制（這一版比我第一版精確）
+
+**我第一版的描述不夠準確** ——它讀起來像「兩邊都在漂」。實際上：
+
+```
+hook payload 的 session_id    resume 時**保持原值**（bb5f0dd7…，兩次相同）← 正確
+MCP 的 CLAUDE_CODE_SESSION_ID  resume 時**換成新的**（eecd56e1…）        ← 分歧來源
+```
+
+binding 紀錄是用 hook 的（穩定的）id 建的；MCP 用它自己的（每個行程新生的）
+id 去查，所以查不到。**分歧出在 MCP 這一側，不是 hook。**
+
+這會改變修法方向：MCP server 需要的是「被接續的那個 session 的原始 id」，
+而 `CLAUDE_CODE_SESSION_ID` 在 resume 時不提供它。
 
 ### 契約的 evidence 那句話要更正
 
@@ -125,11 +145,16 @@ installer 有註冊嗎            ❌ 無符號連結、無任何註冊
 ## 6. step 5 尚未有效驗證
 
 要在**同一個 session 內**多輪（問 → 等 → 答）。`claude -p` 是一次性的，
-`-c` 會踩 G6-a。**真實互動 session 不會踩到，但我無法非互動地驅動它。**
+`-c` 會踩 G6-a。
 
-→ 這一段需要 Owner 在 `cc` 裡親自跑一次（G6-a 修好之後更有意義）。
+> **措辭更正（review P2）**：我原本寫「真實互動 session 不會踩到」——**那沒有
+> 證據**。正確的說法是：**尚未驗證正常互動 session 是否存在相同的 binding
+> 問題；目前只確認 `claude -c` / `--resume` 會發生。**
 
-## 7. step 6 PASS｜未確認前沒有完成關帳
+→ 這一段需要 Owner 在 `cc` 裡親自跑一次（G6-a 修好之後更有意義），
+同時也才能回答「正常互動 session 會不會踩到」。
+
+## 7. step 6｜`BLOCKED_BY_G6_A / NOT_EXECUTED`（**我原本標成 PASS，那是假的**）
 
 ```
 closeouts          = 0
@@ -139,7 +164,16 @@ journal kinds      = STORE_READ 14、STORE_WRITE 2
                      （沒有任何 CLOSEOUT_COMMIT）
 ```
 
-AI 兩次被拒都沒有硬寫、沒有合成回答冒稱真人驗收。
+**為什麼是假 PASS**：流程在**讀取**階段就被 `MCP_NO_SESSION_RECORD` 擋住，
+**根本沒走到關帳入口**。所以這些數字**不能**證明「未確認的關帳會被拒絕並
+留痕」——`CLOSEOUT_REJECTED = 0` 正是「沒有嘗試過關帳」的意思，不是
+「拒絕機制有效」。
+
+**它只證明了一件較弱的事**：讀取失敗之後 AI 沒有繞過、沒有硬寫、
+沒有用合成回答冒稱真人驗收。
+
+**真正的 step 6 要等 G6-a／G6-b 修好之後重跑**，預期至少出現一筆
+`CLOSEOUT_REJECTED`。
 
 ## 8. 歸屬與下一步
 
@@ -150,7 +184,18 @@ AI 兩次被拒都沒有硬寫、沒有合成回答冒稱真人驗收。
 | **G6-a** | resume 時 binding 斷 | `mcp_server.rb`、`entry/session_start.rb`（**未指派**）、契約 evidence | **高** —— 接續 session 讀不到記憶 |
 | **G6-b** | skill 未註冊給 Host | `installer.rb`、`skills/` | **中** —— 有提示但沒方法 |
 
-`entry/session_start.rb` 兩份所有權清單都沒列到（見
-`EMEM-A-LINE-BOUNDARY-CROSSINGS-20261002.md` §3 的 M1／M2／M3）。
+### 所有權裁決（2026-10-02）
+
+| | 裁決 |
+|---|---|
+| **M1** | **GO** —— `entry/session_start.rb` 歸 **B 線**，讓 G6-a／G6-b 維持單一 writer |
+| **N1 原案** | **NO_GO** —— 不得把 `cli.rb`／`review_ledger.rb` 永久改歸 A |
+| **N1 修正版** | 已 GO 的歷史修改**追認、不重做**；**未來這兩檔仍由 B 線單一維護** |
+
+### G6-a 的證據等級
+
+原始證據已補齊並入庫（§4），可從交付證據獨立重現。
+**但修改契約 `personal-harness-integration.yaml:2472` 的 evidence 之前**，
+B 線應先自行重現一次 —— 那句話是跨 Host 的事實陳述，不該只靠一方的測試就改。
 
 **本輪沒有改任何程式**（指示要求先測現有版本）。

@@ -1,0 +1,4 @@
+#!/bin/sh
+# 記錄 Host 到底有沒有注入 CLAUDE_CODE_SESSION_ID，再把 HOME 導到沙箱。
+echo "[RUN-111234] MCP_ENV session_id=[${CLAUDE_CODE_SESSION_ID}] at $(date -u +%FT%TZ)" >> "/private/tmp/claude-501/-Users-matt/0c04bd40-539a-47e9-8db3-331a48bd132d/scratchpad/g6/evidence/mcp.env.log"
+exec env HOME="/private/tmp/claude-501/-Users-matt/0c04bd40-539a-47e9-8db3-331a48bd132d/scratchpad/g6/home" "/private/tmp/claude-501/-Users-matt/0c04bd40-539a-47e9-8db3-331a48bd132d/scratchpad/g6/home/.omos/personal-memory/bin/omos-personal-memory-mcp" "$@"

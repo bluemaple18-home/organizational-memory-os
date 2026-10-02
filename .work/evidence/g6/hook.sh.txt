@@ -1,0 +1,14 @@
+#!/bin/sh
+# G6 驗收用的 wrapper：
+#   · 把 HOME 導到**沙箱**，所以產品看到的是測試 store 與測試 receipt
+#   · 真實 HOME 只用來保持 Claude Code 的登入，產品完全不碰它
+#   · 同時留一份 hook 實際輸出的證據
+D="$(dirname "$0")/../evidence"
+IN="$(cat)"
+printf '[RUN-111234] HOOK_PAYLOAD %s
+' "$(printf '%s' "$IN" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d.get("session_id"),d.get("source"))')" >> "$D/ids.log"
+OUT="$(printf '%s' "$IN" | HOME="/private/tmp/claude-501/-Users-matt/0c04bd40-539a-47e9-8db3-331a48bd132d/scratchpad/g6/home" OMOS_SESSION_STATE_DIR="/private/tmp/claude-501/-Users-matt/0c04bd40-539a-47e9-8db3-331a48bd132d/scratchpad/g6/state" \
+  "/Users/matt/Documents/ChatGPT/知識庫-emem-a/product/personal-memory/exe/omos-personal-memory-session-start" --host "Claude Code" --runtime-scope-mode EMPLOYEE_PRIVATE 2>"$D/hook.stderr")"
+printf '%s' "$OUT" | tee -a "$D/hook.stdout" >/dev/null
+echo "" >> "$D/hook.stdout"
+printf '%s' "$OUT"
