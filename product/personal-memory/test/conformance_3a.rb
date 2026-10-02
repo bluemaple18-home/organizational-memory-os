@@ -395,88 +395,29 @@ Dir.mktmpdir("omos-3a") do |dir|
   #   · 不得**比對**這兩個欄位（那是 Runtime 的職責）
   #   · 不得把 Runtime 回來的 rows **再過濾一次**
   mcp_src = File.read(File.join(__dir__, "..", "lib", "omos", "mcp_server.rb"))
-  # **把判定反過來：不列「禁止哪些比較」，改列「只允許出現在什麼地方」。**
+  # ⚠️ 「mcp_server.rb 不得比對 identity 欄位」**已撤除，原始碼層驗不到。**
   #
-  # 這條斷言被同一個形狀繞過三次：
-  #   正規式只抓 `==`                → 被 eql?／casecmp／case-when 繞過
-  #   Ripper ＋ COMPARE_OPS 清單      → 被 `=~` 繞過（2026-10-02 review）
+  # 三次都用同一個形狀被繞過，第四次連 false positive 也出來了：
   #
-  # 根因是**運算子清單永遠列不完**。所以不再加第五個運算子，改成反向判定：
+  #   正規式只抓 ==                     → eql?／casecmp／case-when 繞過
+  #   Ripper ＋ 運算子清單                → `=~` 繞過
+  #   反向判定（只允許單純讀取）           → 同時壞在兩邊：
+  #       false negative：`identity[%w[tenant id].join("_")] == "x"`
+  #                       動態組 key，沒有字面值可以起步
+  #       false positive：掃整個 `define_singleton_method(:call)`，
+  #                       把 B2 合法傳遞旁邊的 binding guard、profile 驗證、
+  #                       rescue 都當成違規（B2 實測 3a 118/119）
   #
-  #   identity 欄位的字面值，只能出現在「讀 `identity[...]`」這種形狀裡，
-  #   而且包著它的那個 method 裡**只准有結構性節點與 `identity` 這個呼叫**。
+  # **根因**：「有沒有比對某個欄位」要正確回答需要資料流分析，不是語法分析。
+  # 原始碼層斷言做不到，而一個同時漏報又誤殺的斷言比沒有更糟——
+  # 它給假的信心，又卡住別人的工作。
   #
-  # 任何比較——現在的、以後 Ruby 新增的——都會引入 `:binary`、
-  # 條件節點，或一個不在允許名單裡的 method 名，因此一律轉紅。
-  IDENTITY_KEYS = %w[employee_owner_ref tenant_id].freeze
-  # 允許的節點型別：只有「組一個 hash／傳參數／讀下標」需要的那些。
-  ALLOWED_NODES = %i[
-    def defs params paren bodystmt void_stmt
-    hash assoclist_from_args assoc_new bare_assoc_hash
-    string_literal string_content @tstring_content @label
-    symbol_literal symbol dyna_symbol
-    aref args_add_block arg_paren args_new
-    call method_add_arg var_ref vcall const_path_ref top_const_ref
-    @ident @const @period @op stmts_add stmts_new
-  ].to_set
-  # 允許被呼叫的名字：只有取 identity 本身。
-  ALLOWED_CALLS = %w[identity [] self].to_set
-
-  mcp_sexp = Ripper.sexp(mcp_src)
-  # 找出每個 identity 字面值所在的 method 子樹
-  enclosing = []
-  collect = lambda do |node, current|
-    return unless node.is_a?(Array)
-
-    here = current
-    if %i[def defs].include?(node[0])
-      here = node
-    elsif node[0] == :method_add_block
-      callish = node[1].to_s
-      here = node if callish.include?("define_method") ||
-                     callish.include?("define_singleton_method")
-    end
-    if node[0] == :@tstring_content && IDENTITY_KEYS.include?(node[1])
-      enclosing << (here || mcp_sexp)
-    end
-    node.each { |c| collect.call(c, here) }
-  end
-  collect.call(mcp_sexp, nil)
-
-  violations = []
-  enclosing.uniq.each do |scope|
-    types = []
-    names = []
-    # method 自己的名字不算「被呼叫的名字」——`def self.capture_identity` 的
-    # `capture_identity` 是宣告，不是呼叫。第一版沒排除它，合法的傳遞也轉紅。
-    own_name = if %i[def defs].include?(scope[0])
-                 n = scope[0] == :def ? scope[1] : scope[3]
-                 n.is_a?(Array) ? n[1] : nil
-               end
-    scan = lambda do |node|
-      return unless node.is_a?(Array)
-
-      # `@kw` 不能無條件放行——`if`／`case`／`unless` 也是 keyword token。
-      # 只放值為 `self` 的那個（`def self.x` 需要它）。比較本身一定會引入
-      # 結構性節點（`:ifop`／`:if_mod`／`:case`／`:binary`），那些照樣被擋。
-      if node[0] == :@kw
-        types << :"@kw(#{node[1]})" unless node[1] == "self"
-      elsif node[0].is_a?(Symbol)
-        types << node[0]
-      end
-      if node[0] == :@ident && node[1].is_a?(String) && node[1] != own_name
-        names << node[1]
-      end
-      node.each { |c| scan.call(c) }
-    end
-    scan.call(scope)
-    bad_types = types.uniq.reject { |t| ALLOWED_NODES.include?(t) }
-    bad_names = names.uniq.reject { |n| ALLOWED_CALLS.include?(n) }
-    violations << { types: bad_types, names: bad_names } unless bad_types.empty? && bad_names.empty?
-  end
-  C.check("R5 identity 欄位只能出現在單純的讀取／傳遞裡（反向判定，不列運算子）",
-          violations.first.inspect[0, 90],
-          violations.empty?)
+  # 依 hard-stop 規則**不再做第四版掃描器**。這條保護的去留由 Owner 裁決：
+  # 見 CARD-R5-IDENTITY-COMPARISON-GATE-20261002。
+  #
+  # **留下來的是真的驗得到的那一條**（下面那條）：Runtime 回來的 rows
+  # 不得被再過濾一次。那個有明確的語法形狀、沒有 false positive，
+  # 而且就是「第二份 authority」實際會長的樣子（變異 M8 仍 RED）。
 
   refilter = mcp_src.scan(/\brows\s*=\s*rows\b|\brows\.(?:select|reject|filter)\b/)
   C.check("R5 mcp_server.rb 不得把 Runtime 回來的 rows 再過濾一次",
