@@ -28,7 +28,7 @@ R4 identity 不是 Hash 即拒絕
 R4 identity 欄位是空白字串即拒絕（不得用空字串當身分）
 R5 ReadTool schema 不暴露 owner／tenant（模型不得自填身分）
 R5 所有 MCP tool 的參數都不含 owner／tenant
-R5 mcp_server.rb 不得比對 identity 欄位（Ripper；傳遞可以，比對不行）
+R5 identity 欄位只能出現在單純的讀取／傳遞裡（反向判定，不列運算子）
 R5 mcp_server.rb 不得把 Runtime 回來的 rows 再過濾一次
 R1 ReadTool 的實際回覆含 resource 內容（不只 kind／row_id）
 R1 ReadTool 回覆裡沒有別人的列（tuple projection 走到 MCP 端）

@@ -395,35 +395,89 @@ Dir.mktmpdir("omos-3a") do |dir|
   #   · 不得**比對**這兩個欄位（那是 Runtime 的職責）
   #   · 不得把 Runtime 回來的 rows **再過濾一次**
   mcp_src = File.read(File.join(__dir__, "..", "lib", "omos", "mcp_server.rb"))
-  # **用 Ripper，不用正規式。**
+  # **把判定反過來：不列「禁止哪些比較」，改列「只允許出現在什麼地方」。**
   #
-  # 第一版只抓 `==`／`!=`，所以 `eql?`、`equal?`、`casecmp`、`case/when`
-  # 這些比較形式不會轉紅（2026-10-02 review P2）。這與 Record 掃描器那一輪
-  # 同一個教訓：不要維護簡化版 Ruby parser，用 Ruby 自己的。
+  # 這條斷言被同一個形狀繞過三次：
+  #   正規式只抓 `==`                → 被 eql?／casecmp／case-when 繞過
+  #   Ripper ＋ COMPARE_OPS 清單      → 被 `=~` 繞過（2026-10-02 review）
+  #
+  # 根因是**運算子清單永遠列不完**。所以不再加第五個運算子，改成反向判定：
+  #
+  #   identity 欄位的字面值，只能出現在「讀 `identity[...]`」這種形狀裡，
+  #   而且包著它的那個 method 裡**只准有結構性節點與 `identity` 這個呼叫**。
+  #
+  # 任何比較——現在的、以後 Ruby 新增的——都會引入 `:binary`、
+  # 條件節點，或一個不在允許名單裡的 method 名，因此一律轉紅。
   IDENTITY_KEYS = %w[employee_owner_ref tenant_id].freeze
-  COMPARE_OPS = %i[== != === <=> eql? equal?].freeze
-  COMPARE_METHODS = %w[eql? equal? casecmp casecmp? include? member? index].freeze
-  mentions_identity = lambda do |node|
-    node.is_a?(Array) ? node.flatten.any? { |x| IDENTITY_KEYS.include?(x) } : false
-  end
-  identity_compares = []
-  walk_cmp = lambda do |node|
+  # 允許的節點型別：只有「組一個 hash／傳參數／讀下標」需要的那些。
+  ALLOWED_NODES = %i[
+    def defs params paren bodystmt void_stmt
+    hash assoclist_from_args assoc_new bare_assoc_hash
+    string_literal string_content @tstring_content @label
+    symbol_literal symbol dyna_symbol
+    aref args_add_block arg_paren args_new
+    call method_add_arg var_ref vcall const_path_ref top_const_ref
+    @ident @const @period @op stmts_add stmts_new
+  ].to_set
+  # 允許被呼叫的名字：只有取 identity 本身。
+  ALLOWED_CALLS = %w[identity [] self].to_set
+
+  mcp_sexp = Ripper.sexp(mcp_src)
+  # 找出每個 identity 字面值所在的 method 子樹
+  enclosing = []
+  collect = lambda do |node, current|
     return unless node.is_a?(Array)
 
-    case node[0]
-    when :binary
-      identity_compares << node[2] if COMPARE_OPS.include?(node[2]) && mentions_identity.call(node)
-    when :when, :case
-      identity_compares << :case_when if mentions_identity.call(node)
-    when :call, :command_call, :method_add_arg
-      name = node.flatten.find { |x| COMPARE_METHODS.include?(x.to_s) }
-      identity_compares << name.to_s if name && mentions_identity.call(node)
+    here = current
+    if %i[def defs].include?(node[0])
+      here = node
+    elsif node[0] == :method_add_block
+      callish = node[1].to_s
+      here = node if callish.include?("define_method") ||
+                     callish.include?("define_singleton_method")
     end
-    node.each { |c| walk_cmp.call(c) }
+    if node[0] == :@tstring_content && IDENTITY_KEYS.include?(node[1])
+      enclosing << (here || mcp_sexp)
+    end
+    node.each { |c| collect.call(c, here) }
   end
-  walk_cmp.call(Ripper.sexp(mcp_src))
-  C.check("R5 mcp_server.rb 不得比對 identity 欄位（Ripper；傳遞可以，比對不行）",
-          identity_compares.uniq.inspect, identity_compares.empty?)
+  collect.call(mcp_sexp, nil)
+
+  violations = []
+  enclosing.uniq.each do |scope|
+    types = []
+    names = []
+    # method 自己的名字不算「被呼叫的名字」——`def self.capture_identity` 的
+    # `capture_identity` 是宣告，不是呼叫。第一版沒排除它，合法的傳遞也轉紅。
+    own_name = if %i[def defs].include?(scope[0])
+                 n = scope[0] == :def ? scope[1] : scope[3]
+                 n.is_a?(Array) ? n[1] : nil
+               end
+    scan = lambda do |node|
+      return unless node.is_a?(Array)
+
+      # `@kw` 不能無條件放行——`if`／`case`／`unless` 也是 keyword token。
+      # 只放值為 `self` 的那個（`def self.x` 需要它）。比較本身一定會引入
+      # 結構性節點（`:ifop`／`:if_mod`／`:case`／`:binary`），那些照樣被擋。
+      if node[0] == :@kw
+        types << :"@kw(#{node[1]})" unless node[1] == "self"
+      elsif node[0].is_a?(Symbol)
+        types << node[0]
+      end
+      if node[0] == :@ident && node[1].is_a?(String) && node[1] != own_name
+        names << node[1]
+      end
+      node.each { |c| scan.call(c) }
+    end
+    scan.call(scope)
+    bad_types = types.uniq.reject { |t| ALLOWED_NODES.include?(t) }
+    bad_names = names.uniq.reject { |n| ALLOWED_CALLS.include?(n) }
+    violations << { types: bad_types, names: bad_names } unless bad_types.empty? && bad_names.empty?
+  end
+  C.check("R5 identity 欄位只能出現在單純的讀取／傳遞裡（反向判定，不列運算子）",
+          violations.first.inspect[0, 90],
+          violations.empty?)
+
   refilter = mcp_src.scan(/\brows\s*=\s*rows\b|\brows\.(?:select|reject|filter)\b/)
   C.check("R5 mcp_server.rb 不得把 Runtime 回來的 rows 再過濾一次",
           refilter.uniq.inspect, refilter.empty?)
