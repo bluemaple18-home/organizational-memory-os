@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
 require "digest"
+require "json"
 require "open3"
+require_relative "installer"
 
 module OMOS
   # 關帳在場確認。
@@ -26,7 +28,28 @@ module OMOS
     EXIT_NOT_CONFIRMED = 10
     EXIT_CAPABILITY_UNAVAILABLE = 11
 
+    # install receipt 裡的開關鍵。
+    RECEIPT_FLAG = "closeout_presence_confirmation"
+
     module_function
+
+    # **預設關閉。**
+    #
+    # Owner 裁決 2026-10-02：停止把 Touch ID 當交付或驗收門檻，正常回顧不得
+    # 依賴指紋。這條 gate 原本無條件擋住 `commit_closeout`，而 `review done`
+    # 就是關帳——等於每週回顧都要按指紋才收得掉。
+    #
+    # 改成明確 opt-in：install receipt 裡 `closeout_presence_confirmation`
+    # 為 true 才啟用。**沒有這個鍵、receipt 不存在、讀不到，都當關閉。**
+    #
+    # 可回退：要恢復強制只需把預設改成 true，實作與驗收都還在。
+    def enabled?(receipt_path = File.expand_path(Installer::RECEIPT_PATH))
+      return false unless File.file?(receipt_path)
+
+      JSON.parse(File.read(receipt_path))[RECEIPT_FLAG] == true
+    rescue JSON::ParserError, SystemCallError
+      false
+    end
 
     # 路徑一律相對於某個 artifact root。
     #

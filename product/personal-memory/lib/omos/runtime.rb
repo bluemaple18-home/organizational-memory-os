@@ -276,10 +276,17 @@ module OMOS
     # 明確不在宣稱範圍：直接竄改 Store。
     def commit_closeout(closeout:, surface:, binding: nil)
       authorize!(surface, binding)
+      # **在場確認預設關閉**（Owner 裁決 2026-10-02：正常回顧不得依賴指紋）。
+      # 只有 install receipt 明確開啟 `closeout_presence_confirmation` 才要求。
+      #
+      # 關閉時 `user_presence_at` 是 **nil，不是編一個時間** ——
+      # 沒發生的事不得在結果裡看起來像發生過。
       period_hint = closeout.is_a?(Hash) ? closeout["review_period_id"] : nil
-      presence_at = presence.confirm!(
-        reason: "確認關帳#{period_hint.nil? ? "" : "：#{period_hint}"}"
-      )
+      presence_at = if presence.enabled?
+                      presence.confirm!(
+                        reason: "確認關帳#{period_hint.nil? ? "" : "：#{period_hint}"}"
+                      )
+                    end
       raise Rejected, "PMR_CLOSEOUT_NOT_MAP" unless closeout.is_a?(Hash)
 
       period_id = closeout["review_period_id"]

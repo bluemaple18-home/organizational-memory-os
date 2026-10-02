@@ -401,6 +401,11 @@ module Support
       @reasons = []
     end
 
+    # 注入 double 的測試就是要驗 gate 本身，所以這裡回 true。
+    # **產品的預設是關閉**（Owner 裁決：正常回顧不依賴指紋），
+    # 關閉時的行為另有檢查。
+    def enabled?(*) = true
+
     def confirm!(reason:, now: Time.now.utc)
       @calls += 1
       @reasons << reason

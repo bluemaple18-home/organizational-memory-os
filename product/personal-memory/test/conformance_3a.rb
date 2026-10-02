@@ -385,11 +385,24 @@ Dir.mktmpdir("omos-3a") do |dir|
   C.check("R5 所有 MCP tool 的參數都不含 owner／tenant",
           all_props.inspect,
           all_props.none? { |k| k.include?("owner") || k.include?("tenant") })
-  # mcp_server.rb 不得自己重做 tuple filter（那會是第二份 authority）
+  # mcp_server.rb 不得自己重做 tuple filter（那會是第二份 authority）。
+  #
+  # **第一版把「不得自己比對」寫成了「不得提到」** ——禁止這兩個字串出現在
+  # mcp_server.rb。那會擋住 B2：capture 必須把 owner_ref／tenant_id 當參數
+  # 傳給 `Inbox.import_source`（值取自 install receipt），**傳遞不是比對**。
+  #
+  # 真正的不變量是兩條：
+  #   · 不得**比對**這兩個欄位（那是 Runtime 的職責）
+  #   · 不得把 Runtime 回來的 rows **再過濾一次**
   mcp_src = File.read(File.join(__dir__, "..", "lib", "omos", "mcp_server.rb"))
-  C.check("R5 mcp_server.rb 不得自己比對 tuple（projection 只留在 Runtime）",
-          mcp_src.scan(/employee_owner_ref|tenant_id/).uniq.inspect,
-          !mcp_src.match?(/employee_owner_ref|tenant_id/))
+  tuple_compare = mcp_src.scan(
+    /(?:employee_owner_ref|tenant_id)["']?\]?\s*[=!]=|[=!]=\s*[^\n]*(?:employee_owner_ref|tenant_id)/
+  )
+  C.check("R5 mcp_server.rb 不得比對 identity 欄位（傳遞可以，比對不行）",
+          tuple_compare.uniq.inspect, tuple_compare.empty?)
+  refilter = mcp_src.scan(/\brows\s*=\s*rows\b|\brows\.(?:select|reject|filter)\b/)
+  C.check("R5 mcp_server.rb 不得把 Runtime 回來的 rows 再過濾一次",
+          refilter.uniq.inspect, refilter.empty?)
 
   # R1 的 MCP 端觀測點。**上一版只驗 Runtime seam，所以把 ReadTool 的回覆
   # 改成不含 resource 仍然全綠**（M9 假綠）。這裡直接讀 tool 的實際回覆。
@@ -642,6 +655,7 @@ Dir.mktmpdir("omos-3a") do |dir|
     # 不會變成「安靜地跳過 gate」，而是當場失敗。
     confirmed = Class.new do
       attr_reader :calls, :reasons
+      def enabled?(*) = true
       def initialize = (@calls = 0; @reasons = [])
       def confirm!(reason:, now: Time.now.utc)
         @calls += 1
@@ -650,6 +664,7 @@ Dir.mktmpdir("omos-3a") do |dir|
       end
     end.new
     refused = Class.new do
+      def enabled?(*) = true
       def confirm!(reason:, now: Time.now.utc)
         raise OMOS::Runtime::Rejected.new("PMR_PRESENCE_NOT_CONFIRMED", "使用者取消")
       end

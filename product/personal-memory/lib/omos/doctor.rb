@@ -102,14 +102,25 @@ module OMOS
         return [bad("presence_helper", "helper 說不出自己是什麼（--identify 失敗）")]
       end
 
+      # **關閉時不得報 FAIL。**
+      #
+      # 這條 gate 預設關閉（Owner 裁決：正常回顧不依賴指紋），所以能力不足
+      # 不影響任何功能，報 FAIL 會讓 setup exit 1、讓使用者以為機器壞了。
+      # 開啟時才是真的阻斷，那時報 FAIL。
+      unless Presence.enabled?
+        return [ok("presence_helper", detail),
+                ok("presence_capability", "關帳在場確認未啟用（預設），關帳不需要指紋")]
+      end
+
       if Presence.capable?(root: root)
         [ok("presence_helper", detail),
-         ok("presence_capability", "這台機器可以做生物辨識，關帳會跳一次確認")]
+         ok("presence_capability", "已啟用；這台機器可以做生物辨識，關帳會跳一次確認")]
       else
         [ok("presence_helper", detail),
          bad("presence_capability",
-             "這台機器無法做生物辨識（Touch ID 未註冊或被停用）；" \
-             "關帳會被拒。請到系統設定啟用 Touch ID")]
+             "已啟用但這台機器無法做生物辨識（Touch ID 未註冊或被停用）；" \
+             "關帳會被拒。請啟用 Touch ID 或關閉 " \
+             "#{Presence::RECEIPT_FLAG}")]
       end
     end
 
