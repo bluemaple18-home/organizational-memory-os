@@ -38,8 +38,14 @@ module OMOS
       questions = interview["questions"]
       answers = interview["answers"]
       decided = interview["decided_by"]
+      # **逐項要求非空字串**（review P2）：原本只驗陣列非空與數量一致，
+      # 所以 `questions: [""]`、`answers: [nil]` 也算完整——那等於沒有任何
+      # 可稽核內容卻能清掉提示。
+      nonempty = ->(v) { v.is_a?(String) && !v.strip.empty? }
       return "questions 必須是非空陣列" unless questions.is_a?(Array) && !questions.empty?
       return "answers 必須是非空陣列" unless answers.is_a?(Array) && !answers.empty?
+      return "questions 每一項必須是非空字串" unless questions.all?(&nonempty)
+      return "answers 每一項必須是非空字串" unless answers.all?(&nonempty)
       unless questions.size == answers.size
         return "questions（#{questions.size}）與 answers（#{answers.size}）數量不一致"
       end

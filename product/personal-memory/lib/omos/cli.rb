@@ -402,6 +402,30 @@ module OMOS
           mark = r["status"] == "MISSING" ? "x" : "v"
           out.puts "  #{mark} #{r["period"]}  #{r["status"].ljust(13)} " \
                    "起 #{r["scheduled_review_period_start"]}  attempts=#{r["attempts"]}"
+          # **對答內容要讓使用者看得到**（驗收 I4）。
+          #
+          # review P1：`history` 內部早就回了 interview，但 CLI 只印
+          # period／status／attempts，所以使用者**看不到**可稽核的內容 ——
+          # 而「使用者是唯一看得出『那不是我說的』的人」是 G1 的全部意義。
+          # 內部有資料不等於產品有出口。
+          if r["unconfirmed_attempts"].to_i.positive?
+            out.puts "      ⚠ 有 #{r["unconfirmed_attempts"]} 次關帳沒有附對答內容，" \
+                     "不算你確認過"
+          end
+          iv = r["interview"]
+          next unless iv.is_a?(Hash)
+
+          qs = iv["questions"] || []
+          as = iv["answers"] || []
+          out.puts "      對答："
+          qs.each_with_index do |q, i|
+            out.puts "        問 #{q}"
+            out.puts "        答 #{as[i]}"
+          end
+          decided = (iv["decided_by"] || {}).group_by { |_, v| v }
+          unless decided.empty?
+            out.puts "      決定者： " + decided.map { |k, v| "#{k}×#{v.size}" }.join("、")
+          end
         end
         missing = rows.count { |r| r["status"] == "MISSING" }
         out.puts "\n共 #{rows.size} 週，其中 #{missing} 週未完成。"
@@ -435,7 +459,8 @@ module OMOS
                                             surface: surface,
                                             interview: read_interview(opts))
                   else
-                    ReviewLedger.build_skip(rt, period)
+                    ReviewLedger.build_skip(rt, period,
+                                            interview: read_interview(opts))
                   end
         result = rt.commit_closeout(closeout: payload, surface: surface)
         out.puts "COMMITTED #{result[:review_period_id]}"

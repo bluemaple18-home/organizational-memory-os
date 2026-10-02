@@ -81,9 +81,19 @@ module OMOS
     #
     # 「最後一筆」是全部重點：取第一筆在
     # `SCHEDULED FAILED → 跨進 CATCH_UP → CATCH_UP FAILED` 上就會判錯。
+    # **「已確認的 terminal」的單一判定**。
+    #
+    # review P1：terminal 的語意原本只在 Runtime 與 history 改了一半，
+    # builder（`reduce_history`）、receipt（`receipt_state`）都還只看
+    # `final_status`，於是 CLI 的 `review done` 仍會被先前未確認的 attempt
+    # 擋成 `REVIEW_PERIOD_ALREADY_TERMINAL`。**同一個語意不得有兩套判定。**
+    def confirmed_terminal?(entry)
+      TERMINAL_STATUSES.include?(entry["final_status"]) && Interview.confirmed?(entry)
+    end
+
     def reduce_history(closeouts, period)
       return { has_terminal: true, prior_failed_phase: nil } if
-        closeouts.any? { |c| TERMINAL_STATUSES.include?(c["final_status"]) }
+        closeouts.any? { |c| confirmed_terminal?(c) }
 
       last_failed = closeouts.reverse.find { |c| c["final_status"] == "FAILED" }
       return { has_terminal: false, prior_failed_phase: nil } if last_failed.nil?
@@ -285,7 +295,7 @@ module OMOS
 
     # T-8：review skip 固定送空集合。**上游並未要求 SKIPPED 必須是空集合**
     # ——這是產品縮窄合法輸入。
-    def build_skip(runtime, period, now: Time.now)
+    def build_skip(runtime, period, now: Time.now, interview: nil)
       # 同上：T-4 先於 catch-up 期限檢查。未來週期的正確答案是
       # REVIEW_PERIOD_NOT_STARTED，不是「catch-up 期限尚未過」。
       assert_started!(now, period)
@@ -295,17 +305,29 @@ module OMOS
                            "catch-up 期限（#{period[:catch_up_deadline_at]}）尚未過，不得宣告 SKIPPED")
       end
 
-      base(period, [], {}, "SKIPPED", runtime, now)
+      payload = base(period, [], {}, "SKIPPED", runtime, now)
+      # skip 也是使用者的決定，所以同樣能帶對答內容。不帶就是未確認——
+      # 與 `review done` 一致，不留兩套語意（review P1：原本 skip 永遠
+      # 無法真正關帳）。
+      interview.nil? ? payload : payload.merge(Interview::KEY => interview)
     end
 
     # Pilot receipt 只投影週期帳的 content-free 事實，不輸出 disposition 內容。
     # 非 terminal 的 FAILED attempt 仍要看得到；完全沒有 attempt 才是 MISSING。
     def receipt_state(runtime, period)
       entries = runtime.store.closeouts_for(period[:id])
-      terminal = entries.reverse.find { |e| TERMINAL_STATUSES.include?(e["final_status"]) }
+      terminal = entries.reverse.find { |e| confirmed_terminal?(e) }
       latest = entries.last
-      { review_status: terminal&.fetch("final_status", nil) || latest&.fetch("final_status", nil) || "MISSING",
+      unconfirmed = entries.count do |e|
+        TERMINAL_STATUSES.include?(e["final_status"]) && !Interview.confirmed?(e)
+      end
+      # **未確認的 attempt 不得被回報成 terminal**（驗收 I6）。
+      # 但它要看得見——所以另外給一個計數，不是把它藏起來。
+      { review_status: terminal&.fetch("final_status", nil) ||
+                       (unconfirmed.positive? ? "UNCONFIRMED" : nil) ||
+                       latest&.fetch("final_status", nil) || "MISSING",
         attempt_count: entries.size,
+        unconfirmed_terminal_attempts: unconfirmed,
         terminal_closeout: !terminal.nil? }
     end
 
@@ -354,8 +376,8 @@ module OMOS
         # 不完整的照實存在（J1：`attempts` 仍算得到它），但不算把這週關掉，
         # 所以 `status` 仍是 MISSING、提示不會被清掉。
         all_terminal = entries.select { |e| TERMINAL_STATUSES.include?(e["final_status"]) }
-        terminal = all_terminal.find { |e| Interview.confirmed?(e) }
-        unconfirmed = all_terminal.reject { |e| Interview.confirmed?(e) }
+        terminal = all_terminal.find { |e| confirmed_terminal?(e) }
+        unconfirmed = all_terminal.reject { |e| confirmed_terminal?(e) }
         { "period" => period[:id].split(":").last,
           "period_ref" => period[:id],
           "scheduled_review_period_start" => period[:scheduled_review_period_start],

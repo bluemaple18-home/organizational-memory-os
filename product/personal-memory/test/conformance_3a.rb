@@ -1120,6 +1120,85 @@ Dir.mktmpdir("omos-3a") do |dir|
             stored[OMOS::Interview::SCHEMA_KEY] == OMOS::Interview::SCHEMA)
   end
 
+  # --- G1 走**真正的 CLI 出口**（review P1：上一版的驗收繞過了 builder 與
+  #     CLI 輸出，所以 4 個 P1 全部沒被抓到）------------------------------
+  #
+  # 內部 Hash 有資料**不等於**產品有出口。可稽核的全部意義在使用者看得到。
+  Dir.mktmpdir("omos-3a-g1cli") do |cdir|
+    chome = File.join(cdir, "home")
+    FileUtils.mkdir_p(chome)
+    exe = File.join(OMOS::Contract::ARTIFACT_ROOT, "exe/omos-personal-memory")
+    env = { "HOME" => chome }
+    run = lambda do |*args|
+      o, e, st = Open3.capture3(env, exe, *args, "--home", chome)
+      [o + e, st.exitstatus]
+    end
+    run.call("install", "--owner", F::EMP, "--tenant", F::TENANT)
+    receipt = File.join(chome, ".omos/personal-memory/install-receipt.json")
+    r = JSON.parse(File.read(receipt))
+    r["weekly_review_origin_at"] = "2026-09-01T00:00:00Z"
+    File.write(receipt, JSON.pretty_generate(r))
+    iv = File.join(cdir, "iv.json")
+    File.write(iv, JSON.generate({ "questions" => ["這週真的決定了什麼？"],
+                                   "answers" => ["WAL 週三定了"], "decided_by" => {} }))
+
+    # 不帶 interview → 照實落地但不算關掉（J1）
+    done1, = run.call("review", "done", "--period", "2026-W38")
+    C.check("CLI：不帶 interview 的 review done 落地但 terminal=false",
+            done1[/terminal:\s*\S+/].to_s, done1.match?(/terminal:\s*false/))
+    hist1, = run.call("review", "history")
+    C.check("CLI：history 警告使用者「沒有附對答內容，不算你確認過」",
+            hist1[/⚠[^\n]*/].to_s[0, 50],
+            hist1.include?("沒有附對答內容，不算你確認過"))
+    C.check("CLI：未確認時該週仍算未完成",
+            hist1[/x 2026-W38[^\n]*/].to_s[0, 40], hist1.match?(/x 2026-W38\s+MISSING/))
+    rec1, = run.call("review", "receipt", "--period", "2026-W38")
+    C.check("CLI：receipt 不得把未確認說成 terminal（I6）",
+            rec1[/"review_status":[^\n]*/].to_s + rec1[/"terminal_closeout":[^\n]*/].to_s,
+            rec1.include?('"review_status": "UNCONFIRMED"') &&
+            rec1.include?('"terminal_closeout": false'))
+
+    # 帶 interview 的第二次 → 必須成功（builder 不得擋）
+    done2, st2 = run.call("review", "done", "--period", "2026-W38", "--interview", iv)
+    C.check("CLI：先前未確認的 attempt 不得擋住帶對答的正確關帳",
+            "exit=#{st2} #{done2[/terminal:\s*\S+/]}",
+            st2.zero? && done2.match?(/terminal:\s*true/))
+    hist2, = run.call("review", "history")
+    C.check("CLI：history 把對答的問與答印給使用者看（I4 的真正出口）",
+            hist2.scan(/^\s+[問答] .*/).first(2).inspect[0, 60],
+            hist2.include?("問 這週真的決定了什麼？") && hist2.include?("答 WAL 週三定了"))
+    C.check("CLI：已確認之後，未確認那次仍然看得見（可稽核）",
+            hist2[/⚠[^\n]*/].to_s[0, 40], hist2.include?("⚠"))
+
+    # skip 也要能帶對答（review P1-3：原本 skip 永遠無法真正關帳）
+    skip1, = run.call("review", "skip", "--period", "2026-W36")
+    C.check("CLI：不帶 interview 的 review skip 不算關掉",
+            skip1[/terminal:\s*\S+/].to_s, skip1.match?(/terminal:\s*false/))
+    skip2, sst = run.call("review", "skip", "--period", "2026-W36", "--interview", iv)
+    C.check("CLI：帶 interview 的 review skip 算關掉（SKIPPED terminal 行為保住）",
+            "exit=#{sst} #{skip2[/terminal:\s*\S+/]}",
+            sst.zero? && skip2.match?(/terminal:\s*true/))
+
+    # 壞掉的 interview JSON 要明確報錯，不得當成「沒給」
+    bad = File.join(cdir, "bad.json")
+    File.write(bad, "不是 JSON")
+    badout, bst = run.call("review", "done", "--period", "2026-W35", "--interview", bad)
+    C.check("CLI：壞掉的 interview JSON 明確報錯（不當成沒給）",
+            "exit=#{bst} #{badout[/REVIEW_INTERVIEW_NOT_JSON/]}",
+            !bst.zero? && badout.include?("REVIEW_INTERVIEW_NOT_JSON"))
+  end
+
+  # P2：逐項要求非空字串
+  [[{ "questions" => [""], "answers" => ["x"], "decided_by" => {} }, "questions 空字串"],
+   [{ "questions" => ["q"], "answers" => [nil], "decided_by" => {} }, "answers nil"],
+   [{ "questions" => ["q"], "answers" => ["   "], "decided_by" => {} }, "answers 只有空白"],
+   [{ "questions" => [123], "answers" => ["x"], "decided_by" => {} }, "questions 非字串"]
+  ].each do |ivv, label|
+    C.check("I3 interview #{label} → 不算確認（逐項非空字串）",
+            OMOS::Interview.problem(ivv).to_s[0, 30],
+            !OMOS::Interview.problem(ivv).nil?)
+  end
+
   # --- 治理：被拒絕的寫入不得落地（直接查資料表）---
   #
   # **載具換掉了。** 這幾條原本拿 `write_row_via` 寫 Record 當載具，

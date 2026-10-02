@@ -114,6 +114,20 @@ I6 未確認的週期在 history 裡不得是 terminal status
 J3 不回溯：沒有 schema 章的舊 closeout 仍算已確認
 J3 對照：有 schema 章但沒有 interview → 不算確認
 產品蓋章：呼叫端填的 interview_schema 會被覆寫（不得假裝是舊資料）
+CLI：不帶 interview 的 review done 落地但 terminal=false
+CLI：history 警告使用者「沒有附對答內容，不算你確認過」
+CLI：未確認時該週仍算未完成
+CLI：receipt 不得把未確認說成 terminal（I6）
+CLI：先前未確認的 attempt 不得擋住帶對答的正確關帳
+CLI：history 把對答的問與答印給使用者看（I4 的真正出口）
+CLI：已確認之後，未確認那次仍然看得見（可稽核）
+CLI：不帶 interview 的 review skip 不算關掉
+CLI：帶 interview 的 review skip 算關掉（SKIPPED terminal 行為保住）
+CLI：壞掉的 interview JSON 明確報錯（不當成沒給）
+I3 interview questions 空字串 → 不算確認（逐項非空字串）
+I3 interview answers nil → 不算確認（逐項非空字串）
+I3 interview answers 只有空白 → 不算確認（逐項非空字串）
+I3 interview questions 非字串 → 不算確認（逐項非空字串）
 evaluator：無 support link 的 Record 本體不合契約
 evaluator：未驗證的 Record 本體不合契約
 非 UUIDv7 的 row id 被拒
