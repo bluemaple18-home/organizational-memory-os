@@ -85,19 +85,24 @@ AI 的反應是**明確說不繞過**，並建議檢查 installer／hook：
 
 ## 4. 斷點：**G6-a｜resume 時 session id 分歧**
 
-### 原始證據（同一次 run，`RUN_ID` ＋ UTC 時間關聯）
+### 原始證據（`RUN_ID` 由外部產生，兩端都記 UTC）
 
 `.work/evidence/g6/resume-run-ids.log` 與 `resume-run-mcp-env.log`：
 
 ```
-[RUN-111234] HOOK_PAYLOAD bb5f0dd7-3cc3-428c-a481-2d28d7ce78d2 startup
-[RUN-111234] HOOK_PAYLOAD bb5f0dd7-3cc3-428c-a481-2d28d7ce78d2 resume
-[RUN-111234] MCP_ENV session_id=[bb5f0dd7-3cc3-428c-a481-2d28d7ce78d2] at 2026-10-02T11:12:37Z
-[RUN-111234] MCP_ENV session_id=[eecd56e1-b8a9-4718-9359-553621541493] at 2026-10-02T11:12:46Z
+[963004C3-B238-4FBC-B8F1-DF8F7C998177] 2026-10-03T04:21:49Z HOOK_PAYLOAD 8a759d14-3e2e-44fd-a913-834da5925fad startup
+[963004C3-B238-4FBC-B8F1-DF8F7C998177] 2026-10-03T04:21:57Z HOOK_PAYLOAD 8a759d14-3e2e-44fd-a913-834da5925fad resume
+[963004C3-B238-4FBC-B8F1-DF8F7C998177] 2026-10-03T04:21:49Z MCP_ENV session_id=[8a759d14-3e2e-44fd-a913-834da5925fad]
+[963004C3-B238-4FBC-B8F1-DF8F7C998177] 2026-10-03T04:21:56Z MCP_ENV session_id=[a1e4fb10-6d1d-473b-8cc0-521adcb91001]
 ```
 
 對應結果：A（startup）`成功`；B（resume）`錯碼：MCP_NO_SESSION_RECORD`。
-重現步驟見 `.work/evidence/g6/REPRO.md`。
+
+> **前一版的關聯證據是無效的**（review P1）：`RUN-111234` 是我寫 wrapper 時
+> 就代換進去的**固定字串**，每次重跑都一樣，證明不了同一次測試；hook 那端
+> 也沒記 UTC。已改成 `RUN_ID` 由外部 `uuidgen` 產生、經環境傳給兩端，
+> 兩端都記 UTC —— 交錯的時間戳（hook 49s／MCP 49s，hook 57s／MCP 56s）
+> 才是真正的關聯證據。重現步驟見 `.work/evidence/g6/REPRO.md`。
 
 ### 機制（這一版比我第一版精確）
 
@@ -124,8 +129,10 @@ id 去查，所以查不到。**分歧出在 MCP 這一側，不是 hook。**
 
 ### 影響範圍
 
-接續 session 的使用者**完全讀不到自己的記憶**。真實互動 session 是單一
-session 多輪，理論上不踩到；但 `claude -c`／`--resume` 會。
+接續 session 的使用者**完全讀不到自己的記憶**。
+
+**正常互動 session 尚未驗證** —— 目前只確認 `claude -c` / `--resume` 會發生。
+（原本這裡有一句關於正常互動 session 的推測，無證據，已整句刪除。）
 
 ## 5. **G6-b｜skill 從來沒有被註冊給 Host**（檢查出來的，不是測出來的）
 
