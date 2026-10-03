@@ -109,8 +109,8 @@ AI 的反應是**明確說不繞過**，並建議檢查 installer／hook：
 **我第一版的描述不夠準確** ——它讀起來像「兩邊都在漂」。實際上：
 
 ```
-hook payload 的 session_id    resume 時**保持原值**（bb5f0dd7…，兩次相同）← 正確
-MCP 的 CLAUDE_CODE_SESSION_ID  resume 時**換成新的**（eecd56e1…）        ← 分歧來源
+hook payload 的 session_id    resume 時**保持原值**（8a759d14…，兩次相同）← 正確
+MCP 的 CLAUDE_CODE_SESSION_ID  resume 時**換成新的**（a1e4fb10…）        ← 分歧來源
 ```
 
 binding 紀錄是用 hook 的（穩定的）id 建的；MCP 用它自己的（每個行程新生的）
