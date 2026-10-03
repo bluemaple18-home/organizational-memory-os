@@ -2469,8 +2469,14 @@ personal_memory_host_binding_v1:
         mechanism: PROCESS_ENV
         env_var: CLAUDE_CODE_SESSION_ID
         evidence: >-
-          在 Claude Code 啟動的子程序環境中實測存在，值為 UUID；
-          hook 與 MCP server 同為其子程序，因此兩端可取得同一個 id。
+          在 Claude Code 子程序環境中實測存在，值為 UUID，但不能僅因同為子程序
+          就推論兩端一致。2026-10-03 以 2.1.288 隔離重播：startup 與明確指定
+          --resume <session-id> 時 hook payload、hook env、MCP env 一致；
+          --continue 時 hook 維持原 session，MCP 卻收到新的啟動 ID，導致
+          MCP_NO_SESSION_RECORD。官方 env-vars 文件亦記載 --continue 或未指定
+          ID 的 --resume 有此限制；MCP process 保留啟動時的 ID。
+          證據見 .work/handoff/EMEM-G6-NATIVE-FOLLOWUP-20261003.md。
+          分歧時仍須 fail closed，不得改用 cwd、最新 session 或模型參數推定 ID。
       Codex:
         mechanism: MCP_REQUEST_META
         meta_field: threadId

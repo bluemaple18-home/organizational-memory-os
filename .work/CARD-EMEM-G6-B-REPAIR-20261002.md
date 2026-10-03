@@ -30,3 +30,11 @@ B2 不重開、B4 DEFERRED。證據：`.work/handoff/EMEM-G6-B-REPAIR-20261002.m
 3c 新增五條必要指引存在性檢查、三條真 CLI 說明入口及兩條 INSTALL 範例檢查，manifest 同步。
 固定文件檢查不代表 Host 模型遵從；真多輪驗收仍未完成。
 舊探測文件保留為歷史證據，標明 fff63da 之後的狀態。
+
+## 2026-10-03 續工
+
+Owner 指定 A 467b8aa 交接，授權更正契約 evidence；M1／N1 修正版確認由 B 維護。
+本機 2.1.288 重播後，continue 仍失敗；明確 resume ID 與單行程多輪成功讀方法、
+取原文、提問、等待回答並整理。未開放關帳工具，故未確認前不提交的完整驗收仍未完成。
+G6-a 根治受限於 Host 原生 ID 行為；支援邊界需 Owner 決定，未改 authority。
+證據：`.work/handoff/EMEM-G6-NATIVE-FOLLOWUP-20261003.md`。
