@@ -1,0 +1,19 @@
+3a:
+3a conformance：164/164 PASS｜總檢查 164
+
+3b:
+3b conformance：87/87 PASS｜總檢查 87
+
+3c:
+PASS A G6 原生 skill 註冊生命週期回歸                                                             32 runs, 125 assertions, 0 failures, 0 errors, 0 skips
+PASS A G6 回顧 CLI 同版本入口回歸                                                                3 runs, 22 assertions, 0 failures, 0 errors, 0 skips
+3c conformance：508/508 PASS｜總檢查 508
+
+upstream:
+upstream：4/4 PASS｜總檢查 4
+
+registration:
+32 runs, 125 assertions, 0 failures, 0 errors, 0 skips
+
+entry:
+3 runs, 22 assertions, 0 failures, 0 errors, 0 skips

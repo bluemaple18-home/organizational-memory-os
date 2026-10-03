@@ -53,8 +53,16 @@ closeout 把這週關掉。**不要這樣做。**
 Claude Code 的 `--continue` 已觀測到 session ID 分歧；可請使用者明確指定
 原 session 的 `--resume <id>` 重開，仍須工具成功才能繼續。
 
+從 SessionStart 的「回顧 CLI（JSON 路徑）」取得解析後的絕對路徑。
+若工具接受 argv 陣列，將它作為第一個參數；若使用 shell，先轉成單一安全 shell
+單詞：用單引號包住整段，路徑內每個 `'` 換成 `'"'"'`。不能只在原字串外包雙引號，
+否則路徑內的引號、`$` 或反引號會被 shell 解讀。
+下列 `<回顧CLI安全shell單詞>` 換成上述結果，直接執行該檔案，不是 `cd` 到它。
+安裝器沒有將 CLI 加入 PATH，不能直接呼叫裸名 `omos-personal-memory`。
+若沒有收到 CLI 路徑，先回報入口缺失，不猜 source checkout 或其他版本的位置。
+
 ```
-omos-personal-memory review due
+<回顧CLI安全shell單詞> review due
 ```
 
 拿到本期待回顧的清單。人工執行 `review due` 會直接列出可讀摘錄與完整
@@ -66,7 +74,7 @@ Candidate URN，控制字元會以可見文字轉義。排程的 `--scheduled-tr
 有欠著的舊週期就一起處理：
 
 ```
-omos-personal-memory review history
+<回顧CLI安全shell單詞> review history
 ```
 
 ### 2. 自己完成比對
@@ -118,7 +126,7 @@ omos-personal-memory review history
 附檔包含私人對答，放在使用者允許的私人位置；不要寫入共用 repo 或持久 log。
 
 ```
-omos-personal-memory review done --period <YYYY-Www> \
+<回顧CLI安全shell單詞> review done --period <YYYY-Www> \
   --item <完整 candidate URN>=<分類> ... --interview <私人路徑/interview.json>
 ```
 

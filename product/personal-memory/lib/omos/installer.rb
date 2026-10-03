@@ -134,6 +134,9 @@ module OMOS
       raise Failed, "INSTALL_MCP_COMMAND_MISSING" unless File.executable?(source_mcp)
       raise Failed, "INSTALL_HOOK_COMMAND_MISSING" unless File.executable?(source_hook)
 
+      # 必須在 store、artifact、Host 設定等副作用之前拒絕外來路徑。
+      preflight_native_skill! if hosts.include?("Claude Code")
+      native_skill = { created: false, directories: [] }
       backups = {}
       store_created = !File.exist?(store_path)
       previous = receipt
@@ -169,6 +172,9 @@ module OMOS
         artifact_id, created = materialize_artifact
         activation[:created_artifact] = created ? File.join(versions_dir, artifact_id) : nil
 
+        # artifact 佈署已建立 home（store 可以另置）；前置檢查仍在副作用前。
+        register_native_skill(native_skill) if hosts.include?("Claude Code")
+
         # 3. 固定 launcher（Host identity）與 current pointer（activation）
         write_launchers
         activate(artifact_id)
@@ -196,7 +202,11 @@ module OMOS
         # 能認 receipt。
         collect_garbage(keep: rollback_reachable_ids)
       rescue StandardError
-        abort_install(backups, store_created, activation)
+        begin
+          abort_install(backups, store_created, activation)
+        ensure
+          undo_native_skill(native_skill)
+        end
         raise
       end
       { store_path: store_path, schema_version: schema_version, hosts: hosts,
@@ -205,7 +215,12 @@ module OMOS
 
     def uninstall(hosts: installed_hosts, remove_store: false)
       backups = {}
+      skill_removed = false
       begin
+        if hosts.include?("Claude Code") && owned_native_skill?
+          File.unlink(native_skill_link)
+          skill_removed = true
+        end
         hosts.each do |host|
           writer = writer_for(host)
           backups.merge!(writer.snapshot_files) { |_k, old, _new| old }
@@ -216,7 +231,15 @@ module OMOS
         # Personal Store 預設保留——卸載產品不等於銷毀個人記憶。
         FileUtils.rm_f(store_path) if remove_store
       rescue StandardError
-        restore_all(backups)
+        begin
+          restore_all(backups)
+        ensure
+          # restore_all 只能還原 bytes；連結必須還原為 symlink，且不覆寫
+          # 交易期間出現的外來替代物（包含 dangling symlink）。
+          if skill_removed && !File.exist?(native_skill_link) && !File.symlink?(native_skill_link)
+            File.symlink(native_skill_target, native_skill_link)
+          end
+        end
         raise
       end
       { hosts: hosts, store_removed: remove_store }
@@ -279,6 +302,53 @@ module OMOS
     private
 
     def expand(path) = path.sub(%r{\A~(?=/)}, @home)
+
+    def native_skill_link = expand("~/.claude/skills/omos-weekly-review")
+    def native_skill_target = File.join(current_link, "skills/weekly-review")
+    def native_skill_directories = [expand("~/.claude"), expand("~/.claude/skills")]
+
+    # 只認精確的穩定 current 目標；不以 realpath／名稱前綴認領外來連結。
+    def owned_native_skill?
+      File.symlink?(native_skill_link) && File.readlink(native_skill_link) == native_skill_target
+    end
+
+    def preflight_native_skill!
+      source = File.join(@product_root, "skills/weekly-review/SKILL.md")
+      raise Failed, "INSTALL_NATIVE_SKILL_SOURCE_MISSING" unless File.file?(source)
+
+      native_skill_directories.each do |path|
+        next if File.directory?(path) && !File.symlink?(path)
+        next unless File.exist?(path) || File.symlink?(path)
+
+        raise Failed, "INSTALL_NATIVE_SKILL_CONFLICT: #{path}"
+      end
+      return if owned_native_skill?
+      return unless File.exist?(native_skill_link) || File.symlink?(native_skill_link)
+
+      raise Failed, "INSTALL_NATIVE_SKILL_CONFLICT: #{native_skill_link}"
+    end
+
+    def register_native_skill(state)
+      return if owned_native_skill?
+
+      # 逐層建立並記錄成功的 mkdir，才能撤回中途失敗留下的空目錄。
+      native_skill_directories.each do |path|
+        next if File.directory?(path)
+
+        Dir.mkdir(path)
+        state[:directories] << path
+      end
+      File.symlink(native_skill_target, native_skill_link)
+      state[:created] = true
+    end
+
+    def undo_native_skill(state)
+      File.unlink(native_skill_link) if state[:created] && owned_native_skill?
+      state[:directories].reverse_each do |path|
+        # 只撤回本次建立且仍空的目錄；既有目錄與外來內容一律保留。
+        Dir.rmdir(path) if File.directory?(path) && !File.symlink?(path) && Dir.empty?(path)
+      end
+    end
 
     # --- artifact materialize（stage → hash → rename）---------------------
 

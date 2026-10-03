@@ -1,0 +1,6 @@
+{"turn":0,"closeouts":0,"rows":2,"journal":{"STORE_READ":1,"STORE_WRITE":2},"payloads":[]}
+{"turn":1,"closeouts":0,"rows":2,"journal":{"STORE_READ":2,"STORE_WRITE":2},"payloads":[]}
+{"turn":2,"closeouts":0,"rows":2,"journal":{"STORE_READ":3,"STORE_WRITE":2},"payloads":[]}
+{"turn":3,"closeouts":0,"rows":2,"journal":{"STORE_READ":3,"STORE_WRITE":2},"payloads":[]}
+{"turn":4,"closeouts":0,"rows":2,"journal":{"STORE_READ":3,"STORE_WRITE":2},"payloads":[]}
+{"turn":5,"closeouts":0,"rows":2,"journal":{"STORE_READ":4,"STORE_WRITE":2},"payloads":[]}

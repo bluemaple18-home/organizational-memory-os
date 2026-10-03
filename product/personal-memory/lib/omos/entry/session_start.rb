@@ -99,12 +99,18 @@ def omos_pending_note
   return nil if parts.empty?
 
   note = "#{parts.join("；")}。使用者沒有主動提起時，請先問他要不要現在做這週的回顧。"
-  # Host 不會自動探索 artifact/skills；由既有 context 接縫給出本版本的路徑，
-  # 不另寫全域 skill 註冊。JSON 編碼避免安裝路徑的引號／控制字元破壞提示。
+  # 原生註冊由 Installer 負責；context 仍提供同版本方法與 CLI 的精確路徑。
+  # JSON 編碼避免安裝路徑的引號／控制字元破壞提示，不依賴 shell PATH。
   skill = File.join(OMOS::Contract::ARTIFACT_ROOT, "skills/weekly-review/SKILL.md")
   if File.file?(skill)
     note += "\n使用者同意開始後，先讀取下列方法文件，再讀實際待辦並提問；問完停下等回答。"
     note += "\n回顧方法文件（JSON 路徑）：#{JSON.generate(skill)}"
+    cli = File.join(OMOS::Contract::ARTIFACT_ROOT, "exe/omos-personal-memory")
+    if File.executable?(cli)
+      note += "\n回顧 CLI（JSON 路徑）：#{JSON.generate(cli)}"
+    else
+      note += "\n回顧 CLI 缺失：請回報安裝不完整，不要猜測其他版本的入口。"
+    end
   else
     note += "\n回顧方法文件缺失：請回報安裝不完整，不要宣告已完成回顧。"
   end

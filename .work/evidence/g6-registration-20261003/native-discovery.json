@@ -1,0 +1,7 @@
+{
+  "model": "claude-sonnet-5",
+  "session_id": "0d066627-a0a2-4025-a79a-712748282b05",
+  "registered_skill_seen": true,
+  "slash_command_seen": true,
+  "mechanism": "Claude Code --add-dir <fixture>/home 原生 .claude/skills discovery；非正式 HOME 安裝"
+}

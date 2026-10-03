@@ -104,6 +104,13 @@ xattr -dr com.apple.quarantine ~/OMOS-Personal-Memory
     INSTALLED
       hosts:   Codex, Claude Code
 
+Claude Code 的每週回顧方法會註冊到原生 skill 目錄：
+`~/.claude/skills/omos-weekly-review`，連到本產品 `current/skills/weekly-review`。
+升級、回退會隨 `current` 切換，不另複製一份方法；重開 Claude Code 後可發現
+`omos-weekly-review`。若同名位置已有別人的檔案或連結，安裝會拒絕，絕不覆寫。
+卸載只移除仍指向本產品精確目標的連結，保留外來替代物及 Personal Store。
+此原生註冊是 Claude Code 的交付範圍；不代表 Codex 已有相同的 skill 註冊。
+
 > > **不要照抄別人的名字。** `--owner` 是你在這套系統裡的身分，抄成別人的，
 > 你匯入的東西會掛在別人名下。只要設一次，之後升級會自動沿用。
 >

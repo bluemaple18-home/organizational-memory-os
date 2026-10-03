@@ -4712,4 +4712,19 @@ Dir.mktmpdir("omos-3c-g6-guidance") do |dir|
   C.group = nil
 end
 
+# G6 的獨立回歸也掛入既有 3c，避免只跑四支 conformance 時漏驗。
+Dir.mktmpdir("omos-3c-g6-regressions") do |home|
+  C.group = "A"
+  {
+    "g6_skill_registration.rb" => "G6 原生 skill 註冊生命週期回歸",
+    "g6_review_entry.rb" => "G6 回顧 CLI 同版本入口回歸"
+  }.each do |file, label|
+    output, error, status = Open3.capture3({ "HOME" => home }, RbConfig.ruby,
+      File.join(__dir__, file))
+    summary = output.lines.grep(/runs, .*assertions/).last.to_s.strip
+    C.check(label, "#{summary} #{error[0, 300]}", status.success? && !summary.empty?)
+  end
+  C.group = nil
+end
+
 C.report!

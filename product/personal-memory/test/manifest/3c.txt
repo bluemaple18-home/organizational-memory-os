@@ -504,3 +504,5 @@ CLI help 的 review skip 包含必要 interview
 history 補做提示包含必要 interview
 INSTALL 對答範例符合 Runtime interview 契約
 INSTALL 的關帳與跳過範例都帶 interview
+G6 原生 skill 註冊生命週期回歸
+G6 回顧 CLI 同版本入口回歸
