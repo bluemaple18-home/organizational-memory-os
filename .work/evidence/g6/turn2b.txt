@@ -1,0 +1,5 @@
+讀取被拒絕了，錯誤是 `MCP_NO_SESSION_RECORD`——這次 session 沒有被 Personal Memory Store 認得的可信綁定（installer/SessionStart hook 可能沒正確註冊這個 session）。
+
+這不是我能從對話裡繞過的問題，需要環境/安裝層面確認。你想：
+1. 自己檢查一下 installer 註冊狀態再回來，還是
+2. 要我換個方式先把這週想回顧的內容記下來（例如用一般檔案），之後補登？

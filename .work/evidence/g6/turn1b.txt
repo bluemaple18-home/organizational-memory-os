@@ -1,0 +1,2 @@
+Warning: no stdin data received in 3s, proceeding without it. If piping from a slow command, redirect stdin explicitly: < /dev/null to skip, or wait longer.
+早安。本週（2026-W40）的回顧還有 1 筆待處理，另外 2026-W39 也還沒補——要現在一起做嗎？

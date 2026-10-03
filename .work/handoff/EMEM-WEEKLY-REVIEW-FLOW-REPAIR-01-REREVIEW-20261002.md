@@ -1,5 +1,10 @@
 # 每週回顧流程 repair-01 — 定點 re-review 交付包
 
+> **後續措辭更正（Owner 2026-10-02）**：本文中任何讀起來像「每週回顧正常
+> 觸發」的敘述，一律以 `EMEM-WEEKLY-REVIEW-FLOW-TRACE-20261002.md` 的更正為準
+> ——已驗證的只有「SessionStart 已產生 additionalContext」，
+> **AI 是否實際開口待 G6 驗證**。本文其餘內容維持 immutable。
+
 ```
 base       a3dc071
 review_01  d193912   （NO_GO，P1×3 ＋ P2×1，immutable）

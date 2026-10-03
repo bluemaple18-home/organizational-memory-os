@@ -1,0 +1,4 @@
+#!/bin/sh
+printf '[%s] %s MCP_ENV session_id=[%s]\n' "${G6_RUN_ID:-NO_RUN_ID}" "$(date -u +%FT%TZ)" \
+  "${CLAUDE_CODE_SESSION_ID}" >> "/private/tmp/claude-501/-Users-matt/0c04bd40-539a-47e9-8db3-331a48bd132d/scratchpad/g6/evidence/mcp.env.log"
+exec env HOME="/private/tmp/claude-501/-Users-matt/0c04bd40-539a-47e9-8db3-331a48bd132d/scratchpad/g6/home" "/private/tmp/claude-501/-Users-matt/0c04bd40-539a-47e9-8db3-331a48bd132d/scratchpad/g6/home/.omos/personal-memory/bin/omos-personal-memory-mcp" "$@"
