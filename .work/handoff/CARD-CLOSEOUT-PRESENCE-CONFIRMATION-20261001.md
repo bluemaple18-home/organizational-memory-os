@@ -1,7 +1,7 @@
 # CARD｜關帳在場確認（防止支援路徑靜默關帳）
 
 ```
-status    OWNER_SIGNED（2026-10-01）
+status    DONE（F1 已 GO 2026-10-02；gate 預設關閉，Owner 2026-10-02 裁決正常回顧不依賴指紋）
 opened    2026-10-01
 owner     A 線
 research  EMEM-OPTION-E-BIOMETRIC-FEASIBILITY-20261001（b81657b）

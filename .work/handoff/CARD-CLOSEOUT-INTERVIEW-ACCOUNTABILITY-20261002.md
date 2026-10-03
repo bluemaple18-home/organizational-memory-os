@@ -1,7 +1,7 @@
 # CARD｜關帳要帶對答內容（不能冒稱使用者已確認）
 
 ```
-status   待 Owner／GPT 裁決（未開始實作）
+status   DONE（Owner 裁決 L4；實作與 repair-02 已 GO 2026-10-02）
 opened   2026-10-02
 owner    A 線
 source   G1（EMEM-WEEKLY-REVIEW-FLOW-TRACE-20261002 §3）
