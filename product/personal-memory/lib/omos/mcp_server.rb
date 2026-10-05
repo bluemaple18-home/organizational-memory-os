@@ -127,9 +127,17 @@ module OMOS
     end
 
     def self.refuse_no_binding
+      detail = "此 session 沒有可信的 HostSessionBinding；" \
+               "請確認 installer 已註冊且 SessionStart hook 已執行。"
+      if ENV["OMOS_HOST"] == "Claude Code" && binding_problem == "MCP_NO_SESSION_RECORD"
+        # 缺紀錄也可能是 hook 未執行，不能一律診斷為 -c；更不能猜另一個 session。
+        detail += " 若以 -c／--continue 接續，目前不支援此方式；請結束本次對話，" \
+                  "在原專案目錄改用 claude --resume <原對話的 session-id>。" \
+                  "原 ID 請使用 SessionStart 提供的「接續指令」，不要使用本次 MCP 的 ID。" \
+                  "若未取得該指令，請回報 hook 未執行或設定問題，不要猜 ID、重裝或改用 CLI 繞過拒絕。"
+      end
       reply(JSON.generate({ "status" => "REFUSED", "code" => binding_problem,
-                            "detail" => "此 session 沒有可信的 HostSessionBinding；" \
-                                        "請確認 installer 已註冊且 SessionStart hook 已執行。" }))
+                            "detail" => detail }))
     end
 
     # 每個 tool 都先把 binding 還原出來，再交給 Runtime。binding 由 Host 在

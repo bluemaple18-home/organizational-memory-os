@@ -50,8 +50,13 @@ closeout 把這週關掉。**不要這樣做。**
 使用者同意開始後，以 `personal_memory_read` 讀實際內容，再核對本期待辦。
 若工具回 `MCP_NO_SESSION_RECORD` 或其他拒絕，停止並說明讀取失敗；
 不得當成「記憶庫是空的」，也不得改用 CLI 繞過拒絕。
-Claude Code 的 `--continue` 已觀測到 session ID 分歧；可請使用者明確指定
-原 session 的 `--resume <id>` 重開，仍須工具成功才能繼續。
+Claude Code 目前不支援 `-c`／`--continue` 的記憶綁定。若是用此方式接續，
+把 SessionStart 提供的「接續指令」原樣交給使用者，請他結束這次對話、
+在原專案目錄以明確 `claude --resume <原對話 ID>` 重開；不得自行啟動另一個 Claude。
+該指令的 ID 來自 hook 的原生 payload，不是 MCP 新行程的 ID。若沒有收到指令，
+回報 hook／設定問題，不能猜 ID、拿 cwd／latest session 推算、要求模型自填身分，
+也不能把所有缺紀錄錯誤都說成是 `-c`。恢復後仍須 MCP 工具成功才能繼續。
+這是受限支援下的恢復方式，不代表 `-c` 已修好。
 
 從 SessionStart 的「回顧 CLI（JSON 路徑）」取得解析後的絕對路徑。
 若工具接受 argv 陣列，將它作為第一個參數；若使用 shell，先轉成單一安全 shell

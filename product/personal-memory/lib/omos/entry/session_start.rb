@@ -29,6 +29,7 @@ require "omos/installer"
 require "omos/review_ledger"
 require "json"
 require "optparse"
+require "shellwords"
 
 opts = { host: ENV["OMOS_HOST"], scope_mode: ENV["OMOS_RUNTIME_SCOPE_MODE"] }
 OptionParser.new do |o|
@@ -121,6 +122,13 @@ end
 
 context = "omos-personal-memory 已綁定此 session（effective_scope=" \
           "#{binding_out["effective_scope"]}）。寫入一律經 Runtime 治理層。"
+if opts[:host] == "Claude Code"
+  # 只呈現 Host payload 的原對話 ID；這不是 MCP authority 傳遞，也不改查找鍵。
+  context += "\nClaude Code 接續支援：請使用明確 --resume <原 ID>，目前不支援 -c／--continue。" \
+             "此 hook 記錄不代表 MCP 綁定已成功；若 MCP 拒絕，停止操作並把下列指令交給使用者，" \
+             "不要自行啟動另一個 Claude 或改走 CLI。請在原專案目錄執行。"
+  context += "\n接續指令：#{Shellwords.join(["claude", "--resume", session_id])}"
+end
 note = omos_pending_note
 context = "#{context}\n#{note}" unless note.nil?
 
