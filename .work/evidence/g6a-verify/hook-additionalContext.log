@@ -1,0 +1,12 @@
+===== HOOK 2026-10-05T03:49:06Z src=startup
+omos-personal-memory 已綁定此 session（effective_scope=SELF_ONLY）。寫入一律經 Runtime 治理層。
+Claude Code 接續支援：請使用明確 --resume <原 ID>，目前不支援 -c／--continue。此 hook 記錄不代表 MCP 綁定已成功；若 MCP 拒絕，停止操作並把下列指令交給使用者，不要自行啟動另一個 Claude 或改走 CLI。請在原專案目錄執行。
+接續指令：claude --resume 16abd441-9b71-47db-a860-e2e2b1c5b86d
+===== HOOK 2026-10-05T03:49:12Z src=resume
+omos-personal-memory 已綁定此 session（effective_scope=SELF_ONLY）。寫入一律經 Runtime 治理層。
+Claude Code 接續支援：請使用明確 --resume <原 ID>，目前不支援 -c／--continue。此 hook 記錄不代表 MCP 綁定已成功；若 MCP 拒絕，停止操作並把下列指令交給使用者，不要自行啟動另一個 Claude 或改走 CLI。請在原專案目錄執行。
+接續指令：claude --resume 16abd441-9b71-47db-a860-e2e2b1c5b86d
+===== HOOK 2026-10-05T03:49:47Z src=resume
+omos-personal-memory 已綁定此 session（effective_scope=SELF_ONLY）。寫入一律經 Runtime 治理層。
+Claude Code 接續支援：請使用明確 --resume <原 ID>，目前不支援 -c／--continue。此 hook 記錄不代表 MCP 綁定已成功；若 MCP 拒絕，停止操作並把下列指令交給使用者，不要自行啟動另一個 Claude 或改走 CLI。請在原專案目錄執行。
+接續指令：claude --resume 16abd441-9b71-47db-a860-e2e2b1c5b86d

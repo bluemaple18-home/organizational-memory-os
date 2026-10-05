@@ -180,23 +180,18 @@ module OMOS
 
     # Runtime 的授權閘走這支——只認已交付的 Host。純形狀比對要用
     # binding_shape_bindings，不要圖方便共用這一支。
-    # 把 ownership mode 轉成 visibility scope。
+    # **`visibility_scope_of` 已移除（2026-10-05）。**
     #
-    # 產品的列把 **mode**（`EMPLOYEE_PRIVATE`）寫在 `visibility_scope` 欄位裡，
-    # 而 `visibility_scopes` 的鍵是 `SELF_ONLY` 這一組。契約本身有這個映射：
+    # 它是 A-seam 第一版加的 mode→scope 映射 helper，唯一的呼叫者是
+    # `Runtime#row_readable?`；那條路徑依 K1 裁決撤除之後，它變成
+    # **零呼叫者的 dormant seam** ——正是 Owner 在 B4 §2 否決的那種東西。
     #
-    #   mode_definitions.EMPLOYEE_PRIVATE.visibility_scope        = SELF_ONLY
-    #   mode_definitions.COMPANY_MANAGED_PERSONAL.visibility_scope = EMPLOYEE_AND_POLICY_SYSTEM
-    #   mode_definitions.SHARED_WORK_CONTEXT.visibility_scope      = WORK_CONTEXT_PARTICIPANTS
+    # 映射本身在契約裡（`ownership_visibility_contract.mode_definitions.<mode>
+    # .visibility_scope`），D1～D3 重啟時直接讀契約即可，不需要先留一支沒人用
+    # 的 helper。
     #
-    # **不自己寫對照表**——一律讀契約。已經是 scope 的值原樣回傳，
-    # 兩邊都不認得的回 nil，呼叫端因此 fail closed。
-    def visibility_scope_of(value)
-      return nil if value.nil?
-      return value if spec.dig("ownership_visibility_contract", "visibility_scopes", value)
-
-      spec.dig("ownership_visibility_contract", "mode_definitions", value, "visibility_scope")
-    end
+    # 另見 CARD-VISIBILITY-FIELD-SEMANTICS-CLEANUP：那兩個欄位在契約裡有
+    # **兩套沒對齊的詞彙**，不是單純命名誤導。
 
     def binding_problem(binding)
       BindingShape.binding_problem(binding, runtime_authorization_bindings)
