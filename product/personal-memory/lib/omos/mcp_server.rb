@@ -296,7 +296,92 @@ module OMOS
       end
     end
 
-    TOOLS = [ReadTool, WriteTool, CloseoutTool, CaptureTool].freeze
+    # --- 升格（Owner 裁決 2026-10-05「選 A」）-----------------------------
+    #
+    # 三支工具對應 Owner 定的順序：**先查核 → 展示並問 → 記下答案**。
+    # 刻意分成三支而不是一支「promote」，因為中間那一步必須真的回到使用者
+    # 面前；一支到底的工具會讓模型在同一個 tool call 裡自問自答。
+
+    VerifyTool = Class.new(MCP::Tool) do
+      tool_name "personal_memory_verify"
+      description "對一筆提案跑查核，發出 VerificationReceipt。查核的是證據支撐能否解析，不是內容真偽"
+      input_schema(
+        properties: { "candidate_ref" => { type: "string" } },
+        required: %w[candidate_ref]
+      )
+      define_singleton_method(:call) do |candidate_ref: nil, server_context: nil, **|
+        return MCPServer.refuse_no_binding if MCPServer.binding.nil?
+
+        receipt = MCPServer.runtime.verify_candidate!(
+          candidate_ref: candidate_ref, surface: MCPServer::SURFACE,
+          binding: MCPServer.binding
+        )
+        MCPServer.reply(JSON.generate(receipt))
+      rescue Runtime::Rejected => e
+        MCPServer.rejected(e)
+      end
+    end
+
+    AcceptanceQuestionTool = Class.new(MCP::Tool) do
+      tool_name "personal_memory_acceptance_question"
+      description "取得要逐筆問使用者的那句話與要展示的內容。查核沒 PASS 時拒絕——不得請使用者為未查核的東西背書"
+      input_schema(
+        properties: { "candidate_ref" => { type: "string" },
+                      "verification_receipt_ref" => { type: "string" } },
+        required: %w[candidate_ref verification_receipt_ref]
+      )
+      define_singleton_method(:call) do |candidate_ref: nil, verification_receipt_ref: nil,
+                                         server_context: nil, **|
+        return MCPServer.refuse_no_binding if MCPServer.binding.nil?
+
+        out = MCPServer.runtime.acceptance_question(
+          candidate_ref: candidate_ref, verification_receipt_ref: verification_receipt_ref,
+          surface: MCPServer::SURFACE, binding: MCPServer.binding
+        )
+        MCPServer.reply(JSON.generate(out))
+      rescue Runtime::Rejected => e
+        MCPServer.rejected(e)
+      end
+    end
+
+    AcceptTool = Class.new(MCP::Tool) do
+      tool_name "personal_memory_accept"
+      description "記下使用者對某一筆的明確答覆。decision 必須是 ACCEPTED／DECLINED，answer 要原樣帶使用者說的話；只有 ACCEPTED 會升格成記憶"
+      input_schema(
+        properties: { "candidate_ref" => { type: "string" },
+                      "verification_receipt_ref" => { type: "string" },
+                      "question" => { type: "string" },
+                      "answer" => { type: "string" },
+                      "decision" => { type: "string", enum: %w[ACCEPTED DECLINED] } },
+        required: %w[candidate_ref verification_receipt_ref question answer decision]
+      )
+      define_singleton_method(:call) do |candidate_ref: nil, verification_receipt_ref: nil,
+                                         question: nil, answer: nil, decision: nil,
+                                         server_context: nil, **|
+        return MCPServer.refuse_no_binding if MCPServer.binding.nil?
+
+        # **`decided_by` 由 server 填 USER，不收模型的值。**
+        # 模型能偽造 answer 的文字（那是可稽核而非不可偽造），但它不能
+        # 把一筆標成「AI 決定的」還讓它通過——那個欄位不在 schema 裡。
+        out = MCPServer.runtime.accept_candidate!(
+          candidate_ref: candidate_ref, verification_receipt_ref: verification_receipt_ref,
+          consent: { "decision" => decision, "decided_by" => Acceptance::DECIDED_BY,
+                     "question" => question, "answer" => answer },
+          surface: MCPServer::SURFACE, binding: MCPServer.binding
+        )
+        MCPServer.reply(JSON.generate({
+          "decision" => out[:acceptance]["decision"],
+          "acceptance_ref" => out[:acceptance]["acceptance_ref"],
+          "record_id" => out[:record]&.fetch("record_id", nil),
+          "promoted" => !out[:record].nil?
+        }))
+      rescue Runtime::Rejected => e
+        MCPServer.rejected(e)
+      end
+    end
+
+    TOOLS = [ReadTool, WriteTool, CloseoutTool, CaptureTool,
+             VerifyTool, AcceptanceQuestionTool, AcceptTool].freeze
 
     # install receipt 的 personal_identity。**模型不經手**：它讀不到這個檔案，
     # 也沒有欄位可以填（ReadTool 的 schema 是空的）。

@@ -103,8 +103,15 @@ Dir.mktmpdir("omos-3b") do |dir|
 
   tools = client.rpc("tools/list")
   names = (tools&.dig("result", "tools") || []).map { |t| t["name"] }.sort
-  C.check("tools/list 暴露四個 tool（含 capture）", names.inspect,
-        names == %w[personal_memory_capture personal_memory_closeout personal_memory_read personal_memory_write])
+  # **逐一列舉，不用「至少包含」。** 工具清單是模型能碰到的全部表面，
+  # 多一支就是多一條授權路徑，所以這條斷言的價值在於「變多時一定要有人
+  # 明確改它」。2026-10-05 升格三支（verify／acceptance_question／accept）
+  # 就是這樣被擋下來、再明確放進期望值的。
+  C.check("tools/list 暴露七個 tool（含 capture 與升格三支）", names.inspect,
+        names == %w[personal_memory_accept personal_memory_acceptance_question
+                    personal_memory_capture personal_memory_closeout
+                    personal_memory_read personal_memory_verify
+                    personal_memory_write])
 
   # binding 不再是 tool 參數——模型連提供的欄位都沒有。
   write_schema = (tools&.dig("result", "tools") || []).find { |t| t["name"] == "personal_memory_write" }
@@ -174,7 +181,10 @@ Dir.mktmpdir("omos-3b") do |dir|
   codex_tools = codex_client.rpc("tools/list")
   codex_names = (codex_tools&.dig("result", "tools") || []).map { |t| t["name"] }.sort
   C.check("Codex 額外暴露 SessionStart bind tool", codex_names.inspect,
-          codex_names == %w[personal_memory_bind_session personal_memory_capture personal_memory_closeout personal_memory_read personal_memory_write])
+          codex_names == %w[personal_memory_accept personal_memory_acceptance_question
+                            personal_memory_bind_session personal_memory_capture
+                            personal_memory_closeout personal_memory_read
+                            personal_memory_verify personal_memory_write])
 
   pre_bind = codex_client.read
   C.check("Codex bind 前 read fail closed", pre_bind.is_a?(Hash) ? pre_bind["code"] : pre_bind.to_s,

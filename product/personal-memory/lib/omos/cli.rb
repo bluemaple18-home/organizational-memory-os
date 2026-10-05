@@ -84,6 +84,7 @@ module OMOS
       when "read"     then cmd_read(store_path, out)
       when "closeout" then cmd_closeout(store_path, opts, out)
       when "journal"  then cmd_journal(store_path, out)
+      when "promote"  then cmd_promote(store_path, argv, opts, out, err)
       when "install"   then cmd_install(opts, out, err)
       when "setup"     then cmd_setup(store_path, opts, out, err)
       when "uninstall" then cmd_uninstall(opts, out, err)
@@ -139,6 +140,9 @@ module OMOS
         o.on("--period W") { |v| opts[:period] = v }
         o.on("--item PAIR") { |v| (opts[:items] ||= []) << v }
         o.on("--dispositions FILE") { |v| opts[:dispositions] = v }
+        o.on("--candidate REF") { |v| opts[:candidate] = v }
+        o.on("--receipt REF") { |v| opts[:receipt] = v }
+        o.on("--answer TEXT") { |v| opts[:answer] = v }
       end.parse!(argv)
       opts
     end
@@ -774,6 +778,68 @@ module OMOS
       out.puts "  WARN = 這一項在這台機器上無法觀測，不等於健康也不等於失敗。" unless warned.empty?
       print_report(home, results, warned, failed, out) if opts[:report]
       failed.empty? ? 0 : 1
+    end
+
+    # 升格（Owner 裁決 2026-10-05「選 A」）。
+    #
+    # 給 Owner 在沙箱裡驗收用。對話裡真正會用的是 MCP 的三支工具；這邊刻意
+    # 保持同樣的三步，**不提供一步到底的 promote**——一步到底就沒有「回到
+    # 使用者面前問」那一步，而那一步正是整張卡的重點。
+    def cmd_promote(path, argv, opts, out, err)
+      case argv.shift
+      when "verify"  then promote_verify(path, opts, out)
+      when "ask"     then promote_ask(path, opts, out)
+      when "accept"  then promote_answer(path, opts, out, Acceptance::ACCEPTED)
+      when "decline" then promote_answer(path, opts, out, Acceptance::DECLINED)
+      else
+        err.puts "用法：promote verify|ask|accept|decline --candidate <ref> " \
+                 "[--receipt <ref>] [--answer <你的話>]"
+        1
+      end
+    end
+
+    def promote_verify(path, opts, out)
+      with_runtime(path, opts) do |rt|
+        r = rt.verify_candidate!(candidate_ref: opts[:candidate], surface: surface)
+        out.puts "查核 #{r["verification_status"]}"
+        out.puts "receipt #{r["receipt_id"]}"
+        r["checks"].each { |c| out.puts "  #{c["outcome"]}  #{c["check_id"]}  #{c["detail"]}" }
+      end
+      nil
+    end
+
+    def promote_ask(path, opts, out)
+      with_runtime(path, opts) do |rt|
+        q = rt.acceptance_question(candidate_ref: opts[:candidate],
+                                   verification_receipt_ref: opts[:receipt], surface: surface)
+        out.puts "要採納的內容："
+        out.puts q["content"].to_s.lines.map { |l| "  #{l}" }.join
+        out.puts
+        out.puts q["question"]
+      end
+      nil
+    end
+
+    # `decided_by` 由這裡填 USER——它是 CLI，操作的人就是使用者本人。
+    # 模型走的是 MCP 那條路，同樣收不到這個欄位。
+    def promote_answer(path, opts, out, decision)
+      with_runtime(path, opts) do |rt|
+        q = rt.acceptance_question(candidate_ref: opts[:candidate],
+                                   verification_receipt_ref: opts[:receipt], surface: surface)
+        res = rt.accept_candidate!(
+          candidate_ref: opts[:candidate], verification_receipt_ref: opts[:receipt],
+          consent: { "decision" => decision, "decided_by" => Acceptance::DECIDED_BY,
+                     "question" => q["question"], "answer" => opts[:answer].to_s },
+          surface: surface
+        )
+        out.puts "已記下：#{res[:acceptance]["decision"]}　你的回答：#{res[:acceptance]["answer"]}"
+        if res[:record]
+          out.puts "已升格成記憶：#{res[:record]["record_id"]}"
+        else
+          out.puts "保留為提案（未同意升格）"
+        end
+      end
+      nil
     end
 
     def cmd_journal(path, out)

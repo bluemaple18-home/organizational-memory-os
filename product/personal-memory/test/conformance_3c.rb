@@ -4632,8 +4632,12 @@ Dir.mktmpdir("omos-3c-a-skill") do |dir|
           !skill.match?(/^\s*(permissions|allowed-tools|authority)\s*:/i))
   # MCP 工具清單不得因為加了 Skill 而變多
   tools = File.read(File.join(root, "lib/omos/mcp_server.rb"))[/TOOLS = \[[^\]]*\]/].to_s
-  C.check("加 Skill 沒有擴張 MCP 工具清單", tools,
-          tools == "TOOLS = [ReadTool, WriteTool, CloseoutTool, CaptureTool]")
+  # 這條守的是「加 Skill 不得順手加工具」。升格那三支是另一張卡明確加的，
+  # 所以期望值跟著改——但仍然是逐一列舉，下一個偷加的人還是會被擋。
+  C.check("加 Skill 沒有擴張 MCP 工具清單", tools.gsub(/\s+/, " "),
+          tools.gsub(/\s+/, " ") ==
+            "TOOLS = [ReadTool, WriteTool, CloseoutTool, CaptureTool, " \
+            "VerifyTool, AcceptanceQuestionTool, AcceptTool]")
 
   # Skill 要跟著裝進 ~/.omos，否則刪掉解壓資料夾之後就不見了
   C.check("skills 在 PAYLOAD_ENTRIES 裡（會跟著安裝）",
