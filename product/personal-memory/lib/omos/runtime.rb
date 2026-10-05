@@ -17,6 +17,7 @@ require_relative "contract"
 require_relative "presence"
 require_relative "interview"
 require_relative "verification"
+require_relative "acceptance"
 require_relative "store"
 
 module OMOS
@@ -392,6 +393,215 @@ module OMOS
               end
         hit ? [true, "envelope 解析到"] : [false, "在 #{File.basename(dir)}/ 找不到對應 envelope"]
       end
+    end
+
+    # --- 你確認 ＋ 轉換（A6 ＋ A4，Owner 裁決 2026-10-05「選 A」）---------
+
+    RECORD_KIND = "PersonalMemoryRecord"
+    ACCEPTANCE_CALLER_ISSUED = "PMR_ACCEPTANCE_RECEIPT_CALLER_ISSUED"
+    ACCEPTANCE_NOT_GIVEN = "PMR_ACCEPTANCE_NOT_GIVEN"
+    RECORD_GATE_UNSATISFIED = "PMR_RECORD_CREATION_GATE_UNSATISFIED"
+
+    def reject_caller_issued_acceptance!
+      raise Rejected.new(ACCEPTANCE_CALLER_ISSUED,
+                         "AcceptanceReceipt 只能由 Runtime 的確認路徑發行；" \
+                         "issued_by 不得由呼叫端提供")
+    end
+
+    # 要問使用者的那句話。**AI 先查核、展示內容，才問**（Owner 的 S9 順序）。
+    #
+    # 這支會先解析查核憑證：查核沒 PASS 就連問都不該問，否則等於請使用者
+    # 為一個還沒查核過的東西背書。
+    def acceptance_question(candidate_ref:, verification_receipt_ref:, surface:, binding: nil)
+      rows = read_rows(surface: surface, binding: binding)
+      candidate = candidate_row!(rows, candidate_ref)[:resource]
+      receipt = verification_row!(rows, verification_receipt_ref, candidate)
+
+      unless receipt["verification_status"] == "PASS"
+        raise Rejected.new("PMR_VERIFICATION_NOT_PASSED",
+                           "查核結果是 #{receipt["verification_status"]}，不得請使用者確認升格")
+      end
+
+      { "question" => Acceptance.question_for(candidate),
+        "candidate_ref" => candidate["candidate_id"],
+        "verification_receipt_ref" => receipt["receipt_id"],
+        # 展示給使用者看的內容本身——「展示要採納的內容」那一步。
+        "content" => candidate.dig("content", "statement_or_structured_content"),
+        "memory_kind" => candidate["memory_kind"],
+        "checks" => receipt["checks"] }
+    end
+
+    # 使用者答覆之後。**明確同意才升格。**
+    #
+    # 回傳 `{ acceptance:, record: }`；拒絕或未同意時 `record` 是 nil，
+    # 而 candidate 原封不動留在 store 裡當提案——Owner 的
+    # 「沒回答或拒絕，就保留為提案」在這裡是結構性的：
+    # 沒有任何一條路徑會在 decision != ACCEPTED 時產生 Record。
+    def accept_candidate!(candidate_ref:, verification_receipt_ref:, consent:,
+                          surface:, binding: nil)
+      authorize!(surface, binding)
+      rows = read_rows(surface: surface, binding: binding)
+      candidate = candidate_row!(rows, candidate_ref)[:resource]
+      receipt = verification_row!(rows, verification_receipt_ref, candidate)
+
+      problem = Acceptance.problem(consent, candidate: candidate)
+      raise Rejected.new(ACCEPTANCE_NOT_GIVEN, problem) unless problem.nil?
+
+      acceptance = {
+        "acceptance_ref" => EvidenceSnapshot.acceptance_receipt_ref(
+          EvidenceSnapshot.digest_of(JSON.generate(
+            [candidate["candidate_id"], receipt["receipt_id"],
+             consent["decision"], consent["answer"]]
+          ))
+        ),
+        "tenant_id" => candidate["tenant_id"],
+        "employee_owner_ref" => candidate["employee_owner_ref"],
+        "subject_candidate_ref" => candidate["candidate_id"],
+        "verification_receipt_ref" => receipt["receipt_id"],
+        "question" => consent["question"],
+        "answer" => consent["answer"],
+        "decided_by" => Acceptance::DECIDED_BY,
+        "decision" => consent["decision"],
+        "issued_by" => SURFACES.fetch(surface, surface.to_s),
+        "issued_at" => now
+      }
+
+      self_check = Acceptance.receipt_problem(acceptance, candidate: candidate,
+                                                          verification_receipt: receipt)
+      raise Rejected.new("PMR_ACCEPTANCE_RECEIPT_SELF_INCONSISTENT", self_check) unless self_check.nil?
+
+      insert_row!(kind: Acceptance::KIND, resource: acceptance,
+                  idempotency_key: "accept:#{acceptance["acceptance_ref"]}",
+                  surface: surface, binding: binding)
+
+      # **拒絕也留痕，但不升格。** 留痕是因為「問過了、被拒了」本身是事實；
+      # 不升格是因為 decision 不是 ACCEPTED。
+      return { acceptance: acceptance, record: nil } unless Acceptance.accepted?(consent)
+
+      record = materialize_record!(candidate: candidate, verification: receipt,
+                                   acceptance: acceptance, surface: surface, binding: binding)
+      { acceptance: acceptance, record: record }
+    end
+
+    private def candidate_row!(rows, ref)
+      row = rows.find { |r| r[:row_id] == ref && r[:kind] == Verification::SUBJECT_KIND }
+      raise Rejected.new(CANDIDATE_UNKNOWN, ref.to_s) if row.nil?
+
+      row
+    end
+
+    private def verification_row!(rows, ref, candidate)
+      row = rows.find { |r| r[:row_id] == ref && r[:kind] == Verification::KIND }
+      raise Rejected.new("PMR_VERIFICATION_RECEIPT_UNKNOWN", ref.to_s) if row.nil?
+
+      problem = Verification.receipt_problem(row[:resource], candidate: candidate)
+      raise Rejected.new("PMR_VERIFICATION_RECEIPT_NOT_FOR_SUBJECT", problem) unless problem.nil?
+
+      row[:resource]
+    end
+
+    # 唯一一條建立 Record 的路徑。**private**，而且只有 `accept_candidate!`
+    # 呼叫得到；generic write 仍然一律被 `materialize_record` 擋死。
+    #
+    # Record 要自己的 support link：契約的 `validate_support_refs` 要求
+    # link 的 `target_ref` 等於它支撐那一列的 id，所以不能沿用 candidate 的。
+    # 新 link 把 evidence／anchor 原樣帶過來——證據沒變，只是多一個被支撐者。
+    private def materialize_record!(candidate:, verification:, acceptance:, surface:, binding:)
+      digest = EvidenceSnapshot.digest_of(JSON.generate(
+        [candidate["candidate_id"], verification["receipt_id"], acceptance["acceptance_ref"]]
+      ))
+      record_id = EvidenceSnapshot.record_ref(digest)
+
+      links = rows_for_links(surface: surface, binding: binding, candidate: candidate)
+      new_link_refs = links.map do |link|
+        copy = link.merge(
+          "link_id" => EvidenceSnapshot.link_ref(
+            EvidenceSnapshot.digest_of("#{record_id}:#{link["link_id"]}")
+          ),
+          "target_ref" => record_id
+        )
+        insert_row!(kind: Verification::LINK_KIND, resource: copy,
+                    idempotency_key: "record-link:#{copy["link_id"]}",
+                    surface: surface, binding: binding)
+        copy["link_id"]
+      end
+
+      record = build_record(candidate: candidate, verification: verification,
+                            acceptance: acceptance, record_id: record_id,
+                            support_link_refs: new_link_refs)
+
+      insert_row!(kind: RECORD_KIND, resource: record,
+                  idempotency_key: "record:#{record_id}",
+                  surface: surface, binding: binding)
+      record
+    end
+
+    private def rows_for_links(surface:, binding:, candidate:)
+      read_rows(surface: surface, binding: binding)
+        .select { |r| r[:kind] == Verification::LINK_KIND }
+        .map { |r| r[:resource] }
+        .select { |l| l.is_a?(Hash) && l["target_ref"] == candidate["candidate_id"] }
+    end
+
+    # Record 的本體。
+    #
+    # `candidate_snapshot` 是**materializer 依它解析到的憑證斷言的狀態**，
+    # 不是去改 candidate 那一列。append-only 的 store 裡，candidate 列上的
+    # `candidate_status` 是建立當時的事實；「現在被接受了」這件事由憑證鏈
+    # 表達，snapshot 把那個結論記在 Record 上。
+    #
+    # governance 的 ownership_mode／visibility_scope **原樣沿用 candidate**。
+    # 那兩個值目前用的是 fixture 那一套詞彙（EMPLOYEE_OWNED／EMPLOYEE_PRIVATE）
+    # 而不是 ownership_visibility_contract 那一套——那是
+    # CARD-VISIBILITY-FIELD-SEMANTICS-CLEANUP 待 Owner 裁決的事，
+    # **本卡不順手改**，否則新舊列會用兩套不同的值。
+    private def build_record(candidate:, verification:, acceptance:, record_id:,
+                             support_link_refs:)
+      g = candidate["governance"] || {}
+      created = now
+      # review_due_at 用產品既有的週期推導，不自己發明 cadence。
+      next_period = ReviewQueue.period_for(Time.now.utc + (7 * 24 * 60 * 60))
+
+      { "record_id" => record_id,
+        "tenant_id" => candidate["tenant_id"],
+        "employee_owner_ref" => candidate["employee_owner_ref"],
+        "origin_candidate_ref" => candidate["candidate_id"],
+        "memory_kind" => candidate["memory_kind"],
+        "content" => candidate["content"],
+        "applicability" => candidate["applicability"],
+        "validity_interval" => candidate["validity_interval"],
+        "support_link_refs" => support_link_refs,
+        "provenance" => candidate["provenance"],
+        "candidate_snapshot" => {
+          "candidate_status" => "ACCEPTED_FOR_RECORD",
+          "verification_status" => verification["verification_status"],
+          "acceptance_status" => "ACCEPTED"
+        },
+        "governance" => {
+          "ownership_mode" => g["ownership_mode"],
+          "visibility_scope" => g["visibility_scope"],
+          "sensitivity" => g["sensitivity"],
+          "acl_ref" => g["acl_ref"],
+          "verification_status" => verification["verification_status"],
+          "acceptance_status" => "ACCEPTED",
+          "verification_receipt_ref" => verification["receipt_id"],
+          "personal_acceptance_ref" => acceptance["acceptance_ref"],
+          # freshness 記的是**最後一次查核的時刻**——事實，不是新詞彙。
+          "freshness" => verification["issued_at"],
+          "review_due_at" => next_period[:scheduled_anchor_at],
+          "conflict_refs" => [],
+          # 新列沒有前身。必填欄位不能是 nil（通用檢查把 nil 視為缺），
+          # 所以用空陣列表達「沒有」，與同組的 conflict_refs 同形。
+          "supersedes" => [],
+          "superseded_by" => [],
+          # 上游 permission-retention-deletion 的五個值之一，新列是 RETAINED。
+          "retention_state" => "RETAINED"
+        },
+        "chronology" => {
+          "created_at" => created,
+          "effective_from" => candidate.dig("validity_interval", "effective_from") || created
+        },
+        "record_status" => "ACTIVE" }
     end
 
     # --- closeout --------------------------------------------------------

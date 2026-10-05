@@ -147,10 +147,21 @@ module OMOS
       handled = dispositioned_refs(runtime, period[:id])
       anchor = Time.parse(period[:scheduled_anchor_at])
 
+      # 已經升格成 Record 的 candidate 不再提案。
+      #
+      # store 是 append-only，所以 candidate 那一列的 `candidate_status` 永遠
+      # 是**建立當時**的 PROPOSED——升格不會、也不該回去改它。於是「現在被
+      # 接受了」這件事要從 Record 的 `origin_candidate_ref` 反查，否則同一筆
+      # 會每週被重複問，使用者同意過也沒用。
+      promoted = rows.select { |r| r[:kind] == "PersonalMemoryRecord" }
+                     .filter_map { |r| r[:resource]["origin_candidate_ref"] }
+                     .to_set
+
       items = rows.select { |r| r[:kind] == "PersonalMemoryCandidate" }.filter_map do |r|
         res = r[:resource]
         next unless res["candidate_status"] == "PROPOSED"
         next if handled.include?(r[:row_id])
+        next if promoted.include?(r[:row_id])
 
         created = parse_time(res.dig("chronology", "created_at"))
         next if created.nil? || created > anchor

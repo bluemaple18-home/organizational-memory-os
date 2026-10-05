@@ -78,6 +78,8 @@ module PersonalMemoryResourceEvaluator
       resource["set_id"]
     when "VerificationReceipt"
       resource["receipt_id"]
+    when "AcceptanceReceipt"
+      resource["acceptance_ref"]
     end
   end
 
@@ -272,6 +274,8 @@ module PersonalMemoryResourceEvaluator
       assert(allowed_resolution_statuses.include?(resource["resolution_status"]), "MemoryConflictSet resolution_status 不合法", failures)
     when "VerificationReceipt"
       validate_verification_receipt(spec, indexes, resource, failures)
+    when "AcceptanceReceipt"
+      validate_acceptance_receipt(spec, indexes, resource, failures)
     else
       assert(false, "未知 resource_type #{type}", failures)
     end
@@ -344,6 +348,72 @@ module PersonalMemoryResourceEvaluator
     %w[model_confidence confidence model_score].each do |field|
       assert(!resource.key?(field),
              "#{type} 不得帶 #{field}：模型信心值不是查核", failures)
+    end
+  end
+
+  # AcceptanceReceipt（Owner 裁決 2026-10-05「選 A」的確認那一刀）。
+  #
+  # 這支守的是 Owner 那三句話裡最硬的一條：**「開始回顧」「保存問答」
+  # 「完成關帳」都不等於同意升格。** 做法不是去偵測那些事件有沒有被誤用，
+  # 而是要求 receipt 自己帶齊「問了什麼、誰答的、答了什麼、對應哪一筆、
+  # 依據哪張查核憑證」——那五件事湊不出來，就產生不了 receipt。
+  #
+  # decided_by 必須是 USER：這個欄位是「模型決定要記住」與「員工同意記住」
+  # 之間唯一的分界線。
+  def validate_acceptance_receipt(spec, indexes, resource, failures)
+    type = "AcceptanceReceipt"
+    contract = spec.fetch("personal_memory_resource_contracts")
+                   .fetch("resources").fetch(type)
+
+    assert(allowed_resource_ref?(resource["acceptance_ref"], "acceptance-receipt"),
+           "#{type} acceptance_ref 必須是 urn:omos:personal-memory:acceptance-receipt:<uuid>",
+           failures)
+
+    assert(resource["decided_by"] == "USER",
+           "#{type} decided_by 必須是 USER，收到 #{resource["decided_by"].inspect}" \
+           "（AI 不得代替使用者同意）", failures)
+
+    assert(contract.fetch("decision_allowed").include?(resource["decision"]),
+           "#{type} decision=#{resource["decision"].inspect} 不在契約列舉內", failures)
+
+    %w[question answer].each do |field|
+      assert(present?(resource[field]), "#{type} #{field} 必須是非空字串", failures)
+    end
+
+    subject_ref = resource["subject_candidate_ref"]
+    subject = indexes[:resources][subject_ref]
+    if subject.nil?
+      assert(false, "#{type} subject_candidate_ref 解析不到任何已存在的資源", failures)
+    else
+      assert(subject[:type] == "PersonalMemoryCandidate",
+             "#{type} subject_candidate_ref 必須指向 PersonalMemoryCandidate，" \
+             "實際是 #{subject[:type]}", failures)
+      candidate = subject[:resource] || {}
+      assert(candidate["tenant_id"] == resource["tenant_id"],
+             "#{type} tenant_id 與 subject candidate 不符", failures)
+      assert(candidate["employee_owner_ref"] == resource["employee_owner_ref"],
+             "#{type} employee_owner_ref 與 subject candidate 不符", failures)
+      # 逐筆同意：問句必須指名這一筆。一句通用問話加一個「好」，
+      # 可以被記到任何一筆上——那就不是逐筆了。
+      assert(resource["question"].to_s.include?(subject_ref.to_s),
+             "#{type} question 必須指名 subject candidate，否則無法證明使用者" \
+             "同意的是哪一筆", failures)
+    end
+
+    # 查核憑證必須解析得到、是同一筆的、而且 PASS。
+    vref = resource["verification_receipt_ref"]
+    verification = indexes[:resources][vref]
+    if verification.nil?
+      assert(false, "#{type} verification_receipt_ref 解析不到任何已存在的資源", failures)
+    else
+      assert(verification[:type] == "VerificationReceipt",
+             "#{type} verification_receipt_ref 必須指向 VerificationReceipt，" \
+             "實際是 #{verification[:type]}", failures)
+      vr = verification[:resource] || {}
+      assert(vr["subject_candidate_ref"] == subject_ref,
+             "#{type} 引用的查核憑證是為另一筆 candidate 發的（重放）", failures)
+      assert(vr["verification_status"] == "PASS",
+             "#{type} 引用的查核憑證不是 PASS，不得據以同意升格", failures)
     end
   end
 

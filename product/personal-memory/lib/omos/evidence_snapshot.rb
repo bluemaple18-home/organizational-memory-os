@@ -235,5 +235,11 @@ module OMOS
     # 都多一列內容完全相同的 receipt」。
     def verification_receipt_ref(digest) =
       "urn:omos:personal-memory:verification-receipt:#{deterministic_uuid(digest, "verification-receipt")}"
+
+    def acceptance_receipt_ref(digest) =
+      "urn:omos:personal-memory:acceptance-receipt:#{deterministic_uuid(digest, "acceptance-receipt")}"
+
+    def record_ref(digest) =
+      "urn:omos:personal-memory:record:#{deterministic_uuid(digest, "record")}"
   end
 end

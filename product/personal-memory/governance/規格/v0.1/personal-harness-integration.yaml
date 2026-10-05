@@ -804,6 +804,7 @@ personal_memory_resource_contracts:
       MemorySupportLink: urn:omos:personal-memory:support-link:{uuidv7}
       MemoryConflictSet: urn:omos:personal-memory:conflict-set:{uuidv7}
       VerificationReceipt: urn:omos:personal-memory:verification-receipt:{uuidv7}
+      AcceptanceReceipt: urn:omos:personal-memory:acceptance-receipt:{uuidv7}
     candidate_not_record_rule: >-
       A PersonalMemoryCandidate is a durable-memory proposal only; it cannot
       become an accepted PersonalMemoryRecord by status, confidence, or label
@@ -1130,6 +1131,77 @@ personal_memory_resource_contracts:
         - empty_checks
         - model_confidence_as_verification
         - receipt_update_in_place
+    AcceptanceReceipt:
+      purpose: >-
+        Immutable record of one authority decision: the employee was shown a
+        specific candidate and explicitly agreed, in their own words, to take
+        it into their memory. Realization in the personal store of the
+        AcceptanceReceipt kind that contract_registry.reuse_existing adopts
+        from the STD-00 vocabulary freeze ("immutable receipt", "Authority
+        decision"). The kind stays upstream; only how it is realized as a row
+        in this store is defined here.
+      identity_kind: PERSONAL_MEMORY_ACCEPTANCE_RECEIPT
+      required_fields:
+        - acceptance_ref
+        - tenant_id
+        - employee_owner_ref
+        - subject_candidate_ref
+        - verification_receipt_ref
+        - question
+        - answer
+        - decided_by
+        - decision
+        - issued_by
+        - issued_at
+      decision_allowed:
+        - ACCEPTED
+        - DECLINED
+      decided_by_rule: >-
+        Must be USER. An acceptance receipt records the employee's own
+        decision; a receipt marked AI, or any value other than USER, is
+        rejected. This is the field that keeps "the model decided to remember
+        this" from being recorded as "the employee agreed to remember this".
+      question_and_answer_rule: >-
+        Both are required non-empty strings, and the question must name the
+        subject candidate so the receipt shows what was actually put to the
+        employee. A receipt carrying a generic prompt with no subject is not
+        evidence that this candidate was the one agreed to.
+      per_candidate_rule: >-
+        One receipt covers exactly one candidate. Asking once about a batch and
+        recording that answer against several candidates is forbidden: the
+        employee's agreement is per item, matching the Owner ruling of
+        2026-10-05 that each item is asked about separately.
+      not_derivable_from_rule: >-
+        None of starting a review, saving the review interview, or completing a
+        weekly closeout may produce or imply an AcceptanceReceipt. Those record
+        that a review happened, not that the employee agreed to promote any
+        particular candidate. A promotion that cannot name its own
+        AcceptanceReceipt has no acceptance, and an unanswered or declined
+        question leaves the candidate as a proposal.
+      issued_by_rule: >-
+        Must be the runtime surface that recorded the decision; a
+        caller-supplied issued_by is rejected for the same reason as on
+        VerificationReceipt.
+      immutability_rule: >-
+        Receipts are append-only and never updated, superseded or invalidated
+        in place, matching the STD-00 entry that marks AcceptanceReceipt as an
+        immutable receipt with no supersession. A changed decision is recorded
+        as a new receipt against the candidate reached by the next transition,
+        never by rewriting the earlier answer.
+      creation_gate:
+        required:
+          - subject_candidate_ref resolves to a stored PersonalMemoryCandidate
+          - verification_receipt_ref resolves to a VerificationReceipt for that same candidate
+          - that verification receipt carries verification_status PASS
+          - decided_by is USER
+          - decision is ACCEPTED or DECLINED
+          - question and answer are non-empty
+      forbidden:
+        - caller_supplied_issued_by
+        - decided_by_AI
+        - shared_answer_across_candidates
+        - derived_from_closeout_completion
+        - derived_from_interview_save
 
 personal_memory_record_minimum:
   identity:
@@ -2239,6 +2311,7 @@ personal_memory_runtime:
       MemorySupportLink: link_id
       MemoryConflictSet: set_id
       VerificationReceipt: receipt_id
+      AcceptanceReceipt: acceptance_ref
     identity_fields_rule: >-
       Each declared identity field must itself appear in that kind's
       required_fields in personal_memory_resource_contracts. This block names
