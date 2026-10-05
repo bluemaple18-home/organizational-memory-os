@@ -1,6 +1,6 @@
 ---
 id: PERSONAL-EFFECTIVE-STATE-PROJECTION-20261005
-status: OPEN
+status: DONE（2026-10-05，與召回同一輪做掉；待 review）
 type: implementation
 lane: single（CC 做全部，GPT review）
 traces: 升格卡 review 的 P2（reviewer 2026-10-05）

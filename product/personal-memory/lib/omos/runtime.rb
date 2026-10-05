@@ -22,6 +22,7 @@ require_relative "acceptance"
 # 但這裡原本沒 require 它。測試先 require 了 review_queue，於是遮住正式入口
 # （MCP／CLI 載入鏈）會 NameError 崩潰的問題。又是一次「測試替產品補了依賴」。
 require_relative "review_queue"
+require_relative "recall"
 require_relative "store"
 
 module OMOS
@@ -758,6 +759,27 @@ module OMOS
           "effective_from" => candidate.dig("validity_interval", "effective_from") || created
         },
         "record_status" => "ACTIVE" }
+    end
+
+    # --- 召回（SSP-292）--------------------------------------------------
+
+    RECALL_REQUEST_INVALID = "PMR_RECALL_REQUEST_INVALID"
+
+    # 依 intent 把相關的記憶叫出來，回一個 MemoryContextPack。
+    #
+    # Runtime 這邊**只做三件事**：授權、讀列、把列交給 `Recall`。組 pack 的
+    # 邏輯全在那個純函式模組裡，所以它不可能繞過這裡的授權，也能被單獨測。
+    #
+    # 注意這支**不新增讀取權限**：它走的是既有的 `read_rows`（因此有
+    # `STORE_READ` 留痕），然後在那批列上做權限決定與有界選取。它的價值是
+    # **收窄**，不是打開——取代「撈全部再讓模型自己挑」那條契約禁止的形狀。
+    def recall(request:, surface:, binding: nil)
+      problem = Recall.request_problem(request)
+      raise Rejected.new(RECALL_REQUEST_INVALID, problem) unless problem.nil?
+
+      rows = read_rows(surface: surface, binding: binding)
+      Recall.build_pack(request: request, rows: rows, now: Time.now.utc,
+                        required_fields: Contract.recall_pack_required_fields)
     end
 
     # --- closeout --------------------------------------------------------

@@ -85,6 +85,7 @@ module OMOS
       when "closeout" then cmd_closeout(store_path, opts, out)
       when "journal"  then cmd_journal(store_path, out)
       when "promote"  then cmd_promote(store_path, argv, opts, out, err)
+      when "recall"   then cmd_recall(store_path, opts, out, err)
       when "install"   then cmd_install(opts, out, err)
       when "setup"     then cmd_setup(store_path, opts, out, err)
       when "uninstall" then cmd_uninstall(opts, out, err)
@@ -143,6 +144,8 @@ module OMOS
         o.on("--candidate REF") { |v| opts[:candidate] = v }
         o.on("--receipt REF") { |v| opts[:receipt] = v }
         o.on("--answer TEXT") { |v| opts[:answer] = v }
+        o.on("--intent TEXT") { |v| opts[:intent] = v }
+        o.on("--budget N", Integer) { |v| opts[:budget] = v }
       end.parse!(argv)
       opts
     end
@@ -267,7 +270,10 @@ module OMOS
           out.puts "inbox 是空的（尚未匯入任何檔案）"
         else
           entries.each do |e|
-            out.puts "#{e["content_sha256"][0, 12]}  #{e["candidate_status"]}"
+            # 顯示**現況**，不是建立當時的值。`candidate_status` 在
+            # append-only 的 store 裡永遠是 PROPOSED（reviewer 的 P2）。
+            out.puts "#{e["content_sha256"][0, 12]}  #{e["effective_state"]}"
+            out.puts "  狀態:     #{e["standing"]}"
             out.puts "  檔案:     #{e["original_filename"]}（#{e["captured_at"]}）"
             out.puts "  memory_kind: #{e["memory_kind"] || "—"}"
             out.puts "  evidence 可驗證: #{e["evidence_verifiable"] ? "是" : "否"}"
@@ -838,6 +844,47 @@ module OMOS
         else
           out.puts "保留為提案（未同意升格）"
         end
+      end
+      nil
+    end
+
+    # 召回。給 Owner 自己驗；對話裡用的是 MCP 的 personal_memory_recall。
+    def cmd_recall(path, opts, out, err)
+      if opts[:intent].to_s.strip.empty?
+        err.puts "用法：recall --intent \"你想問的事\" [--budget 4000]"
+        return 1
+      end
+
+      with_runtime(path, opts) do |rt|
+        # 身分解析沿用 import 那一支（explicit > receipt > fail closed），
+        # 不另寫一套——否則兩條路對「我是誰」會有兩種答案。
+        owner_ref, tenant_id = import_identity(opts, err)
+        return 1 if owner_ref.nil?
+
+        identity = { "employee_owner_ref" => owner_ref, "tenant_id" => tenant_id }
+
+        pack = rt.recall(
+          request: { "intent" => opts[:intent],
+                     "requester_identity" => identity,
+                     "requester_scope" => "EMPLOYEE_PRIVATE",
+                     "ownership_mode" => "EMPLOYEE_OWNED",
+                     "visibility_scope" => "EMPLOYEE_PRIVATE",
+                     "context_budget" => opts[:budget] || 4000 },
+          surface: surface
+        )
+
+        if pack["selected_memories"].empty?
+          out.puts "沒有相關的記憶。"
+        else
+          pack["selected_memories"].each do |m|
+            out.puts "#{m["standing"]}（#{m["memory_kind"]}）"
+            out.puts m["content"].to_s.lines.map { |l| "  #{l}" }.join
+            out.puts "  最後查核: #{m["freshness"]}#{m["stale"] ? "（已過複查期限）" : ""}"
+            out.puts
+          end
+        end
+        pack["omitted_or_gap_notice"].each { |n| out.puts "※ #{n["detail"]}" }
+        out.puts "（用了 #{pack["budget_usage"]["used"]}／#{pack["budget_usage"]["limit"]} 字元）"
       end
       nil
     end

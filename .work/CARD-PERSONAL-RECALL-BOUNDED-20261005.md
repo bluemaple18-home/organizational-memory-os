@@ -1,6 +1,6 @@
 ---
 id: PERSONAL-RECALL-BOUNDED-20261005
-status: OPEN
+status: DONE（2026-10-05；待 review）
 type: implementation
 lane: A
 mainline: CC
@@ -33,25 +33,26 @@ SSP-292 root question：「不存在 search-all-then-prompt-guard 路徑」
 今天 store 裡只有 1 筆，所以看不出問題。**到 500 筆時，這條路同時是
 context budget 災難和契約違反。**
 
-## ⚠️ 必須先講清楚：現在「叫得出來」的只有兩種東西
+## ⚠️ 2026-10-05 下午更正：前提變了
+
+本卡上午寫的時候，`PersonalMemoryRecord` 不可能存在（`materialize_record`
+永遠 raise），所以原本寫「召回回傳的是提案與你自己說過的話」。
+
+**升格卡（`CARD-PERSONAL-PROMOTION-TO-RECORD-20261005`）已 GO，Record 現在
+真的會產生。** 所以召回的對象是三種，而且必須分得清楚：
 
 ```
-PersonalMemoryRecord   **不可能存在** —— materialize_record 永遠 raise
-                       PMR_RECORD_MATERIALIZATION_UNAVAILABLE（fail-closed，
-                       A3/A4/A5 DEFERRED D6），所以沒有任何「已驗證的記憶」
-PersonalMemoryCandidate  提案（未驗證、未驗收）
-closeouts.interview      使用者自己回答過的話
+PersonalMemoryRecord      已查核、你已明確同意 → **真正的記憶**
+PersonalMemoryCandidate   提案，未驗證未驗收 → 可召回但必須標示
 ```
 
-真人那次測試的 store 實測：`PersonalMemoryCandidate` 1 筆、
-`MemorySupportLink` 1 筆、`closeouts` 2 筆、**Record 0 筆**。
+**`closeouts.interview` 不在本卡範圍內** —— 本卡上午的版本把它列進來，但
+Runtime 的召回只讀 `memory_rows`，`closeouts` 是另一張表。review 指出這個
+宣稱與實作不符，所以撤掉宣稱而不是改寫驗收條文。要召回你每週回顧的原話，
+另開卡（`closeouts` 的讀取路徑與 permission 決定都不同）。
 
-**所以本卡交付的召回，回傳的是「提案」與「你自己說過的話」，不是
-「已驗證的記憶」。** 文案與 pack 都必須這樣標示 ——
-依 Owner 既有裁決：不得冒稱已完成 verification／promotion。
-
-這是**誠實的最小可用**，而不是縮水：真人測試裡最有價值的那句
-「不用標成需要公司知道」正是 interview 的內容。
+原本「只有提案」那段前提已不成立，但**「必須標示未驗證」那條要求仍然成立**
+——Candidate 被召回時不得與 Record 混為一談。
 
 ## Scope（measured minimum）
 

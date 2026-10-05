@@ -101,6 +101,11 @@ module OMOS
     # 卻說沒有 transaction」，語意自相矛盾（2026-10-02 review P1）。
     def rejected_path = runtime.fetch("rejected_path")
     def requested_path = runtime.fetch("requested_path")
+
+    # 召回 pack 的必填欄位——從契約讀，產品端不重列。
+    def recall_pack_required_fields
+      spec.fetch("recall_context_pack").fetch("contract").fetch("pack_required_fields")
+    end
     # delivered = 這一版真的能產出可信 HostSessionBinding 的 Host。
     # known = 契約認識、能評估設定面的 Host（含 blocked）。兩者分開是 Owner
     # 2026-09-20 的裁決：blocked 不等於不認識，設定面評估必須維持。

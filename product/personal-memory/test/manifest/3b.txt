@@ -5,7 +5,7 @@ Codex 重新納入 delivered host，SessionStart 可產 binding
 SessionStart hook 吃真 Host stdin 並成功
 stdin 缺 session_id 時 hook 明確拒絕
 MCP initialize 握手
-tools/list 暴露七個 tool（含 capture 與升格三支）
+tools/list 暴露八個 tool（含 capture、升格三支、召回）
 tool schema 不含 host_session_binding（模型無從提供）
 MCP 合法寫入
 MCP 寫入被既有治理 evaluator 拒絕

@@ -1,4 +1,5 @@
 validate_personal_memory_runtime_contract.rb 必須 PASS
 validate_packaged_governance_drift.rb 必須 PASS
+validate_recall_context_pack_contract.rb 必須 PASS
 原件與 package 內的 runtime_log_oracle.rb 逐位元組相同
 原件與 package 內的 personal-harness-integration.yaml 逐位元組相同

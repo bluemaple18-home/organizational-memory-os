@@ -380,7 +380,56 @@ module OMOS
       end
     end
 
-    TOOLS = [ReadTool, WriteTool, CloseoutTool, CaptureTool,
+    # --- 召回 -------------------------------------------------------------
+    #
+    # 這支取代「用 personal_memory_read 撈全部再自己挑」那條契約禁止的形狀。
+    # **身分與範圍不收模型的值**——那三個欄位由 server 從 installer 注入的
+    # binding 填，schema 裡沒有它們，所以模型無法自稱是別人或放寬範圍。
+    RecallTool = Class.new(MCP::Tool) do
+      tool_name "personal_memory_recall"
+      description "依當下話題叫出相關的個人記憶，回一個 MemoryContextPack。" \
+                  "回傳會區分「已查核並經你同意的記憶」與「尚未驗證的提案」；" \
+                  "被略過的東西會有明確的 gap notice，不是靜默消失"
+      # 上限寫進 schema，讓呼叫端看得到它存在（reviewer 的要求）。
+      input_schema(
+        properties: { "intent" => { type: "string" },
+                      "context_budget" => { type: "integer", minimum: 1,
+                                            maximum: Recall::MAX_CONTEXT_BUDGET } },
+        required: %w[intent]
+      )
+      define_singleton_method(:call) do |intent: nil, context_budget: nil,
+                                         server_context: nil, **|
+        return MCPServer.refuse_no_binding if MCPServer.binding.nil?
+        # review NO_GO P1-1：上一版讀 `binding["personal_identity"]` 與
+        # `binding["runtime_scope_mode"]`——**那兩個鍵不存在**。身分在
+        # `MCPServer.identity`（install receipt），binding 帶的是
+        # `effective_scope`。於是每一次真的 MCP 召回都會以
+        # 「request 缺 requester_scope」失敗，而 3b 只斷言工具出現在清單裡、
+        # 從來沒呼叫過它。
+        #
+        # 這裡照其他工具既有的寫法（CaptureTool／ReadTool 都是這樣取身分），
+        # 不自己發明第二套。
+        return MCPServer.refuse_no_identity if MCPServer.identity.nil?
+
+        identity = MCPServer.identity
+        scope = MCPServer.binding["effective_scope"]
+        pack = MCPServer.runtime.recall(
+          request: { "intent" => intent,
+                     "requester_identity" => identity,
+                     # 身分與範圍都來自 installer 注入的來源，不是模型。
+                     "requester_scope" => scope,
+                     "ownership_mode" => Recall::SUPPORTED_OWNERSHIP_MODE,
+                     "visibility_scope" => Recall::SUPPORTED_VISIBILITY_SCOPE,
+                     "context_budget" => context_budget || Recall::DEFAULT_CONTEXT_BUDGET },
+          surface: MCPServer::SURFACE, binding: MCPServer.binding
+        )
+        MCPServer.reply(JSON.generate(pack))
+      rescue Runtime::Rejected => e
+        MCPServer.rejected(e)
+      end
+    end
+
+    TOOLS = [ReadTool, WriteTool, CloseoutTool, CaptureTool, RecallTool,
              VerifyTool, AcceptanceQuestionTool, AcceptTool].freeze
 
     # install receipt 的 personal_identity。**模型不經手**：它讀不到這個檔案，

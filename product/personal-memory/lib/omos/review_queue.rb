@@ -27,6 +27,7 @@
 
 require "date"
 require "set"
+require_relative "effective_state"
 require "time"
 require "json"
 require_relative "runtime"
@@ -149,13 +150,10 @@ module OMOS
 
       # 已經升格成 Record 的 candidate 不再提案。
       #
-      # store 是 append-only，所以 candidate 那一列的 `candidate_status` 永遠
-      # 是**建立當時**的 PROPOSED——升格不會、也不該回去改它。於是「現在被
-      # 接受了」這件事要從 Record 的 `origin_candidate_ref` 反查，否則同一筆
-      # 會每週被重複問，使用者同意過也沒用。
-      promoted = rows.select { |r| r[:kind] == "PersonalMemoryRecord" }
-                     .filter_map { |r| r[:resource]["origin_candidate_ref"] }
-                     .to_set
+      # 判斷「現在到底是什麼狀態」一律走 `EffectiveState`——那是單一來源。
+      # 原本這裡有一份自己的 `origin_candidate_ref` 反查；做召回時發現又要
+      # 寫第二份，所以抽成共用投影而不是補第二份（reviewer 的 P2）。
+      promoted = EffectiveState.promoted_refs(rows).to_set
 
       items = rows.select { |r| r[:kind] == "PersonalMemoryCandidate" }.filter_map do |r|
         res = r[:resource]

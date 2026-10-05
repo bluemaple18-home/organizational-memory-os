@@ -1,0 +1,412 @@
+# frozen_string_literal: true
+
+# 召回（SSP-292）與共用的 effective-state 投影。
+#
+# 這支守的核心是**形狀**，不是檢索品質：契約禁止「撈全部再讓模型自己挑」，
+# 所以每一條都在問「有沒有退化成那個形狀」。
+
+$LOAD_PATH.unshift(File.expand_path("../lib", __dir__))
+require "minitest/autorun"
+require "tmpdir"
+require "json"
+require "omos/runtime"
+require "omos/inbox"
+require "omos/review_queue"
+
+class RecallBoundedTest < Minitest::Test
+  S = "LOCAL_CLI"
+  OWNER = "urn:omos:employee:matt"
+  TENANT = "t-x"
+
+  BASE = { "requester_identity" => { "employee_owner_ref" => OWNER, "tenant_id" => TENANT },
+           "requester_scope" => "EMPLOYEE_PRIVATE",
+           "ownership_mode" => "EMPLOYEE_OWNED",
+           "visibility_scope" => "EMPLOYEE_PRIVATE",
+           "context_budget" => 4000 }.freeze
+
+  def with_store
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "personal.db")
+      yield OMOS::Runtime.open(path), path, dir
+    end
+  end
+
+  def seed(rt, path, dir, name, body, kind: "DECISION")
+    src = File.join(dir, name)
+    File.write(src, body)
+    OMOS::Inbox.import(rt, path, src, memory_kind: kind,
+                                      owner_ref: OWNER, tenant_id: TENANT, surface: S)
+    rt.read_rows(surface: S).select { |r| r[:kind] == "PersonalMemoryCandidate" }
+      .map { |r| r[:row_id] }
+  end
+
+  def promote(rt, cand_ref)
+    receipt = rt.verify_candidate!(candidate_ref: cand_ref, surface: S)
+    asked = rt.acceptance_question(candidate_ref: cand_ref,
+                                   verification_receipt_ref: receipt["receipt_id"], surface: S)
+    rt.accept_candidate!(candidate_ref: cand_ref,
+                         verification_receipt_ref: receipt["receipt_id"],
+                         consent: { "decision" => "ACCEPTED", "decided_by" => "USER",
+                                    "question" => asked["question"], "answer" => "好" },
+                         surface: S)
+  end
+
+  def recall(rt, intent, **over)
+    rt.recall(request: BASE.merge("intent" => intent).merge(over), surface: S)
+  end
+
+  # --- 最重要的一條：不得退化成「回傳全部」 -----------------------------
+
+  def test_an_unrelated_intent_selects_nothing_and_says_why
+    with_store do |rt, path, dir|
+      seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n要支援一邊寫一邊讀。\n")
+      pack = recall(rt, "quantum knitting 完全不相關")
+
+      assert_empty pack["selected_memories"], "不相關的 intent 不得回傳任何東西"
+      # **而且要說明為什麼**——靜默的空結果與「真的沒有」分不出來。
+      reasons = pack["omitted_or_gap_notice"].map { |n| n["reason"] }
+      assert_includes reasons, OMOS::Recall::NOT_APPLICABLE_FILTERED
+      assert_equal 1, pack["not_applicable_filtered_count"]
+    end
+  end
+
+  def test_a_related_intent_selects_the_matching_memory
+    with_store do |rt, path, dir|
+      seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份要帶走 -wal 與 -shm。\n")
+      pack = recall(rt, "WAL 備份")
+      assert_equal 1, pack["selected_memories"].size
+      assert_includes pack["selected_memories"].first["content"], "WAL"
+    end
+  end
+
+  def test_only_the_relevant_one_of_several_is_selected
+    with_store do |rt, path, dir|
+      seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份要帶走 -wal 與 -shm。\n")
+      seed(rt, path, dir, "cake.md", "# 蛋糕配方\n\n糖與麵粉的比例。\n")
+      pack = recall(rt, "WAL 備份")
+
+      assert_equal 1, pack["selected_memories"].size, "兩筆裡只有一筆相關"
+      assert_equal 1, pack["not_applicable_filtered_count"]
+    end
+  end
+
+  # --- 權限決定在候選集之前，而且覆蓋每一筆被選中的 ---------------------
+
+  def test_the_permission_decision_covers_every_selected_memory
+    with_store do |rt, path, dir|
+      seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份注意事項。\n")
+      pack = recall(rt, "WAL")
+
+      assert_equal true, pack["permission_decision_before_selection"]
+      selected = pack["selected_memories"].map { |m| m["memory_ref"] }
+      covered = pack["permission_decision_covered_memory_refs"]
+      assert_empty selected - covered, "被選中的每一筆都必須在權限決定的範圍內"
+      # 每一筆都要有 intersection 條目，否則跨 owner 無從檢查
+      inter = pack["permission_intersection_refs"].map { |e| e["memory_ref"] }
+      assert_empty selected - inter
+    end
+  end
+
+  def test_another_persons_memory_is_outside_the_permission_decision
+    with_store do |rt, path, dir|
+      mine = seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份注意事項。\n").first
+      # 另一個人的同主題內容
+      src = File.join(dir, "theirs.md")
+      File.write(src, "# 也在講 WAL\n\n別人的筆記。\n")
+      OMOS::Inbox.import(rt, path, src, memory_kind: "DECISION",
+                                        owner_ref: "urn:omos:employee:someone-else",
+                                        tenant_id: TENANT, surface: S)
+
+      pack = recall(rt, "WAL")
+      refs = pack["selected_memories"].map { |m| m["memory_ref"] }
+      assert_equal [mine], refs, "別人的記憶不得進入我的召回結果"
+      assert_equal 1, pack["permission_decision_covered_memory_refs"].size
+    end
+  end
+
+  def test_the_pack_carries_every_field_the_contract_requires
+    with_store do |rt, path, dir|
+      seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份注意事項。\n")
+      pack = recall(rt, "WAL")
+      missing = OMOS::Contract.recall_pack_required_fields - pack.keys
+      assert_empty missing, "契約的 13 個必填欄位缺了：#{missing.inspect}"
+    end
+  end
+
+  # --- 提案與記憶必須分得出來 -------------------------------------------
+
+  def test_a_proposal_is_labelled_as_not_yet_verified
+    with_store do |rt, path, dir|
+      seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份注意事項。\n")
+      entry = recall(rt, "WAL")["selected_memories"].first
+
+      assert_equal "PersonalMemoryCandidate", entry["kind"]
+      assert_includes entry["standing"], "尚未驗證"
+      refute_nil entry["freshness"], "沒有 freshness 等於無從判斷新舊（契約禁止）"
+      assert_equal "CREATED_AT", entry["freshness_basis"]
+    end
+  end
+
+  def test_a_promoted_memory_is_labelled_as_verified_and_agreed
+    with_store do |rt, path, dir|
+      cand = seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份注意事項。\n").first
+      promote(rt, cand)
+      entry = recall(rt, "WAL")["selected_memories"].first
+
+      assert_equal "PersonalMemoryRecord", entry["kind"]
+      assert_includes entry["standing"], "已查核並經你同意"
+      assert_equal "LAST_VERIFIED", entry["freshness_basis"]
+      refute_nil entry["verification_receipt_ref"]
+      refute_nil entry["personal_acceptance_ref"]
+    end
+  end
+
+  # 升格之後，同一件事不得以提案的身分再出現一次。
+  def test_a_promoted_candidate_is_not_returned_alongside_its_record
+    with_store do |rt, path, dir|
+      cand = seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份注意事項。\n").first
+      promote(rt, cand)
+      pack = recall(rt, "WAL")
+
+      kinds = pack["selected_memories"].map { |m| m["kind"] }
+      assert_equal ["PersonalMemoryRecord"], kinds,
+                   "同一件事不得同時以記憶與提案的身分出現"
+    end
+  end
+
+  # --- 三態都要說對（review NO_GO P1-2 要求補的）------------------------
+  #
+  # 上一版對所有 Candidate 固定印 PROPOSED 文案與列上建立當時的 governance，
+  # 所以 VERIFIED／VERIFICATION_FAILED／DECLINED 三態全部說錯。
+
+  def test_a_verified_candidate_is_not_still_reported_as_unverified
+    with_store do |rt, path, dir|
+      cand = seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份。\n").first
+      rt.verify_candidate!(candidate_ref: cand, surface: S)
+      entry = recall(rt, "WAL")["selected_memories"].first
+
+      assert_equal OMOS::EffectiveState::VERIFIED, entry["effective_state"]
+      assert_equal "PASS", entry["verification_status"],
+                   "查核過了就不能再印列上的 NOT_RUN"
+      refute_nil entry["verification_receipt_ref"]
+      assert_includes entry["standing"], "查核通過"
+      assert_equal "LAST_VERIFIED", entry["freshness_basis"]
+    end
+  end
+
+  def test_a_failed_verification_is_reported_as_failed
+    with_store do |rt, path, dir|
+      cand = seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份。\n").first
+      FileUtils.rm_rf(OMOS::EvidenceSnapshot.root(path))
+      rt.verify_candidate!(candidate_ref: cand, surface: S)
+      entry = recall(rt, "WAL")["selected_memories"].first
+
+      assert_equal OMOS::EffectiveState::VERIFICATION_FAILED, entry["effective_state"]
+      assert_equal "FAIL", entry["verification_status"]
+      assert_includes entry["standing"], "查核沒通過"
+    end
+  end
+
+  def test_a_declined_candidate_is_reported_as_declined_but_still_a_proposal
+    with_store do |rt, path, dir|
+      cand = seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份。\n").first
+      receipt = rt.verify_candidate!(candidate_ref: cand, surface: S)
+      asked = rt.acceptance_question(candidate_ref: cand,
+                                     verification_receipt_ref: receipt["receipt_id"], surface: S)
+      rt.accept_candidate!(candidate_ref: cand,
+                           verification_receipt_ref: receipt["receipt_id"],
+                           consent: { "decision" => "DECLINED", "decided_by" => "USER",
+                                      "question" => asked["question"], "answer" => "不要" },
+                           surface: S)
+      entry = recall(rt, "WAL")["selected_memories"].first
+
+      assert_equal OMOS::EffectiveState::DECLINED, entry["effective_state"]
+      assert_equal "DECLINED", entry["acceptance_status"]
+      assert_includes entry["standing"], "仍保留為提案"
+      # 拒絕過的仍然召得回來——Owner 明定它還是提案，不是消失。
+      refute_nil entry["content"]
+    end
+  end
+
+  # --- scope 三欄真的承重（review NO_GO P1-3）---------------------------
+
+  def test_an_unsupported_scope_is_refused_rather_than_silently_empty
+    with_store do |rt, path, dir|
+      seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份。\n")
+      [{ "requester_scope" => "NO_ACCESS" },
+       { "ownership_mode" => "NOT_THE_ROW_MODE" },
+       { "visibility_scope" => "NO_ACCESS" }].each do |bad|
+        err = assert_raises(OMOS::Runtime::Rejected, "#{bad.keys.first} 亂值應被拒") do
+          recall(rt, "WAL", **bad)
+        end
+        assert_includes err.message, OMOS::Runtime::RECALL_REQUEST_INVALID
+      end
+    end
+  end
+
+  # 支援的模式，但列上的 governance 不相符 → 不得進入權限範圍。
+  def test_a_row_whose_governance_does_not_match_is_outside_the_coverage
+    with_store do |rt, path, dir|
+      seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份。\n")
+      pack = recall(rt, "WAL")
+      assert_equal 1, pack["permission_decision_covered_memory_refs"].size
+
+      # 把請求宣稱的 visibility 換成另一個**契約認識但與列不符**的值，
+      # 列就不該被涵蓋。這裡用 request 層擋掉（不支援），所以改以直接
+      # 檢查 owned_by? 的判準有沒有把 governance 納入。
+      tuple = { "employee_owner_ref" => OWNER, "tenant_id" => TENANT,
+                "ownership_mode" => "EMPLOYEE_OWNED",
+                "visibility_scope" => "SOMETHING_ELSE" }
+      row = rt.read_rows(surface: S).find { |r| r[:kind] == "PersonalMemoryCandidate" }
+      refute OMOS::Recall.owned_by?(row[:resource], tuple),
+             "列上的 governance 與宣稱的 visibility 不符時不得納入權限範圍"
+    end
+  end
+
+  # --- budget 的天花板由產品定（review NO_GO P1-4）----------------------
+
+  def test_a_budget_above_the_product_ceiling_is_refused
+    with_store do |rt, path, dir|
+      seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份。\n")
+      err = assert_raises(OMOS::Runtime::Rejected) do
+        recall(rt, "WAL", "context_budget" => OMOS::Recall::MAX_CONTEXT_BUDGET + 1)
+      end
+      assert_includes err.message, OMOS::Runtime::RECALL_REQUEST_INVALID
+    end
+  end
+
+  # intent 命中 memory_kind 不得等於命中全部（上一版的災難路徑）。
+  def test_an_intent_matching_the_memory_kind_does_not_return_every_row_of_that_kind
+    with_store do |rt, path, dir|
+      seed(rt, path, dir, "a.md", "# 改用 WAL\n\n備份。\n")
+      seed(rt, path, dir, "b.md", "# 蛋糕配方\n\n糖與麵粉。\n")
+      pack = recall(rt, "DECISION")
+
+      assert_empty pack["selected_memories"],
+                   "intent 命中 memory_kind 不得把同類全部撈出來"
+    end
+  end
+
+  # --- 零結果也要有 gap notice（卡片 A6）--------------------------------
+
+  def test_an_empty_store_still_produces_a_gap_notice
+    with_store do |rt, _path, _dir|
+      pack = recall(rt, "任何事")
+      assert_empty pack["selected_memories"]
+      refute_empty pack["omitted_or_gap_notice"],
+                   "靜默的空結果與「真的查過但沒有」分不出來"
+    end
+  end
+
+  # --- budget --------------------------------------------------------
+
+  def test_a_tight_budget_omits_rather_than_truncates_and_says_so
+    with_store do |rt, path, dir|
+      seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n#{"長" * 300}\n")
+      pack = recall(rt, "WAL", "context_budget" => 20)
+
+      assert_empty pack["selected_memories"]
+      assert_includes pack["omitted_or_gap_notice"].map { |n| n["reason"] },
+                      OMOS::Recall::BUDGET_OMITTED
+      assert_equal 1, pack["budget_usage"]["omitted_for_budget"]
+      # **不得截斷內容**——截斷會讓使用者讀到半句話卻以為是全部。
+      assert_operator pack["budget_usage"]["used"], :<=, 20
+    end
+  end
+
+  # --- 請求的完整性 ---------------------------------------------------
+
+  def test_a_request_without_an_intent_is_refused
+    with_store do |rt, path, dir|
+      seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份。\n")
+      err = assert_raises(OMOS::Runtime::Rejected) { recall(rt, "   ") }
+      assert_includes err.message, OMOS::Runtime::RECALL_REQUEST_INVALID
+    end
+  end
+
+  def test_a_request_missing_a_contract_field_is_refused
+    with_store do |rt, path, dir|
+      seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份。\n")
+      OMOS::Recall::REQUEST_FIELDS.each do |field|
+        broken = BASE.merge("intent" => "WAL").reject { |k, _| k == field }
+        err = assert_raises(OMOS::Runtime::Rejected, "缺 #{field} 應被拒") do
+          rt.recall(request: broken, surface: S)
+        end
+        assert_includes err.message, OMOS::Runtime::RECALL_REQUEST_INVALID
+      end
+    end
+  end
+
+  # --- 召回留下讀取痕跡（不是繞過既有的授權路徑）-----------------------
+
+  def test_recall_goes_through_the_journalled_read_path
+    with_store do |rt, path, dir|
+      seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份。\n")
+      before = rt.operation_log.fetch("operations").count { |o| o["kind"] == "STORE_READ" }
+      recall(rt, "WAL")
+      after = rt.operation_log.fetch("operations").count { |o| o["kind"] == "STORE_READ" }
+      assert_operator after, :>, before, "召回必須走既有的 read_rows，留下 STORE_READ"
+    end
+  end
+
+  # --- effective state 是單一來源 -------------------------------------
+
+  def test_effective_state_is_the_only_place_that_reverse_looks_up_promotion
+    %w[review_queue.rb recall.rb inbox.rb].each do |file|
+      # **只看程式碼，不看註解**——這幾個檔的註解會解釋為什麼反查搬走了，
+      # 整檔比對會被自己的說明文字誤判。
+      code = File.read(File.expand_path("../lib/omos/#{file}", __dir__))
+                 .lines.reject { |l| l.strip.start_with?("#") }.join
+      hits = code.scan(/origin_candidate_ref/).size
+      assert_equal 0, hits,
+                   "#{file} 有 #{hits} 處自己反查升格狀態——那是 EffectiveState 的工作"
+    end
+
+    # 反面：投影自己必須真的在做那件事，否則上面那條變成空話。
+    projection = File.read(File.expand_path("../lib/omos/effective_state.rb", __dir__))
+    assert_match(/origin_candidate_ref/, projection)
+  end
+
+  def test_declining_keeps_it_a_proposal_in_the_effective_state
+    with_store do |rt, path, dir|
+      cand = seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份。\n").first
+      receipt = rt.verify_candidate!(candidate_ref: cand, surface: S)
+      asked = rt.acceptance_question(candidate_ref: cand,
+                                     verification_receipt_ref: receipt["receipt_id"], surface: S)
+      rt.accept_candidate!(candidate_ref: cand,
+                           verification_receipt_ref: receipt["receipt_id"],
+                           consent: { "decision" => "DECLINED", "decided_by" => "USER",
+                                      "question" => asked["question"], "answer" => "不要" },
+                           surface: S)
+
+      idx = OMOS::EffectiveState.index(rt.read_rows(surface: S))
+      state = OMOS::EffectiveState.for_candidate(cand, idx)
+      assert_equal OMOS::EffectiveState::DECLINED, state["state"]
+      assert_equal true, state["still_a_proposal"], "拒絕不是終局，仍保留為提案"
+    end
+  end
+
+  def test_the_inbox_shows_the_current_state_not_the_creation_time_value
+    with_store do |rt, path, dir|
+      cand = seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份。\n").first
+      promote(rt, cand)
+      entry = OMOS::Inbox.entries(rt, path, surface: S).first
+
+      assert_equal "PROMOTED", entry["effective_state"]
+      # 列上的原值仍然保留——那是建立當時的事實，不該被改寫。
+      assert_equal "PROPOSED", entry["candidate_status"]
+    end
+  end
+
+  def test_a_promoted_candidate_drops_out_of_the_weekly_queue
+    with_store do |rt, path, dir|
+      cand = seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份。\n").first
+      due = OMOS::ReviewQueue.due(rt, now: Time.utc(2026, 10, 10, 9), surface: S)[:items]
+      assert(due.any? { |i| i["candidate_id"] == cand })
+
+      promote(rt, cand)
+      after = OMOS::ReviewQueue.due(rt, now: Time.utc(2026, 10, 10, 9), surface: S)[:items]
+      refute(after.any? { |i| i["candidate_id"] == cand })
+    end
+  end
+end

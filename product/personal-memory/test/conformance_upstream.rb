@@ -34,6 +34,7 @@ GEMFILE = File.expand_path("../Gemfile", __dir__)
 SCRIPTS = %w[
   validate_personal_memory_runtime_contract.rb
   validate_packaged_governance_drift.rb
+  validate_recall_context_pack_contract.rb
 ].freeze
 
 SCRIPTS.each do |script|

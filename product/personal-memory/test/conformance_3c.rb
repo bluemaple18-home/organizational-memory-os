@@ -4636,7 +4636,7 @@ Dir.mktmpdir("omos-3c-a-skill") do |dir|
   # 所以期望值跟著改——但仍然是逐一列舉，下一個偷加的人還是會被擋。
   C.check("加 Skill 沒有擴張 MCP 工具清單", tools.gsub(/\s+/, " "),
           tools.gsub(/\s+/, " ") ==
-            "TOOLS = [ReadTool, WriteTool, CloseoutTool, CaptureTool, " \
+            "TOOLS = [ReadTool, WriteTool, CloseoutTool, CaptureTool, RecallTool, " \
             "VerifyTool, AcceptanceQuestionTool, AcceptTool]")
 
   # Skill 要跟著裝進 ~/.omos，否則刪掉解壓資料夾之後就不見了

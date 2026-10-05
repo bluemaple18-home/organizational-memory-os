@@ -21,6 +21,7 @@
 
 require "time"
 require_relative "contract"
+require_relative "effective_state"
 require_relative "evidence_snapshot"
 require_relative "capture_source"
 require_relative "runtime"
@@ -207,6 +208,8 @@ module OMOS
       rows = runtime.read_rows(surface: surface)
       candidates = rows.select { |r| r[:kind] == "PersonalMemoryCandidate" }
                        .to_h { |r| [r[:row_id], r[:resource]] }
+      # 建一次索引，逐筆 O(1) 查現況。
+      state_index = EffectiveState.index(rows)
 
       EvidenceSnapshot.list(store_path).map do |env|
         digest = env.fetch("content_sha256")
@@ -218,7 +221,17 @@ module OMOS
           "evidence_verifiable" => EvidenceSnapshot.verifiable?(store_path, digest),
           "candidate_id" => cand ? cid : nil,
           "memory_kind" => cand && cand["memory_kind"],
-          "candidate_status" => cand ? cand["candidate_status"] : "NEEDS_CANDIDATE_INPUT" }
+          # `candidate_status` 是**建立當時**的值，append-only 下它永遠是
+          # PROPOSED。要顯示現況必須走 `EffectiveState`（reviewer 的 P2：
+          # 升格之後 inbox list 仍把那筆顯示成 PROPOSED）。
+          #
+          # 兩個欄位都留著：`candidate_status` 是列上的事實，
+          # `effective_state`／`standing` 是依憑證推導的現況。
+          "candidate_status" => cand ? cand["candidate_status"] : "NEEDS_CANDIDATE_INPUT",
+          "effective_state" => cand ? EffectiveState.for_candidate(cid, state_index)["state"]
+                                    : "NEEDS_CANDIDATE_INPUT",
+          "standing" => cand ? EffectiveState.for_candidate(cid, state_index)["standing"]
+                             : "還沒指定記憶類型，尚未成為提案" }
       end
     end
   end
