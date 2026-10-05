@@ -1,0 +1,9 @@
+MCP 拒絕了讀取請求：`MCP_NO_SESSION_RECORD`——此 session 沒有可信的 HostSessionBinding。
+
+根據規則,我不應自行重試、猜 ID 或改走 CLI 繞過拒絕。請在**原專案目錄**執行以下接續指令:
+
+```
+claude --resume 394607e3-8b1a-4435-bd28-6ffac5e4fd52
+```
+
+接續後再重新查詢待回顧項目即可。

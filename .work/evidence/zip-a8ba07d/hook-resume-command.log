@@ -1,0 +1,6 @@
+== HOOK src=startup
+接續指令：claude --resume 394607e3-8b1a-4435-bd28-6ffac5e4fd52
+== HOOK src=resume
+接續指令：claude --resume 394607e3-8b1a-4435-bd28-6ffac5e4fd52
+== HOOK src=resume
+接續指令：claude --resume 394607e3-8b1a-4435-bd28-6ffac5e4fd52
