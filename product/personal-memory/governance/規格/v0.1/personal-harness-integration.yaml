@@ -803,6 +803,7 @@ personal_memory_resource_contracts:
       PersonalMemoryRecord: urn:omos:personal-memory:record:{uuidv7}
       MemorySupportLink: urn:omos:personal-memory:support-link:{uuidv7}
       MemoryConflictSet: urn:omos:personal-memory:conflict-set:{uuidv7}
+      VerificationReceipt: urn:omos:personal-memory:verification-receipt:{uuidv7}
     candidate_not_record_rule: >-
       A PersonalMemoryCandidate is a durable-memory proposal only; it cannot
       become an accepted PersonalMemoryRecord by status, confidence, or label
@@ -1063,6 +1064,72 @@ personal_memory_resource_contracts:
         - acceptance
         - canonical_writer
         - winner_selection
+    VerificationReceipt:
+      purpose: >-
+        Immutable record of which verification checks actually ran against one
+        PersonalMemoryCandidate, and what each one concluded. This is the
+        realization in the personal store of the VerificationReceipt kind that
+        contract_registry.reuse_existing adopts from the STD-00 vocabulary
+        freeze ("Resource Kind + Immutable Governance Record", "what checks
+        actually ran"). The kind stays upstream; only how it is realized as a
+        row in this store is defined here.
+      identity_kind: PERSONAL_MEMORY_VERIFICATION_RECEIPT
+      required_fields:
+        - receipt_id
+        - tenant_id
+        - employee_owner_ref
+        - subject_candidate_ref
+        - verification_status
+        - checks
+        - issued_by
+        - issued_at
+      verification_status_allowed_from: personal_memory_resource_contracts.enums.verification_status
+      checks_rule: >-
+        A non-empty list. Each entry carries check_id, outcome (PASS or FAIL),
+        detail, and resolved_ref naming the artefact the check actually
+        resolved. A receipt whose checks list is empty, or whose entries do not
+        name what they resolved, records no evidence that anything ran. That
+        nominal receipt is exactly what this resource exists to prevent, so it
+        is rejected.
+      status_derivation_rule: >-
+        verification_status is derived from checks and never supplied by a
+        caller: PASS only when every entry is PASS, otherwise FAIL. A receipt
+        whose declared status disagrees with its own checks is rejected.
+      issued_by_rule: >-
+        Must be the runtime surface that executed the checks. A caller-supplied
+        issued_by is rejected: the receipt attests to what the runtime did, and
+        letting the caller name the issuer would make the attestation
+        self-reported.
+      immutability_rule: >-
+        Receipts are append-only and never updated, superseded or invalidated
+        in place, matching the STD-00 table entry that marks
+        VerificationReceipt as an immutable receipt with no supersession.
+        receipt_id is derived from the subject candidate together with the
+        checks themselves, so re-verifying a candidate and reaching the same
+        conclusions is an idempotent replay of one receipt rather than a second
+        identical row, while a verification that reaches different conclusions
+        necessarily gets a different receipt_id and leaves the earlier receipt
+        untouched. Deriving the id from the content is what makes "never
+        rewritten" structural instead of a rule someone has to remember.
+      replay_rule: >-
+        subject_candidate_ref binds the receipt to exactly one candidate.
+        Presenting a receipt issued for candidate A as support for candidate B
+        is a replay and must be rejected by any consumer that resolves the
+        reference, not merely checked for presence. Resolution is required:
+        presence of a well-formed ref is not evidence that the referenced
+        receipt exists or belongs to this candidate.
+      creation_gate:
+        required:
+          - subject_candidate_ref resolves to a stored PersonalMemoryCandidate
+          - subject candidate tenant and owner match the receipt
+          - checks minimum 1
+          - verification_status agrees with checks
+      forbidden:
+        - caller_supplied_verification_status
+        - caller_supplied_issued_by
+        - empty_checks
+        - model_confidence_as_verification
+        - receipt_update_in_place
 
 personal_memory_record_minimum:
   identity:
@@ -2171,6 +2238,7 @@ personal_memory_runtime:
       PersonalMemoryRecord: record_id
       MemorySupportLink: link_id
       MemoryConflictSet: set_id
+      VerificationReceipt: receipt_id
     identity_fields_rule: >-
       Each declared identity field must itself appear in that kind's
       required_fields in personal_memory_resource_contracts. This block names

@@ -225,5 +225,15 @@ module OMOS
     def source_anchor_ref(digest) = "urn:omos:source-anchor:#{deterministic_uuid(digest, "source-anchor")}"
     def link_ref(digest) = "urn:omos:personal-memory:support-link:#{deterministic_uuid(digest, "support-link")}"
     def candidate_ref(digest) = "urn:omos:personal-memory:candidate:#{deterministic_uuid(digest, "candidate")}"
+
+    # 查核 receipt 的 id。digest 由「candidate_ref ＋ checks 內容」算出，
+    # 所以：同一筆 candidate 查出同樣結果 → 同一個 receipt_id（既有 store
+    # 語意下是合法的 idempotent replay，不會多出一列）；證據變了導致 checks
+    # 不同 → 不同的 receipt_id，舊 receipt 原封不動。
+    #
+    # 這與契約的 `immutability_rule`（不得就地改寫）一致，而且避免「每次查核
+    # 都多一列內容完全相同的 receipt」。
+    def verification_receipt_ref(digest) =
+      "urn:omos:personal-memory:verification-receipt:#{deterministic_uuid(digest, "verification-receipt")}"
   end
 end

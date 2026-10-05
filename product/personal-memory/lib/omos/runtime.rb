@@ -16,6 +16,7 @@ require "time"
 require_relative "contract"
 require_relative "presence"
 require_relative "interview"
+require_relative "verification"
 require_relative "store"
 
 module OMOS
@@ -215,7 +216,30 @@ module OMOS
     def write_row_unchecked(kind:, resource:, idempotency_key:, surface:,
                             supersedes_ref: nil, binding: nil)
       materialize_record if kind == "PersonalMemoryRecord"
+      # **VerificationReceipt 不得由呼叫端寫入。**
+      #
+      # 契約的 `forbidden` 明列 `caller_supplied_verification_status` 與
+      # `caller_supplied_issued_by`，而 `status_derivation_rule`（status 必須
+      # 與自己的 checks 一致）是 prose 規則——`ResourceEvaluator` 只做通用的
+      # required_fields／forbidden 判定，**不會**檢查那條一致性。
+      #
+      # 所以如果這條 public 路徑放 receipt 過去，任何呼叫端都能寫一張
+      # 「一條假 PASS check ＋ verification_status=PASS」的 receipt，
+      # 那正是契約設這個 resource 要防的 nominal receipt。
+      #
+      # 真正的發行路徑是 `verify_candidate!`，它呼叫 private 的 `insert_row!`。
+      reject_caller_issued_receipt! if kind == Verification::KIND
       authorize!(surface, binding)
+
+      insert_row!(kind: kind, resource: resource, idempotency_key: idempotency_key,
+                  surface: surface, supersedes_ref: supersedes_ref, binding: binding)
+    end
+
+    # 真正的寫入。**private**：授權與 kind guard 都在 `write_row_unchecked`，
+    # 而 receipt 的發行路徑需要繞過那個 guard（它本來就是 runtime 發的），
+    # 所以插入邏輯收在這裡，只有 Runtime 自己呼叫得到。
+    private def insert_row!(kind:, resource:, idempotency_key:, surface:,
+                            supersedes_ref: nil, binding: nil)
 
       identity_field = Contract.row_identity_field(kind)
       raise Rejected.new("PMR_ROW_KIND_UNKNOWN", kind.to_s) if identity_field.nil?
@@ -273,6 +297,101 @@ module OMOS
       end
       journal(surface, "STORE_WRITE", Contract.write_path, binding, candidate)
       { row_id: row_id, replayed: false }
+    end
+
+    # --- 查核（A5 ＋ A3，Owner 裁決 2026-10-05「選 A」）-------------------
+
+    RECEIPT_CALLER_ISSUED = "PMR_VERIFICATION_RECEIPT_CALLER_ISSUED"
+    CANDIDATE_UNKNOWN = "PMR_VERIFICATION_SUBJECT_UNKNOWN"
+    RECEIPT_SELF_INCONSISTENT = "PMR_VERIFICATION_RECEIPT_SELF_INCONSISTENT"
+
+    def reject_caller_issued_receipt!
+      raise Rejected.new(RECEIPT_CALLER_ISSUED,
+                         "VerificationReceipt 只能由 Runtime 的查核路徑發行；" \
+                         "verification_status 與 issued_by 都不得由呼叫端提供")
+    end
+
+    # 對一筆 candidate 跑查核，發一張 receipt。
+    #
+    # **順序**：授權 → 讀（journal）→ 跑 check → 推導 status → 寫 receipt。
+    # status 由 checks 推導，`issued_by` 由 Runtime 填自己的 surface——
+    # 兩者都不收呼叫端的值。
+    def verify_candidate!(candidate_ref:, surface:, binding: nil)
+      authorize!(surface, binding)
+
+      rows = read_rows(surface: surface, binding: binding)
+      row = rows.find { |r| r[:row_id] == candidate_ref && r[:kind] == Verification::SUBJECT_KIND }
+      raise Rejected.new(CANDIDATE_UNKNOWN, candidate_ref.to_s) if row.nil?
+
+      candidate = row[:resource]
+      checks = Verification.run_checks(candidate: candidate, rows: rows)
+      checks += Verification.resolve_evidence_checks(
+        candidate: candidate, rows: rows, resolver: evidence_resolver
+      )
+
+      # receipt_id 由「candidate ＋ checks」推導，與 capture 那四個 ref
+      # 用同一個確定性產生器。見 EvidenceSnapshot#verification_receipt_ref。
+      digest = EvidenceSnapshot.digest_of(
+        JSON.generate([candidate["candidate_id"], deep_sort(checks)])
+      )
+
+      receipt = {
+        "receipt_id" => EvidenceSnapshot.verification_receipt_ref(digest),
+        "tenant_id" => candidate["tenant_id"],
+        "employee_owner_ref" => candidate["employee_owner_ref"],
+        "subject_candidate_ref" => candidate["candidate_id"],
+        "verification_status" => Verification.status_for(checks),
+        "checks" => checks,
+        "issued_by" => SURFACES.fetch(surface, surface.to_s),
+        "issued_at" => now
+      }
+
+      # 自我一致性：發出去之前先用消費端那支解析器驗自己。
+      # 這樣「發行端與消費端用不同判準」不可能發生。
+      problem = Verification.receipt_problem(receipt, candidate: candidate)
+      raise Rejected.new(RECEIPT_SELF_INCONSISTENT, problem) unless problem.nil?
+
+      insert_row!(kind: Verification::KIND, resource: receipt,
+                  idempotency_key: "verify:#{receipt["receipt_id"]}",
+                  surface: surface, binding: binding)
+
+      receipt
+    end
+
+    # 把 receipt 讀回來並**解析**（A3：不是 present?）。
+    # 回傳 receipt 本體；解析不過就 raise，呼叫端拿不到半套結果。
+    def resolve_verification_receipt!(receipt_ref:, candidate_ref:, surface:, binding: nil)
+      rows = read_rows(surface: surface, binding: binding)
+      row = rows.find { |r| r[:row_id] == receipt_ref && r[:kind] == Verification::KIND }
+      raise Rejected.new("PMR_VERIFICATION_RECEIPT_UNKNOWN", receipt_ref.to_s) if row.nil?
+
+      cand = rows.find { |r| r[:row_id] == candidate_ref && r[:kind] == Verification::SUBJECT_KIND }
+      raise Rejected.new(CANDIDATE_UNKNOWN, candidate_ref.to_s) if cand.nil?
+
+      problem = Verification.receipt_problem(row[:resource], candidate: cand[:resource])
+      raise Rejected.new("PMR_VERIFICATION_RECEIPT_NOT_FOR_SUBJECT", problem) unless problem.nil?
+
+      row[:resource]
+    end
+
+    # evidence 是否真的解析得到。讀檔案系統，所以留在 Runtime，
+    # 不放進純函式的 Verification 模組。
+    def evidence_resolver
+      lambda do |evidence_ref|
+        return [false, "evidence_ref 缺"] unless evidence_ref.is_a?(String) && !evidence_ref.empty?
+
+        dir = EvidenceSnapshot.root(store.path)
+        hit = Dir.exist?(dir) &&
+              Dir.children(dir).any? do |d|
+                env = File.join(dir, d, EvidenceSnapshot::ENVELOPE)
+                File.file?(env) && begin
+                  JSON.parse(File.read(env))["evidence_ref"] == evidence_ref
+                rescue StandardError
+                  false
+                end
+              end
+        hit ? [true, "envelope 解析到"] : [false, "在 #{File.basename(dir)}/ 找不到對應 envelope"]
+      end
     end
 
     # --- closeout --------------------------------------------------------

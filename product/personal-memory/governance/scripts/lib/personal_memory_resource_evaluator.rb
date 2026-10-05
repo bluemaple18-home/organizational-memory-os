@@ -76,6 +76,8 @@ module PersonalMemoryResourceEvaluator
       resource["link_id"]
     when "MemoryConflictSet"
       resource["set_id"]
+    when "VerificationReceipt"
+      resource["receipt_id"]
     end
   end
 
@@ -268,11 +270,81 @@ module PersonalMemoryResourceEvaluator
       validate_conflict_support_refs(spec, common_vocab, indexes, resource, failures)
       allowed_resolution_statuses = enum_from(spec, "personal_memory_resource_contracts", "enums", "conflict_resolution_status")
       assert(allowed_resolution_statuses.include?(resource["resolution_status"]), "MemoryConflictSet resolution_status 不合法", failures)
+    when "VerificationReceipt"
+      validate_verification_receipt(spec, indexes, resource, failures)
     else
       assert(false, "未知 resource_type #{type}", failures)
     end
 
     failures
+  end
+
+  # VerificationReceipt（Owner 裁決 2026-10-05「選 A」的查核那一刀）。
+  #
+  # 這裡**最重要的一條是 status 與 checks 的一致性**。通用的
+  # `assert_required_paths` 只看欄位在不在，所以一張「verification_status=PASS
+  # 加一條假的 PASS check」的 receipt 可以通過所有欄位檢查——那正是契約的
+  # `forbidden.caller_supplied_verification_status` 與 `status_derivation_rule`
+  # 要擋的 nominal receipt。契約把 status 定義成 checks 的函數，這支就把那個
+  # 函數算出來比對。
+  def validate_verification_receipt(spec, indexes, resource, failures)
+    type = "VerificationReceipt"
+    assert(allowed_resource_ref?(resource["receipt_id"], "verification-receipt"),
+           "#{type} receipt_id 必須是 urn:omos:personal-memory:verification-receipt:<uuid>", failures)
+
+    allowed_status = enum_from(spec, "personal_memory_resource_contracts", "enums",
+                               "verification_status")
+    assert(allowed_status.include?(resource["verification_status"]),
+           "#{type} verification_status 不在契約列舉內", failures)
+
+    checks = resource["checks"]
+    assert(checks.is_a?(Array) && !checks.empty?,
+           "#{type} checks 必須是非空陣列（空的 checks 等於沒有任何查核紀錄）", failures)
+
+    if checks.is_a?(Array) && !checks.empty?
+      checks.each_with_index do |check, index|
+        unless check.is_a?(Hash)
+          assert(false, "#{type} checks[#{index}] 必須是物件", failures)
+          next
+        end
+
+        %w[check_id outcome detail resolved_ref].each do |field|
+          assert(present?(check[field]), "#{type} checks[#{index}] 缺 #{field}", failures)
+        end
+        assert(%w[PASS FAIL].include?(check["outcome"]),
+               "#{type} checks[#{index}].outcome 只能是 PASS／FAIL", failures)
+      end
+
+      # status 是 checks 的函數，不是獨立欄位。
+      derived = checks.all? { |check| check.is_a?(Hash) && check["outcome"] == "PASS" } ? "PASS" : "FAIL"
+      assert(resource["verification_status"] == derived,
+             "#{type} verification_status=#{resource["verification_status"].inspect} 與自己的 " \
+             "checks 推導出的 #{derived.inspect} 不一致（status 不得由呼叫端自報）", failures)
+    end
+
+    # subject 必須解析得到，而且 tenant／owner 相符——這是防重放，
+    # 不是 present? 檢查。
+    subject_ref = resource["subject_candidate_ref"]
+    subject = indexes[:resources][subject_ref]
+    if subject.nil?
+      assert(false, "#{type} subject_candidate_ref 解析不到任何已存在的資源", failures)
+    else
+      assert(subject[:type] == "PersonalMemoryCandidate",
+             "#{type} subject_candidate_ref 必須指向 PersonalMemoryCandidate，" \
+             "實際是 #{subject[:type]}", failures)
+      candidate = subject[:resource] || {}
+      assert(candidate["tenant_id"] == resource["tenant_id"],
+             "#{type} tenant_id 與 subject candidate 不符", failures)
+      assert(candidate["employee_owner_ref"] == resource["employee_owner_ref"],
+             "#{type} employee_owner_ref 與 subject candidate 不符", failures)
+    end
+
+    # 契約的 forbidden：模型信心值不得充當查核（core_invariant
+    # MODEL_CONFIDENCE_NE_VERIFICATION）。
+    %w[model_confidence confidence model_score].each do |field|
+      assert(!resource.key?(field),
+             "#{type} 不得帶 #{field}：模型信心值不是查核", failures)
+    end
   end
 
   def evaluate_resource_case(spec, common_vocab, indexes, test_case)
