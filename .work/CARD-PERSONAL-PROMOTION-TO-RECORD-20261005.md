@@ -1,6 +1,6 @@
 ---
 id: PERSONAL-PROMOTION-TO-RECORD-20261005
-status: OWNER_SIGNED
+status: DONE（repair-01 取得 GO 2026-10-05；A10 真人驗收待 Owner）
 type: implementation
 lane: A
 mainline: CC
@@ -9,6 +9,25 @@ traces: A3／A4／A5／A6（EMEM-REMEDIATION-TWO-LINE-SPLIT §2.3）、SSP-289
 ---
 
 # 讓提案真的變成記憶（Owner 裁決：A）
+
+## 狀態
+
+```
+2026-10-05  實作完成（60230d3 查核／6aa40a3 確認與轉換／28efa88 入口）
+2026-10-05  第 1 輪 review NO_GO，五條 P1
+2026-10-05  repair-01（22bfb93）→ **GO**，無新增 P0／P1
+            交付包 .work/handoff/EMEM-PROMOTION-REPAIR-01-REVIEW-20261005.md
+```
+
+**剩 A10 真人驗收**（需 Owner 實際答一次），入口與預期結果見
+`.work/handoff/EMEM-PROMOTION-OWNER-ACCEPTANCE-ENTRY-20261005.md`。
+
+**reviewer 的唯一回報限制（必須遵守）**：
+> 不得宣稱「真人同意不可偽造」；本輪交付的是**可稽核的**正式問答路徑。
+
+延後兩項，各自已開卡：
+- `CARD-PERSONAL-EFFECTIVE-STATE-PROJECTION-20261005`（reviewer 的 P2）
+- `CARD-PERSONAL-RUNTIME-REFACTOR-20261005`（重構債）
 
 ## Owner 裁決原文（2026-10-05）
 

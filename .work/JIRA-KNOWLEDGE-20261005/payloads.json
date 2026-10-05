@@ -1,0 +1,175 @@
+[
+  {
+    "sliceId": "JIRA-SOURCE",
+    "projectKey": "SSP",
+    "issueType": "任務",
+    "parent": "MNG-305",
+    "summary": "[Jira 共用] 完整來源取得、版本差異與模型輸出節省",
+    "description": "## 目標與範圍\n- 作為個人 Jira 整合與公司歷史票分析共用的薄能力；輸入明確票 ID，輸出完整來源、引用、版本及必要差異。\n- 沿用既有 Jira mapping、Evidence 與原生工具；共用程式，不共用個人資料、存取權或憑證。\n\n## 驗收\n1. 兩條入口可沿用相同取票與差異邏輯，無第二套 connector／writer／DB。\n2. 下列 PJIRA-02、PJIRA-03 完成各自情境與證據；工具可讀不等於產品接線已交付。\n\n## 依賴與既有接點\nSSP-314\n\n## 不納入本票\n- 不管理個人或公司觸發時機；不做全站 polling、審核或發布。\n\n## 交付狀態\n新建待辦；需提供實作與驗收證據才能完成。\n\n## 追溯\n- JIRA-SOURCE-01：兩條流程共用完整取票、來源引用、快照、版本與差異；以程式處理確定性工作。\n- JIRA-SOURCE-02：必要內容進模型，按引用回讀；實測兩 Host 與三種更新情境的 token。\nslice_id: JIRA-SOURCE\npm-handoff-identity: SSP|JIRA-KNOWLEDGE-20261005|JIRA-SOURCE\n\n參考：文件/個人知識庫-Jira架構與泳道-20261002.html；文件/核心知識主幹.md；文件/MVP與優先級.md。",
+    "contentFormat": "markdown",
+    "labels": [
+      "jira-knowledge-20261005",
+      "jira-source",
+      "jira-common"
+    ]
+  },
+  {
+    "sliceId": "PJIRA-02",
+    "projectKey": "SSP",
+    "issueType": "子任務",
+    "parent": "JIRA-SOURCE",
+    "summary": "[Jira 共用] 單票完整本文與留言取得、保存、版本差異",
+    "description": "## 目標與範圍\n- 明確 cloud／issue identity → 本文＋所有可讀分頁留言 → 既有 Evidence 保存與可回讀引用。\n- 保存來源時間、版本、內容格式、可得權限資訊；程式處理去重、快照與差異。\n\n## 驗收\n1. 超過一頁留言仍完整；零留言與讀取失敗可區分。\n2. 429、分頁中斷、權限不足、工具截斷均明示不完整，不進完整性成功路徑。\n3. 同票同版本重取不重建來源；新版本保留前版，引用可定位原文。\n4. 個人已關聯單票及公司指定單票皆可使用；不以 issue key 作唯一穩定身分。\n\n## 依賴與既有接點\nSSP-314、SSP-291\n\n## 不納入本票\n- 不擴附件、全部 changelog、webhook 或常駐同步；不做語意分析。\n\n## 交付狀態\n新建待辦；需提供實作與驗收證據才能完成。\n\n## 追溯\n- JIRA-SOURCE-01：兩條流程共用完整取票、來源引用、快照、版本與差異；以程式處理確定性工作。\nslice_id: PJIRA-02\npm-handoff-identity: SSP|JIRA-KNOWLEDGE-20261005|PJIRA-02\n\n參考：文件/個人知識庫-Jira架構與泳道-20261002.html；文件/核心知識主幹.md；文件/MVP與優先級.md。",
+    "contentFormat": "markdown",
+    "labels": [
+      "jira-knowledge-20261005",
+      "pjira-02",
+      "jira-common"
+    ]
+  },
+  {
+    "sliceId": "PJIRA-03",
+    "projectKey": "SSP",
+    "issueType": "子任務",
+    "parent": "JIRA-SOURCE",
+    "summary": "[Jira 共用] Codex／Claude Code 精簡輸出與指定來源回讀",
+    "description": "## 目標與範圍\n- 完整原文留既有來源儲存；模型接必要內容、差異與引用，需細節時按引用回讀。\n- 兩 Host 各走原生接點，不改使用者選定主模型；公司流程重用共用輸出契約，Host 接法待公司範圍確認。\n\n## 驗收\n1. 兩 Host 的首次、未變、小幅新增情境有實際工具輸出與 token 證據。\n2. 不得假設 JSON 或本機保存會自動阻止原文進模型；不可行的 Host 接點明確回報。\n3. 回讀先確認本人可讀範圍，只回本次必要來源，不全列個人庫。\n4. 比較取票、工具編排、分析總成本；未實測不得宣稱節省幅度。\n\n## 依賴與既有接點\nPJIRA-02、SSP-307、SSP-308\n\n## 不納入本票\n- 不新增付費模型 API key、全域攔截 runtime 或必經廉價模型。\n\n## 交付狀態\n新建待辦；需提供實作與驗收證據才能完成。\n\n## 追溯\n- JIRA-SOURCE-02：必要內容進模型，按引用回讀；實測兩 Host 與三種更新情境的 token。\nslice_id: PJIRA-03\npm-handoff-identity: SSP|JIRA-KNOWLEDGE-20261005|PJIRA-03\n\n參考：文件/個人知識庫-Jira架構與泳道-20261002.html；文件/核心知識主幹.md；文件/MVP與優先級.md。",
+    "contentFormat": "markdown",
+    "labels": [
+      "jira-knowledge-20261005",
+      "pjira-03",
+      "jira-common"
+    ]
+  },
+  {
+    "sliceId": "PJIRA-01",
+    "projectKey": "SSP",
+    "issueType": "子任務",
+    "parent": "SSP-286",
+    "summary": "[個人 Jira] 聊天與票雙向關聯、先記錄後開票補接",
+    "description": "## 目標與範圍\n- 聊天／工作紀錄提到明示票號或 URL 時，在既有紀錄接點保存票關聯與參與脈絡。\n- 先記錄後透過 AI 開票，將工具成功回傳的實際 issue identity 補回原紀錄；網頁票可於後續對話補接。\n\n## 驗收\n1. 普通提票不讀 Jira API；同關聯重複提及不重建。\n2. 有參與即可，不限建立者或承辦者；沒在紀錄出現的票不自動發現。\n3. 開票成功、失敗、身份尚未確認皆保留真實狀態，不捏造票號。\n4. 週回顧可按期間從關聯列出本次票集合並去重。\n\n## 依賴與既有接點\nSSP-287\n\n## 不納入本票\n- 不為關聯新增 ledger／DB，不掃 Jira 歷史或自動取留言。\n\n## 交付狀態\n新建待辦；需提供實作與驗收證據才能完成。\n\n## 追溯\n- PERSONAL-JIRA-01：普通提票只保存工作關聯；參與即可，先記錄後開票可補接。\nslice_id: PJIRA-01\npm-handoff-identity: SSP|JIRA-KNOWLEDGE-20261005|PJIRA-01\n\n參考：文件/個人知識庫-Jira架構與泳道-20261002.html；文件/核心知識主幹.md；文件/MVP與優先級.md。",
+    "contentFormat": "markdown",
+    "labels": [
+      "jira-knowledge-20261005",
+      "pjira-01",
+      "personal-jira"
+    ]
+  },
+  {
+    "sliceId": "PJIRA-04",
+    "projectKey": "SSP",
+    "issueType": "子任務",
+    "parent": "SSP-286",
+    "summary": "[個人 Jira] 兩平台 Jira Skill 與同事安裝交付",
+    "description": "## 目標與範圍\n- 配送同事可用的原生 Jira 讀取、開票、改票、留言能力與薄接線；Codex／Claude Code 均可安裝使用。\n- 沿用既有 setup／package 與本人 Jira 認證；寫入由使用者要求或接受具體建議授權，結果回接工作紀錄。\n\n## 驗收\n1. 新安裝兩 Host 實際完成四種操作，說明缺權限、失敗與回退。\n2. 日常提票不誤觸 API 讀取；回顧讀取不構成改票或留言授權。\n3. 開票／改票／留言成功結果可追溯，無重複送出或虛報成功。\n4. 不需另購模型方案或新增模型 API key，保留同事網頁操作習慣。\n\n## 依賴與既有接點\nPJIRA-01、PJIRA-02、PJIRA-03、SSP-307、SSP-308\n\n## 不納入本票\n- 不要求每位同事先有既有 Skill，不做全域 hooks／權限控制面變更。\n\n## 交付狀態\n新建待辦；需提供實作與驗收證據才能完成。\n\n## 追溯\n- PERSONAL-JIRA-02：Codex 與 Claude Code 可讀／開／改／留言，沿用原生認證並普及交付。\nslice_id: PJIRA-04\npm-handoff-identity: SSP|JIRA-KNOWLEDGE-20261005|PJIRA-04\n\n參考：文件/個人知識庫-Jira架構與泳道-20261002.html；文件/核心知識主幹.md；文件/MVP與優先級.md。",
+    "contentFormat": "markdown",
+    "labels": [
+      "jira-knowledge-20261005",
+      "pjira-04",
+      "personal-jira"
+    ]
+  },
+  {
+    "sliceId": "PJIRA-05",
+    "projectKey": "SSP",
+    "issueType": "子任務",
+    "parent": "SSP-286",
+    "summary": "[個人 Jira] 接入主動週回顧、整理確認與未來任務沿用",
+    "description": "## 目標與範圍\n- A 日常關聯 → AI 主動回顧提醒 → 本人同意 → 從紀錄列票 → 完整取來源 → 合併聊天與歷史記憶 → 整理補問 → 確認保存。\n- E 新專案／任務取回相關個人記憶，沿用既有 SSP-292 與本機 bounded Recall 卡；新經驗回 A，不另做記憶系統。\n\n## 驗收\n1. 本人不用記得下整理指令；未回應／延後／拒絕不取票，保留未完成狀態。\n2. 一票、多票、先記後開票、網頁留言情境皆可走；只取本次關聯票。\n3. 完整來源先保存，AI 先消化再補問；所有應處理候選有處置才關帳。\n4. 分別驗收候選輸出、合法正式記憶、真人主動提醒與新任務沿用；未完成者不可冒稱正式知識。\n\n## 依賴與既有接點\nPJIRA-01、PJIRA-02、PJIRA-03、PJIRA-04、SSP-323、SSP-292、SSP-295\n\n## 不納入本票\n- SSP-323 的提醒機制與 SSP-292 的 Recall 本體仍由既有票負責；不重建，也不讀整個個人庫。\n\n## 交付狀態\n新建待辦；需提供實作與驗收證據才能完成。\n\n## 追溯\n- PERSONAL-JIRA-03：AI 提醒、本人同意後自動取相關票並完成整理／補問／確認；新任務接既有 Recall。\nslice_id: PJIRA-05\npm-handoff-identity: SSP|JIRA-KNOWLEDGE-20261005|PJIRA-05\n\n參考：文件/個人知識庫-Jira架構與泳道-20261002.html；文件/核心知識主幹.md；文件/MVP與優先級.md。",
+    "contentFormat": "markdown",
+    "labels": [
+      "jira-knowledge-20261005",
+      "pjira-05",
+      "personal-jira"
+    ]
+  },
+  {
+    "sliceId": "CJIRA-00",
+    "projectKey": "SSP",
+    "issueType": "任務",
+    "parent": "MNG-305",
+    "summary": "[公司 Jira] 已開票批量過濾、分析與知識候選收錄",
+    "description": "## 目標與範圍\n- 公司指定歷史 Jira 票範圍 → 列票與完整來源 → 程式過濾去重 → 模型分析 → 公司知識候選及來源引用 → 既有 Staging／審核。\n- 獨立於個人聊天與週回顧，共用 Jira 取來源能力；不經員工 Personal Store，不把個人範圍搬成公司範圍。\n\n## 驗收\n1. 先完成 CJIRA-01 的範圍、輸出及樣本確認；其餘子票為待規格開發，不直接開工。\n2. 有逐票結果、未處理原因、模型分析成本與代表性樣本評估。\n3. 輸出是候選或待補問題；正式發布仍走既有權限、驗證、接受與 single writer。\n\n## 依賴與既有接點\nJIRA-SOURCE、CJIRA-01\n\n## 不納入本票\n- 不改 SSP-285 原 MVP 邊界，不新增自動同步、全公司爬取、第二套 Staging／runtime／queue。\n\n## 交付狀態\n規劃／待規格。CJIRA-01 完成範圍與樣本確認前不得進入批量實作或執行。\n\n## 追溯\n- COMPANY-JIRA-01：公司端以確認的範圍處理已開票，不依賴個人聊天關聯或 Personal Store。\n- COMPANY-JIRA-02：程式先做篩選與去重；模型萃取可重用知識候選，保留來源與未知。\n- COMPANY-JIRA-03：候選接既有 Staging 與審核，批量處理不直接建立正式公司知識。\nslice_id: CJIRA-00\npm-handoff-identity: SSP|JIRA-KNOWLEDGE-20261005|CJIRA-00\n\n參考：文件/個人知識庫-Jira架構與泳道-20261002.html；文件/核心知識主幹.md；文件/MVP與優先級.md。",
+    "contentFormat": "markdown",
+    "labels": [
+      "jira-knowledge-20261005",
+      "cjira-00",
+      "company-jira",
+      "waiting-spec"
+    ]
+  },
+  {
+    "sliceId": "CJIRA-01",
+    "projectKey": "SSP",
+    "issueType": "子任務",
+    "parent": "CJIRA-00",
+    "summary": "[公司 Jira] 確認首批範圍、過濾標準、輸出與驗收樣本",
+    "description": "## 目標與範圍\n- 盤點既有北極星、核心知識主幹與 SSP-285 收錄／審核；決定第一批 project／JQL、期間、票量上限、執行身分與工作位置。\n- 確認哪些票值得分析、知識類型與不值得保留的例子；確認模型／預算、輸出存放位置、人工確認者及實際樣本。\n\n## 驗收\n1. 產出可執行的首批來源範圍、上限、停止條件與可讀權限說明。\n2. 過濾理由有正反例，不能只假設 Closed／承辦人就代表可用知識。\n3. 確定候選輸出欄位、未知／衝突處理及樣本評分方式。\n4. 所有影響後續開發的未決項有明確裁決；未解前 CJIRA-02～05 不進實作。\n\n## 依賴與既有接點\n無新增前置；沿用既有知識架構文件。\n\n## 不納入本票\n- 本票只收斂需求與小樣本研究，不執行大批讀取、模型分析或公司發布。\n\n## 交付狀態\n新建待辦；需提供實作與驗收證據才能完成。\n\n## 追溯\n- COMPANY-JIRA-01：公司端以確認的範圍處理已開票，不依賴個人聊天關聯或 Personal Store。\n- COMPANY-JIRA-02：程式先做篩選與去重；模型萃取可重用知識候選，保留來源與未知。\n- COMPANY-JIRA-03：候選接既有 Staging 與審核，批量處理不直接建立正式公司知識。\nslice_id: CJIRA-01\npm-handoff-identity: SSP|JIRA-KNOWLEDGE-20261005|CJIRA-01\n\n參考：文件/個人知識庫-Jira架構與泳道-20261002.html；文件/核心知識主幹.md；文件/MVP與優先級.md。",
+    "contentFormat": "markdown",
+    "labels": [
+      "jira-knowledge-20261005",
+      "cjira-01",
+      "company-jira"
+    ]
+  },
+  {
+    "sliceId": "CJIRA-02",
+    "projectKey": "SSP",
+    "issueType": "子任務",
+    "parent": "CJIRA-00",
+    "summary": "[公司 Jira] 按確認範圍列出歷史票並完整取回來源",
+    "description": "## 目標與範圍\n- 以已確認 JQL／期間／數量上限列票，完成 API 分頁後，逐票呼叫共用取來源能力。\n- 保存本次實際票集合與成功／失敗／未處理原因的輸出 artifact；使用既有儲存與接點。\n\n## 驗收\n1. 列票分頁與單票留言分頁均有完成證據；不假設第一頁為全部。\n2. 到上限、429、權限不足或中斷時停止並列出未處理票，不宣稱全量成功。\n3. 重跑同票同版本去重，已成功來源不重建；失敗範圍可明確重試。\n4. 全部操作在確認範圍及執行身分權限內，不讀個人聊天或 Personal Store。\n\n## 依賴與既有接點\nCJIRA-01、PJIRA-02\n\n## 不納入本票\n- 不新增 WorkPool、常駐排程、服務帳號、全站輪詢或新任務資料庫。\n\n## 交付狀態\n規劃／待規格。CJIRA-01 完成範圍與樣本確認前不得進入批量實作或執行。\n\n## 追溯\n- COMPANY-JIRA-01：公司端以確認的範圍處理已開票，不依賴個人聊天關聯或 Personal Store。\nslice_id: CJIRA-02\npm-handoff-identity: SSP|JIRA-KNOWLEDGE-20261005|CJIRA-02\n\n參考：文件/個人知識庫-Jira架構與泳道-20261002.html；文件/核心知識主幹.md；文件/MVP與優先級.md。",
+    "contentFormat": "markdown",
+    "labels": [
+      "jira-knowledge-20261005",
+      "cjira-02",
+      "company-jira",
+      "waiting-spec"
+    ]
+  },
+  {
+    "sliceId": "CJIRA-03",
+    "projectKey": "SSP",
+    "issueType": "子任務",
+    "parent": "CJIRA-00",
+    "summary": "[公司 Jira] 程式過濾與去重，形成待分析票集合",
+    "description": "## 目標與範圍\n- 用首批已確認規則，對完整來源做確定性篩選、相同來源去重與版本判斷，形成待分析集合。\n- 每票留下保留／略過／不完整及原因；語意不明留待分析或待問，不偽裝為確定性結論。\n\n## 驗收\n1. 相同來源、規則版本得到相同結果；來源更新可辨識需重分析範圍。\n2. 結果能對帳本次票清單，略過票有理由、不完整票不偷進分析成功路徑。\n3. 固定規則可用程式判斷的工作不消耗模型分析 token。\n4. 保留與排除樣本符合 CJIRA-01 正反例。\n\n## 依賴與既有接點\nCJIRA-01、CJIRA-02\n\n## 不納入本票\n- 不另建分類 runtime／taxonomy 系統，不因 Closed 就自動產生知識。\n\n## 交付狀態\n規劃／待規格。CJIRA-01 完成範圍與樣本確認前不得進入批量實作或執行。\n\n## 追溯\n- COMPANY-JIRA-02：程式先做篩選與去重；模型萃取可重用知識候選，保留來源與未知。\nslice_id: CJIRA-03\npm-handoff-identity: SSP|JIRA-KNOWLEDGE-20261005|CJIRA-03\n\n參考：文件/個人知識庫-Jira架構與泳道-20261002.html；文件/核心知識主幹.md；文件/MVP與優先級.md。",
+    "contentFormat": "markdown",
+    "labels": [
+      "jira-knowledge-20261005",
+      "cjira-03",
+      "company-jira",
+      "waiting-spec"
+    ]
+  },
+  {
+    "sliceId": "CJIRA-04",
+    "projectKey": "SSP",
+    "issueType": "子任務",
+    "parent": "CJIRA-00",
+    "summary": "[公司 Jira] 分析歷史票，萃取帶來源的可重用知識候選",
+    "description": "## 目標與範圍\n- 對確認的待分析票集合萃取問題、處理方法、決策理由、適用條件、結果與未知；一票可零到多個候選。\n- 模型只處理必要內容／差異，按引用回讀；同類案例可補強既有候選，但保留逐票來源。\n\n## 驗收\n1. 每個候選有支撐來源、適用條件與未知；票中沒證據的原因或結果不得補造。\n2. 重複、低價值、衝突、證據不足都有明確處置，不能把每張票都當知識。\n3. 實測樣本品質與每票／總 token 成本；廉價模型可否使用依成本及品質決定。\n4. 未分析與分析失敗逐票可見，不能因模型完成部分就宣稱本批全部完成。\n\n## 依賴與既有接點\nCJIRA-01、CJIRA-03、PJIRA-03\n\n## 不納入本票\n- 不把模型摘要直接當已驗證知識，不自行降級使用者主對話模型，不自動改 Jira。\n\n## 交付狀態\n規劃／待規格。CJIRA-01 完成範圍與樣本確認前不得進入批量實作或執行。\n\n## 追溯\n- COMPANY-JIRA-02：程式先做篩選與去重；模型萃取可重用知識候選，保留來源與未知。\n- COMPANY-JIRA-03：候選接既有 Staging 與審核，批量處理不直接建立正式公司知識。\nslice_id: CJIRA-04\npm-handoff-identity: SSP|JIRA-KNOWLEDGE-20261005|CJIRA-04\n\n參考：文件/個人知識庫-Jira架構與泳道-20261002.html；文件/核心知識主幹.md；文件/MVP與優先級.md。",
+    "contentFormat": "markdown",
+    "labels": [
+      "jira-knowledge-20261005",
+      "cjira-04",
+      "company-jira",
+      "waiting-spec"
+    ]
+  },
+  {
+    "sliceId": "CJIRA-05",
+    "projectKey": "SSP",
+    "issueType": "子任務",
+    "parent": "CJIRA-00",
+    "summary": "[公司 Jira] 候選接入既有審核並完成批量樣本驗收",
+    "description": "## 目標與範圍\n- 把候選、來源、版本、可讀範圍與未知交既有 Staging／Review 接點，不另建審核系統。\n- 依首批樣本驗收列票、完整取回、過濾、分析及候選收錄；若既有接點不可用，明確回報缺口。\n\n## 驗收\n1. 候選、來源 Evidence 與正式公司知識維持不同資源；未接受內容不進正式搜尋池。\n2. 來源可追溯、未處理原因可對帳，原票來源權限不因萃取放寬。\n3. 代表性樣本有正例、略過、權限失敗、跨頁、不完整與矛盾情境。\n4. 輸出品質、成本、已知限制與重跑方式有可重現證據，後續發布僅接既有 Authority。\n\n## 依賴與既有接點\nCJIRA-01、CJIRA-04、SSP-285\n\n## 不納入本票\n- 不自動批准、發布或擴張權限，不反向搜尋員工個人記憶。\n\n## 交付狀態\n規劃／待規格。CJIRA-01 完成範圍與樣本確認前不得進入批量實作或執行。\n\n## 追溯\n- COMPANY-JIRA-03：候選接既有 Staging 與審核，批量處理不直接建立正式公司知識。\nslice_id: CJIRA-05\npm-handoff-identity: SSP|JIRA-KNOWLEDGE-20261005|CJIRA-05\n\n參考：文件/個人知識庫-Jira架構與泳道-20261002.html；文件/核心知識主幹.md；文件/MVP與優先級.md。",
+    "contentFormat": "markdown",
+    "labels": [
+      "jira-knowledge-20261005",
+      "cjira-05",
+      "company-jira",
+      "waiting-spec"
+    ]
+  }
+]
