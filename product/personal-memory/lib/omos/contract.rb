@@ -100,6 +100,7 @@ module OMOS
     # 讓它沿用 write_path 會變成「宣稱走過 RUNTIME_TRANSACTION／STORE_WRITE
     # 卻說沒有 transaction」，語意自相矛盾（2026-10-02 review P1）。
     def rejected_path = runtime.fetch("rejected_path")
+    def requested_path = runtime.fetch("requested_path")
     # delivered = 這一版真的能產出可信 HostSessionBinding 的 Host。
     # known = 契約認識、能評估設定面的 Host（含 blocked）。兩者分開是 Owner
     # 2026-09-20 的裁決：blocked 不等於不認識，設定面評估必須維持。
@@ -213,6 +214,7 @@ module OMOS
         binding_shape: runtime_authorization_bindings,
         write_path: write_path, read_path: read_path,
         rejected_path: rejected_path,
+        requested_path: requested_path,
         id_patterns: tmpl.keys.each_with_object({}) { |k, h| h[k] = id_pattern(k) },
         spec: spec, common_vocab: vocab,
         row_identity_fields: runtime.dig("row_contract", "identity_fields"),

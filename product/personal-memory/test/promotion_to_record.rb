@@ -306,7 +306,10 @@ class PromotionToRecordTest < Minitest::Test
   # 只有一條路徑建立 Record——原始碼斷言，不用執行反證。
   def test_only_one_call_site_creates_a_record_row
     src = File.read(File.expand_path("../lib/omos/runtime.rb", __dir__))
-    sites = src.scan(/insert_row!\(kind: RECORD_KIND/).size
+    # repair-01 之後落地改走 prepare_row! ＋ commit_prepared!，所以形狀變了。
+    # 斷言的意圖不變：**整支 runtime 裡提到 RECORD_KIND 的寫入點只能有一個**。
+    sites = src.scan(/prepare_row!\(kind: RECORD_KIND/).size
     assert_equal 1, sites, "建立 Record 的呼叫點必須只有一個（materializer）"
+    refute_match(/insert_row!\(kind: RECORD_KIND/, src, "Record 不得走單列落地路徑")
   end
 end

@@ -215,10 +215,14 @@ assert(read_path == %w[RUNTIME_POLICY_CHECK STORE_READ],
 # 被拒的操作走到 policy check 就停了：沒有 transaction、沒有 store write。
 # 沿用 write_path 會宣稱走過那兩步，與「沒有 transaction」自相矛盾。
 rejected_path = pmr.fetch("rejected_path", [])
+requested_path = pmr.fetch("requested_path", [])
+assert(requested_path == %w[RUNTIME_POLICY_CHECK],
+       "requested_path 必須只有 policy check（提出問題不得宣稱 transaction／落地）",
+       requested_path)
 assert(rejected_path == %w[RUNTIME_POLICY_CHECK],
        "rejected_path 必須只有 policy check（拒絕不得宣稱 transaction／store write）",
        failures)
-assert((write_path + read_path + rejected_path).all? { |s| Oracle::PATH_STEPS.include?(s) },
+assert((write_path + read_path + rejected_path + requested_path).all? { |s| Oracle::PATH_STEPS.include?(s) },
        "宣告的 path step 必須都在 evaluator 認得的步驟詞彙裡", failures)
 floor = spec.dig("capability_safety_floor", "invariants") || []
 assert(floor.include?("permission_before_retrieval"),
@@ -353,6 +357,7 @@ BINDINGS = {
   write_path: write_path,
   read_path: read_path,
   rejected_path: rejected_path,
+  requested_path: requested_path,
   id_patterns: id_patterns,
   spec: spec,
   common_vocab: vocab,

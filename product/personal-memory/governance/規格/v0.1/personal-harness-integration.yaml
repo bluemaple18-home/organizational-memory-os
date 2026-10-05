@@ -1171,6 +1171,23 @@ personal_memory_resource_contracts:
         recording that answer against several candidates is forbidden: the
         employee's agreement is per item, matching the Owner ruling of
         2026-10-05 that each item is asked about separately.
+      requires_prior_request_rule: >-
+        An acceptance receipt may only be issued against an acceptance request
+        that this runtime already recorded in the operation journal as
+        ACCEPTANCE_REQUESTED for the same candidate and the same verification
+        receipt, and the receipt's question must be byte-identical to the one
+        that request carries. A caller that composes its own question and
+        submits an answer without that request has not been through the
+        show-then-ask step the Owner required, and is rejected.
+      request_is_not_proof_of_a_human_rule: >-
+        This closes the skip-the-step hole and nothing more. The request is
+        recorded by the same runtime the model can call, so a model may request
+        and then answer by itself; what the request proves is that the official
+        question was put, not that a person answered it. Acceptance therefore
+        remains an auditable USER-attributed claim rather than an unforgeable
+        one, and this contract does not claim otherwise. Making it unforgeable
+        needs a Host-native confirmation channel the model cannot write to;
+        removing decided_by from a tool schema is not that channel.
       not_derivable_from_rule: >-
         None of starting a review, saving the review interview, or completing a
         weekly closeout may produce or imply an AcceptanceReceipt. Those record
@@ -1202,6 +1219,8 @@ personal_memory_resource_contracts:
         - shared_answer_across_candidates
         - derived_from_closeout_completion
         - derived_from_interview_save
+        - issued_without_recorded_acceptance_request
+        - question_not_matching_the_recorded_request
 
 personal_memory_record_minimum:
   identity:
@@ -2289,6 +2308,8 @@ personal_memory_runtime:
     - RUNTIME_POLICY_CHECK
     - STORE_READ
   rejected_path:
+    - RUNTIME_POLICY_CHECK
+  requested_path:
     - RUNTIME_POLICY_CHECK
   path_rule: >-
     Every operation declares the path it actually took, and it must equal the

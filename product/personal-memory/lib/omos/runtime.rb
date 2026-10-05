@@ -18,6 +18,10 @@ require_relative "presence"
 require_relative "interview"
 require_relative "verification"
 require_relative "acceptance"
+# review NO_GO P1-3：`build_record` 用 `ReviewQueue.period_for` 推 review_due_at，
+# 但這裡原本沒 require 它。測試先 require 了 review_queue，於是遮住正式入口
+# （MCP／CLI 載入鏈）會 NameError 崩潰的問題。又是一次「測試替產品補了依賴」。
+require_relative "review_queue"
 require_relative "store"
 
 module OMOS
@@ -230,6 +234,14 @@ module OMOS
       #
       # 真正的發行路徑是 `verify_candidate!`，它呼叫 private 的 `insert_row!`。
       reject_caller_issued_receipt! if kind == Verification::KIND
+      # review NO_GO P1-1：上一版只定義了 `reject_caller_issued_acceptance!`
+      # 卻**從來沒有呼叫它**，而我的測試只呼叫 `Contract.resource_problem`、
+      # 沒走 `write_row`，所以綠燈完全沒覆蓋這條路。實測可用
+      # `issued_by=CALLER_FORGED` 直接寫進一張 ACCEPTED 的確認紀錄。
+      #
+      # 教訓與 A1/A2 當年同一條：**斷言要走正式入口**，否則擋的是測試自己
+      # 捏的那條路，不是產品的那條。
+      reject_caller_issued_acceptance! if kind == Acceptance::KIND
       authorize!(surface, binding)
 
       insert_row!(kind: kind, resource: resource, idempotency_key: idempotency_key,
@@ -241,7 +253,23 @@ module OMOS
     # 所以插入邏輯收在這裡，只有 Runtime 自己呼叫得到。
     private def insert_row!(kind:, resource:, idempotency_key:, surface:,
                             supersedes_ref: nil, binding: nil)
+      prepared = prepare_row!(kind: kind, resource: resource,
+                              idempotency_key: idempotency_key,
+                              supersedes_ref: supersedes_ref)
+      commit_prepared!([prepared], surface: surface, binding: binding).first
+    end
 
+    # review NO_GO P1-4b：AcceptanceReceipt、複製的 support links、Record
+    # 原本分三次 `insert_row!` 各自開交易，所以中途失敗會留下半套狀態
+    # （實測 acceptance=1 record=0）。現在判定仍然全部發生在交易之外、之前
+    # ——那是 Owner 的核心約束，不能動——但**落地收成一次交易**。
+    #
+    # 關鍵細節：Record 的 `support_link_refs` 必須解析到 store 裡真的存在的
+    # link，而那些 link 這時還沒落地。所以 `pending` 會被一起餵進
+    # `Contract.resource_problem` 的 indexes，讓 Record 能對著「即將一起落地
+    # 的那批列」被判定。
+    private def prepare_row!(kind:, resource:, idempotency_key:, supersedes_ref: nil,
+                             pending: [])
       identity_field = Contract.row_identity_field(kind)
       raise Rejected.new("PMR_ROW_KIND_UNKNOWN", kind.to_s) if identity_field.nil?
 
@@ -264,40 +292,68 @@ module OMOS
         # 逐欄相同的重放是合法 no-op；其餘任何差異都是就地改寫。
         raise Rejected, "PMR_IN_PLACE_ROW_OVERWRITE" unless existing[:canonical] == canonical
 
-        journal(surface, "STORE_WRITE", Contract.write_path, binding, candidate)
-        return { row_id: row_id, replayed: true }
+        return { row_id: row_id, kind: kind, canonical: canonical, resource: resource,
+                 idempotency_key: idempotency_key, supersedes_ref: supersedes_ref,
+                 candidate: candidate, replayed: true }
+      end
+
+      if pending.any? { |x| x[:row_id] == row_id }
+        raise Rejected.new("PMR_IN_PLACE_ROW_OVERWRITE", row_id)
       end
 
       seen_for_key = store.row_for_key(idempotency_key)
       if !seen_for_key.nil? && seen_for_key[:row_id] != row_id
         raise Rejected.new("PMR_IDEMPOTENT_REPLAY_CREATED_SECOND_ROW", seen_for_key[:row_id])
       end
+      clash = pending.find { |x| x[:idempotency_key] == idempotency_key && x[:row_id] != row_id }
+      raise Rejected.new("PMR_IDEMPOTENT_REPLAY_CREATED_SECOND_ROW", clash[:row_id]) if clash
+
+      rows_for_judgement = store.rows + pending.reject { |x| x[:replayed] }.map do |x|
+        { row_id: x[:row_id], kind: x[:kind], resource: x[:resource],
+          supersedes_ref: x[:supersedes_ref], canonical: x[:canonical] }
+      end
 
       unless supersedes_ref.nil?
-        target = store.row(supersedes_ref)
+        target = rows_for_judgement.find { |r| r[:row_id] == supersedes_ref }
         raise Rejected.new("PMR_SUPERSEDES_TARGET_UNKNOWN", supersedes_ref) if target.nil?
         raise Rejected, "PMR_SUPERSEDES_TARGET_KIND_MISMATCH" unless target[:kind] == kind
-        if store.rows.any? { |r| r[:supersedes_ref] == supersedes_ref }
+        if rows_for_judgement.any? { |r| r[:supersedes_ref] == supersedes_ref }
           raise Rejected.new("PMR_SUPERSEDES_TARGET_ALREADY_SUPERSEDED", supersedes_ref)
         end
       end
 
-      # 本體判定委派既有 resource evaluator；indexes 由**目前 store 裡已寫入
-      # 的列**建出，因此 support_link_refs 必須解析到同一個 store 裡真的存在、
-      # 且 target_ref 指回本列的 MemorySupportLink。
-      problems = Contract.resource_problem(kind, resource, store.rows)
+      # 本體判定委派既有 resource evaluator。indexes 由 store 已有的列**加上
+      # 即將一起落地的那批**建出，因此 support_link_refs 仍然必須解析到真的
+      # 存在（或同一批正在落地）的 MemorySupportLink，且 target_ref 指回本列。
+      problems = Contract.resource_problem(kind, resource, rows_for_judgement)
       raise Rejected.new("PMR_ROW_RESOURCE_FAILS_RESOURCE_CONTRACT", problems.first) unless problems.nil?
 
-      # 判定全部通過，才開交易。
-      store.transaction do
-        store.db.execute(
-          "INSERT INTO memory_rows (row_id, kind, idempotency_key, supersedes_ref, canonical, resource_json, created_at) " \
-          "VALUES (?,?,?,?,?,?,?)",
-          [row_id, kind, idempotency_key, supersedes_ref, canonical, JSON.generate(resource), now]
-        )
+      { row_id: row_id, kind: kind, canonical: canonical, resource: resource,
+        idempotency_key: idempotency_key, supersedes_ref: supersedes_ref,
+        candidate: candidate, replayed: false }
+    end
+
+    # 一次交易落地。**判定已經在這之前全部做完**，這裡只寫。
+    private def commit_prepared!(prepared, surface:, binding:)
+      fresh = prepared.reject { |x| x[:replayed] }
+      unless fresh.empty?
+        stamp = now
+        store.transaction do
+          fresh.each do |x|
+            store.db.execute(
+              "INSERT INTO memory_rows (row_id, kind, idempotency_key, supersedes_ref, canonical, resource_json, created_at) " \
+              "VALUES (?,?,?,?,?,?,?)",
+              [x[:row_id], x[:kind], x[:idempotency_key], x[:supersedes_ref],
+               x[:canonical], JSON.generate(x[:resource]), stamp]
+            )
+          end
+        end
       end
-      journal(surface, "STORE_WRITE", Contract.write_path, binding, candidate)
-      { row_id: row_id, replayed: false }
+
+      prepared.map do |x|
+        journal(surface, "STORE_WRITE", Contract.write_path, binding, x[:candidate])
+        { row_id: x[:row_id], replayed: x[:replayed] }
+      end
     end
 
     # --- 查核（A5 ＋ A3，Owner 裁決 2026-10-05「選 A」）-------------------
@@ -335,9 +391,20 @@ module OMOS
       digest = EvidenceSnapshot.digest_of(
         JSON.generate([candidate["candidate_id"], deep_sort(checks)])
       )
+      receipt_id = EvidenceSnapshot.verification_receipt_ref(digest)
+
+      # review NO_GO P1-4a：id 的 digest **不含** `issued_at`，但列的 canonical
+      # 含它。所以隔一秒重新查核會算出同一個 id、不同的內容 →
+      # `PMR_IN_PLACE_ROW_OVERWRITE`。先前那條「重放是 idempotent」的測試會綠，
+      # 純粹因為它跑在同一秒內。
+      #
+      # 修法是**重放既有那張**：同一筆 candidate、同樣的 checks，結論就是同一
+      # 張憑證，它的 `issued_at` 是第一次查核的時刻——那才是事實。
+      existing = rows.find { |r| r[:row_id] == receipt_id && r[:kind] == Verification::KIND }
+      return existing[:resource] unless existing.nil?
 
       receipt = {
-        "receipt_id" => EvidenceSnapshot.verification_receipt_ref(digest),
+        "receipt_id" => receipt_id,
         "tenant_id" => candidate["tenant_id"],
         "employee_owner_ref" => candidate["employee_owner_ref"],
         "subject_candidate_ref" => candidate["candidate_id"],
@@ -377,22 +444,55 @@ module OMOS
 
     # evidence 是否真的解析得到。讀檔案系統，所以留在 Runtime，
     # 不放進純函式的 Verification 模組。
+    # review NO_GO P1-5：上一版只解析 `evidence_ref`，`source_anchor_ref` 只驗
+    # 非空與 URN 外形，所以把 anchor 換成不存在的值仍然得到 PASS。契約的
+    # `required_support.must_resolve_to` 寫的是 **RawEvidenceEnvelope ＋
+    # SourceAnchor 兩者**，所以那條 check 當時沒有做到它宣稱的事。
+    #
+    # 現在要求三件事同時成立：evidence 與 anchor 解析到**同一份** envelope、
+    # 而且 `source_anchor_profile` 與 link 上宣稱的相同。只比對其中一個，
+    # 會讓「拿 A 的證據搭 B 的 anchor」通過。
     def evidence_resolver
-      lambda do |evidence_ref|
-        return [false, "evidence_ref 缺"] unless evidence_ref.is_a?(String) && !evidence_ref.empty?
+      lambda do |link|
+        evidence_ref = link.is_a?(Hash) ? link["evidence_ref"] : link
+        anchor_ref = link.is_a?(Hash) ? link["source_anchor_ref"] : nil
+        profile = link.is_a?(Hash) ? link["source_anchor_profile"] : nil
+        unless evidence_ref.is_a?(String) && !evidence_ref.empty?
+          return [false, "evidence_ref 缺"]
+        end
 
-        dir = EvidenceSnapshot.root(store.path)
-        hit = Dir.exist?(dir) &&
-              Dir.children(dir).any? do |d|
-                env = File.join(dir, d, EvidenceSnapshot::ENVELOPE)
-                File.file?(env) && begin
-                  JSON.parse(File.read(env))["evidence_ref"] == evidence_ref
-                rescue StandardError
-                  false
-                end
-              end
-        hit ? [true, "envelope 解析到"] : [false, "在 #{File.basename(dir)}/ 找不到對應 envelope"]
+        env = envelope_for(evidence_ref)
+        return [false, "找不到 evidence_ref 對應的 envelope"] if env.nil?
+
+        unless env["source_anchor_ref"] == anchor_ref
+          return [false, "envelope 的 source_anchor_ref 與 link 宣稱的不符" \
+                         "（link=#{anchor_ref.to_s[-12..].inspect}）"]
+        end
+        unless profile.nil? || env["source_anchor_profile"] == profile
+          return [false, "envelope 的 source_anchor_profile=" \
+                         "#{env["source_anchor_profile"].inspect} 與 link 的 #{profile.inspect} 不符"]
+        end
+
+        [true, "evidence 與 source anchor 解析到同一份 envelope（profile #{profile}）"]
       end
+    end
+
+    private def envelope_for(evidence_ref)
+      dir = EvidenceSnapshot.root(store.path)
+      return nil unless Dir.exist?(dir)
+
+      Dir.children(dir).each do |d|
+        path = File.join(dir, d, EvidenceSnapshot::ENVELOPE)
+        next unless File.file?(path)
+
+        env = begin
+          JSON.parse(File.read(path))
+        rescue StandardError
+          next
+        end
+        return env if env["evidence_ref"] == evidence_ref
+      end
+      nil
     end
 
     # --- 你確認 ＋ 轉換（A6 ＋ A4，Owner 裁決 2026-10-05「選 A」）---------
@@ -400,6 +500,8 @@ module OMOS
     RECORD_KIND = "PersonalMemoryRecord"
     ACCEPTANCE_CALLER_ISSUED = "PMR_ACCEPTANCE_RECEIPT_CALLER_ISSUED"
     ACCEPTANCE_NOT_GIVEN = "PMR_ACCEPTANCE_NOT_GIVEN"
+    ACCEPTANCE_REQUESTED = "ACCEPTANCE_REQUESTED"
+    ACCEPTANCE_WITHOUT_REQUEST = "PMR_ACCEPTANCE_WITHOUT_RECORDED_REQUEST"
     RECORD_GATE_UNSATISFIED = "PMR_RECORD_CREATION_GATE_UNSATISFIED"
 
     def reject_caller_issued_acceptance!
@@ -422,13 +524,47 @@ module OMOS
                            "查核結果是 #{receipt["verification_status"]}，不得請使用者確認升格")
       end
 
-      { "question" => Acceptance.question_for(candidate),
+      question = Acceptance.question_for(candidate)
+
+      # review NO_GO P1-2：上一版沒有留下任何「問過了」的痕跡，所以呼叫端
+      # 可以自己組一個含 candidate ref 的 question 直接 accept，完全跳過
+      # 「查核 → 展示 → 逐筆問」。現在把正式問句記進 operation journal，
+      # `accept_candidate!` 必須對得上它。
+      #
+      # **這只堵住跳步，不證明是真人回答的。** 留痕的是同一個 runtime，
+      # 模型可以先 request 再自己答。它證明的是「正式問句被送出去了」，
+      # 不是「有人回答了」——契約的 `request_is_not_proof_of_a_human_rule`
+      # 把這件事寫明，不假裝。
+      journal(surface, ACCEPTANCE_REQUESTED, Contract.requested_path, binding,
+              { "subject_candidate_ref" => candidate["candidate_id"],
+                "verification_receipt_ref" => receipt["receipt_id"],
+                "question" => question })
+
+      { "question" => question,
         "candidate_ref" => candidate["candidate_id"],
         "verification_receipt_ref" => receipt["receipt_id"],
         # 展示給使用者看的內容本身——「展示要採納的內容」那一步。
         "content" => candidate.dig("content", "statement_or_structured_content"),
         "memory_kind" => candidate["memory_kind"],
         "checks" => receipt["checks"] }
+    end
+
+    # 這一筆的正式問句有沒有被送出去過，而且與現在要記的答覆對得上。
+    private def acceptance_request!(candidate:, verification:, question:)
+      # `operation_log` 回的是 `{"store" =>, "operations" =>}`，不是陣列。
+      asked = operation_log.fetch("operations", [])
+                           .select { |op| op["kind"] == ACCEPTANCE_REQUESTED }
+                           .filter_map { |op| op["request"] }
+      hit = asked.find do |r|
+        r["subject_candidate_ref"] == candidate["candidate_id"] &&
+          r["verification_receipt_ref"] == verification["receipt_id"] &&
+          r["question"] == question
+      end
+      return hit unless hit.nil?
+
+      raise Rejected.new(ACCEPTANCE_WITHOUT_REQUEST,
+                         "沒有這一筆的 ACCEPTANCE_REQUESTED 紀錄，或問句與當時送出的不是同一句；" \
+                         "必須先經過「查核 → 展示 → 逐筆問」")
     end
 
     # 使用者答覆之後。**明確同意才升格。**
@@ -447,13 +583,28 @@ module OMOS
       problem = Acceptance.problem(consent, candidate: candidate)
       raise Rejected.new(ACCEPTANCE_NOT_GIVEN, problem) unless problem.nil?
 
+      # 必須對得上先前送出的正式問句（P1-2）。
+      acceptance_request!(candidate: candidate, verification: receipt,
+                          question: consent["question"])
+
+      acceptance_ref = EvidenceSnapshot.acceptance_receipt_ref(
+        EvidenceSnapshot.digest_of(JSON.generate(
+          [candidate["candidate_id"], receipt["receipt_id"],
+           consent["decision"], consent["answer"]]
+        ))
+      )
+      # 與 P1-4a 同一個理由：同樣的答覆就是同一張確認紀錄，
+      # `issued_at` 保留第一次的。
+      prior = rows.find { |r| r[:row_id] == acceptance_ref && r[:kind] == Acceptance::KIND }
+      unless prior.nil?
+        existing_record = rows.find do |r|
+          r[:kind] == RECORD_KIND && r[:resource]["origin_candidate_ref"] == candidate["candidate_id"]
+        end
+        return { acceptance: prior[:resource], record: existing_record&.fetch(:resource) }
+      end
+
       acceptance = {
-        "acceptance_ref" => EvidenceSnapshot.acceptance_receipt_ref(
-          EvidenceSnapshot.digest_of(JSON.generate(
-            [candidate["candidate_id"], receipt["receipt_id"],
-             consent["decision"], consent["answer"]]
-          ))
-        ),
+        "acceptance_ref" => acceptance_ref,
         "tenant_id" => candidate["tenant_id"],
         "employee_owner_ref" => candidate["employee_owner_ref"],
         "subject_candidate_ref" => candidate["candidate_id"],
@@ -470,16 +621,22 @@ module OMOS
                                                           verification_receipt: receipt)
       raise Rejected.new("PMR_ACCEPTANCE_RECEIPT_SELF_INCONSISTENT", self_check) unless self_check.nil?
 
-      insert_row!(kind: Acceptance::KIND, resource: acceptance,
-                  idempotency_key: "accept:#{acceptance["acceptance_ref"]}",
-                  surface: surface, binding: binding)
+      prepared = [prepare_row!(kind: Acceptance::KIND, resource: acceptance,
+                               idempotency_key: "accept:#{acceptance["acceptance_ref"]}")]
 
       # **拒絕也留痕，但不升格。** 留痕是因為「問過了、被拒了」本身是事實；
       # 不升格是因為 decision 不是 ACCEPTED。
-      return { acceptance: acceptance, record: nil } unless Acceptance.accepted?(consent)
+      unless Acceptance.accepted?(consent)
+        commit_prepared!(prepared, surface: surface, binding: binding)
+        return { acceptance: acceptance, record: nil }
+      end
 
-      record = materialize_record!(candidate: candidate, verification: receipt,
-                                   acceptance: acceptance, surface: surface, binding: binding)
+      # review NO_GO P1-4b：確認紀錄、Record 自己的 support links、Record
+      # 三者必須一起落地或一起不落地。先全部判定完（在交易之外），再一次 commit。
+      record, prepared = prepare_record!(candidate: candidate, verification: receipt,
+                                         acceptance: acceptance, rows: rows,
+                                         prepared: prepared)
+      commit_prepared!(prepared, surface: surface, binding: binding)
       { acceptance: acceptance, record: record }
     end
 
@@ -506,13 +663,19 @@ module OMOS
     # Record 要自己的 support link：契約的 `validate_support_refs` 要求
     # link 的 `target_ref` 等於它支撐那一列的 id，所以不能沿用 candidate 的。
     # 新 link 把 evidence／anchor 原樣帶過來——證據沒變，只是多一個被支撐者。
-    private def materialize_record!(candidate:, verification:, acceptance:, surface:, binding:)
+    #
+    # 這支**只判定、不落地**（P1-4b）：回傳 record 與整批 prepared，
+    # 由呼叫端一次 commit。
+    private def prepare_record!(candidate:, verification:, acceptance:, rows:, prepared:)
       digest = EvidenceSnapshot.digest_of(JSON.generate(
         [candidate["candidate_id"], verification["receipt_id"], acceptance["acceptance_ref"]]
       ))
       record_id = EvidenceSnapshot.record_ref(digest)
 
-      links = rows_for_links(surface: surface, binding: binding, candidate: candidate)
+      links = rows.select { |r| r[:kind] == Verification::LINK_KIND }
+                  .map { |r| r[:resource] }
+                  .select { |l| l.is_a?(Hash) && l["target_ref"] == candidate["candidate_id"] }
+
       new_link_refs = links.map do |link|
         copy = link.merge(
           "link_id" => EvidenceSnapshot.link_ref(
@@ -520,9 +683,9 @@ module OMOS
           ),
           "target_ref" => record_id
         )
-        insert_row!(kind: Verification::LINK_KIND, resource: copy,
-                    idempotency_key: "record-link:#{copy["link_id"]}",
-                    surface: surface, binding: binding)
+        prepared << prepare_row!(kind: Verification::LINK_KIND, resource: copy,
+                                 idempotency_key: "record-link:#{copy["link_id"]}",
+                                 pending: prepared)
         copy["link_id"]
       end
 
@@ -530,17 +693,10 @@ module OMOS
                             acceptance: acceptance, record_id: record_id,
                             support_link_refs: new_link_refs)
 
-      insert_row!(kind: RECORD_KIND, resource: record,
-                  idempotency_key: "record:#{record_id}",
-                  surface: surface, binding: binding)
-      record
-    end
-
-    private def rows_for_links(surface:, binding:, candidate:)
-      read_rows(surface: surface, binding: binding)
-        .select { |r| r[:kind] == Verification::LINK_KIND }
-        .map { |r| r[:resource] }
-        .select { |l| l.is_a?(Hash) && l["target_ref"] == candidate["candidate_id"] }
+      prepared << prepare_row!(kind: RECORD_KIND, resource: record,
+                               idempotency_key: "record:#{record_id}",
+                               pending: prepared)
+      [record, prepared]
     end
 
     # Record 的本體。
@@ -703,7 +859,7 @@ module OMOS
         op["host_session_binding"] = JSON.parse(binding_json) if binding_json
         # `CLOSEOUT_REJECTED` **不是 committed write** ——它代表一次被拒的
         # 嘗試，什麼都沒落地。宣稱 committed 等於用既有語彙偽裝它。
-        unless %w[STORE_READ CLOSEOUT_REJECTED].include?(kind)
+        unless [ "STORE_READ", CLOSEOUT_REJECTED, ACCEPTANCE_REQUESTED ].include?(kind)
           op["transaction"] = { "committed" => true }
         end
         payload = payload_json && JSON.parse(payload_json)
@@ -711,6 +867,7 @@ module OMOS
         when "STORE_WRITE" then op["row"] = payload
         when "CLOSEOUT_COMMIT" then op["closeout"] = payload
         when CLOSEOUT_REJECTED then op["rejection"] = payload
+        when ACCEPTANCE_REQUESTED then op["request"] = payload
         end
         op
       end

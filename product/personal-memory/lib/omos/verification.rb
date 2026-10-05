@@ -109,7 +109,10 @@ module OMOS
           .map { |r| r[:resource] }
           .select { |l| l.is_a?(Hash) && l["target_ref"] == cid }
           .map do |link|
-            ok, detail = resolver.call(link["evidence_ref"])
+            # review NO_GO P1-5：原本只把 `evidence_ref` 交給 resolver，
+            # 所以 SourceAnchor 永遠沒被解析。現在整個 link 傳下去，
+            # 由 resolver 確認 evidence 與 anchor 指向同一份 envelope。
+            ok, detail = resolver.call(link)
             check(CHECK_LINK_RESOLVES, ok, detail, link["evidence_ref"])
           end
     end

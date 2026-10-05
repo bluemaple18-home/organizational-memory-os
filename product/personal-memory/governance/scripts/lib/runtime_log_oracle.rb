@@ -33,7 +33,7 @@ module RuntimeLogOracle
 
   REQUIRED_BINDING_KEYS = %i[
     engine journal_mode surfaces forbidden_surfaces supported_hosts identity_fields
-    binding_shape write_path read_path rejected_path id_patterns spec common_vocab
+    binding_shape write_path read_path requested_path rejected_path id_patterns spec common_vocab
     row_identity_fields disposition_categories candidate_ref_prefix record_ref_prefix
     genesis_version
   ].freeze
@@ -64,8 +64,11 @@ module RuntimeLogOracle
   # **刻意不在 WRITE_KINDS 裡** ——它什麼都沒落地，不得宣稱 committed
   # transaction。也**不得用 CLOSEOUT_COMMIT 偽裝**：那會讓一次拒絕在稽核上
   # 看起來像一次成功關帳。
+  # `ACCEPTANCE_REQUESTED`：升格前把正式問句送到使用者面前的那一次。
+  # **刻意不在 WRITE_KINDS 裡** ——它什麼都沒落地，只是讓之後的
+  # AcceptanceReceipt 有東西可以對照（review NO_GO P1-2）。
   OPERATION_KINDS = %w[SCHEMA_MIGRATION STORE_READ STORE_WRITE CLOSEOUT_COMMIT
-                       CLOSEOUT_REJECTED].freeze
+                       CLOSEOUT_REJECTED ACCEPTANCE_REQUESTED].freeze
   WRITE_KINDS = %w[SCHEMA_MIGRATION STORE_WRITE CLOSEOUT_COMMIT].freeze
   PATH_STEPS = %w[RUNTIME_POLICY_CHECK RUNTIME_TRANSACTION STORE_WRITE STORE_READ].freeze
 
@@ -140,6 +143,7 @@ module RuntimeLogOracle
       expected_path = case kind
                       when "STORE_READ" then b[:read_path]
                       when "CLOSEOUT_REJECTED" then b[:rejected_path]
+                      when "ACCEPTANCE_REQUESTED" then b[:requested_path]
                       else b[:write_path]
                       end
       return "PMR_PATH_NOT_DECLARED_PATH" unless path == expected_path
