@@ -1,11 +1,82 @@
 # CARD｜`visibility_scope` 欄位語意不一致 — 清理
 
 ```
-status   OPEN（非阻塞）
+status   OPEN（非阻塞）｜**2026-10-05 更正前提：不是命名誤導，是契約裡有兩套詞彙**
 opened   2026-10-01
 owner    A 線
 source   bounded projection review（reviewer 指定另開）
 ```
+
+## ⚠️ 2026-10-05 更正：本卡原本的前提是錯的
+
+原本寫「契約本身有映射，所以**不是錯誤，是命名誤導**」。查清楚之後**那個前提
+不成立** —— 契約裡有**兩套沒有對齊的詞彙**，而且**沒有任何 validator 檢查
+這兩個欄位的值**。
+
+```
+ownership_visibility_contract.ownership_modes
+  = [EMPLOYEE_CONTROLLED, COMPANY_MANAGED_EMPLOYEE_CONTEXT, JOINT_WORK_CONTEXT]
+ownership_visibility_contract.mode_definitions
+  = [EMPLOYEE_PRIVATE, COMPANY_MANAGED_PERSONAL, SHARED_WORK_CONTEXT]
+  EMPLOYEE_PRIVATE → ownership_mode=EMPLOYEE_CONTROLLED, visibility_scope=SELF_ONLY
+ownership_visibility_contract.visibility_scopes
+  = [SELF_ONLY, EMPLOYEE_AND_POLICY_SYSTEM, WORK_CONTEXT_PARTICIPANTS]
+
+產品（inbox.rb:184-185）寫入 row 的 governance：
+  ownership_mode   = "EMPLOYEE_OWNED"     ← **不在 ownership_modes 的三個值裡**
+  visibility_scope = "EMPLOYEE_PRIVATE"   ← **是 mode_definitions 的鍵，不是 scope**
+```
+
+### 但這不是「產品寫錯」
+
+`EMPLOYEE_OWNED` **在契約自己的 fixture 裡大量出現**：
+
+```
+規格/v0.1/fixtures/personal-memory-runtime-negative-fixtures.json（多處）
+規格/v0.1/fixtures/personal-memory-negative-fixtures.json
+test/support.rb:203
+```
+
+所以 `EMPLOYEE_OWNED` ＋ `EMPLOYEE_PRIVATE` 是 **resource fixture 那一套詞彙**，
+而 `ownership_modes` ＋ `visibility_scopes` 是 **ownership_visibility_contract
+那一套**。**產品跟的是前者。**
+
+### 為什麼沒被抓到
+
+- resource evaluator 對 governance 子欄位只檢查**存在**，不檢查值
+- `minimal_evidence_package_shape.rb:131-132` **會**比對
+  `package["ownership_mode"] == mode["ownership_mode"]` 與
+  `visibility_scope`，但它驗的是**證據包**，不是 row 的 governance；
+  而實際產出的 envelope **根本不帶這兩個欄位**（我查過 `admission` 區塊）
+
+**所以兩套詞彙從來沒有被對齊過，也沒有被檢查過。**
+
+## 本輪已做（A 線範圍內）
+
+移除 `Contract.visibility_scope_of` —— 它是 A-seam 第一版的 mode→scope 映射
+helper，唯一呼叫者 `Runtime#row_readable?` 依 K1 裁決撤除後它變成**零呼叫者的
+dormant seam**，正是 Owner 在 B4 §2 否決的那種東西。映射本身在契約裡，
+D1～D3 重啟時直接讀契約。
+
+四支閘門 ＋ 兩個 validator ＋ drift 全綠。
+
+## 要 Owner 裁決（本卡的真正問題）
+
+**兩套詞彙要對齊成哪一套？** 這不是 A 線能單方面決定的，而且
+`inbox.rb` 是 **B 線所有權**。
+
+| | 做法 | 代價 |
+|---|---|---|
+| **P1** | 以 `ownership_visibility_contract` 為準：產品改寫 `EMPLOYEE_CONTROLLED` ／ `SELF_ONLY` | 要改 `inbox.rb`（B）、`support.rb`、以及**契約自己的 fixture**。既有列的值會與新列不同 |
+| **P2** | 以 fixture 那一套為準：把 `EMPLOYEE_OWNED` 加進 `ownership_modes`，並把 `visibility_scope` 欄位改名為 `scope_mode` | 改契約詞彙表，不用改既有資料 |
+| **P3** | 維持現狀，只補一條 validator 鎖住「目前實際使用的值」 | 最小，但把不一致固定下來 |
+
+**我不建議 P3** —— 那會讓兩套詞彙永久共存。
+
+**P1 還有一個要先回答的問題**：既有列要不要回溯？（參考 G1 的 J3，Owner 當時
+選的是不回溯。）
+
+## 原始內容（前提已更正，保留供對照）
 
 ## 事實
 
