@@ -1,0 +1,1 @@
+這次查詢成功了,但目前 Personal Memory Store 裡沒有任何待回顧的項目——結果是空的。

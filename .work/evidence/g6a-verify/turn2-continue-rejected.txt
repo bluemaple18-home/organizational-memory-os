@@ -1,0 +1,7 @@
+查詢被 MCP 拒絕:此 session 沒有可信的 HostSessionBinding(`MCP_NO_SESSION_RECORD`)。
+
+依照規則,我不會自行繞過或改走別的方式。請結束本次對話,在原專案目錄執行以下接續指令後再查一次:
+
+```
+claude --resume 16abd441-9b71-47db-a860-e2e2b1c5b86d
+```
