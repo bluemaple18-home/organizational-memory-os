@@ -34,6 +34,32 @@ personal_acceptance_ref 全專案沒有任何一處寫入
 
 真人 2026-10-04 存進去的那筆 WAL，到今天仍是**提案**，不是記憶。
 
+## 線別與所有權（§3.1 單一 writer）
+
+**主體是 A 線，但「問你」那一段必須由 B 做** —— 那幾個檔案只有 B 能改。
+
+| 工作 | 檔案 | 線 |
+|---|---|---|
+| 發 VerificationReceipt、查驗、防重放 | `lib/omos/runtime.rb`（＋可能新增 `verification.rb`） | **A** |
+| 寫入 `personal_acceptance_ref` | `lib/omos/runtime.rb` | **A** |
+| materializer（Candidate → Record） | `lib/omos/runtime.rb` | **A** |
+| 逐筆問「要把這筆正式收進你的記憶嗎？」 | `lib/omos/review_ledger.rb`、`skills/` | **B** |
+| MCP 的同意入口 | `lib/omos/mcp_server.rb` | **B** |
+| CLI 的同意入口（若需要） | `lib/omos/cli.rb` | **B** |
+
+### 順序：沿用 B1 的先例
+
+```
+A 先交出 seam  →  B 只負責薄接
+```
+
+**B 不得在 `mcp_server.rb`／`review_ledger.rb` 自己判斷「使用者是否同意」。**
+同意的判準、receipt 的查驗、Record 的建立，全部由 A 的 Runtime 決定；
+B 只把問題呈現出去、把答案原樣交回來。
+
+這與 B1 的既有約束同形：「B 只負責把 A 提供的 seam 回傳出去，
+不得在 `mcp_server.rb` 自己做 ACL 過濾」。
+
 ## 分兩刀（依 authority seam，不依檔案大小）
 
 ### 刀 1：驗證（A5 ＋ A3）
