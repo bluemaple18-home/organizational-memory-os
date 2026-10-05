@@ -1,0 +1,3 @@
+#!/bin/sh
+printf '%s MCP  pid=%s %s\n' "$(date -u +%FT%T.%3NZ)" "$$" "${CLAUDE_CODE_SESSION_ID}" >> "/private/tmp/claude-501/-Users-matt/0c04bd40-539a-47e9-8db3-331a48bd132d/scratchpad/g6a/ev/log2"
+exec env HOME="/private/tmp/claude-501/-Users-matt/0c04bd40-539a-47e9-8db3-331a48bd132d/scratchpad/trial2/home" OMOS_SESSION_STATE_DIR="/private/tmp/claude-501/-Users-matt/0c04bd40-539a-47e9-8db3-331a48bd132d/scratchpad/g6a/state" "/private/tmp/claude-501/-Users-matt/0c04bd40-539a-47e9-8db3-331a48bd132d/scratchpad/trial2/home/.omos/personal-memory/bin/omos-personal-memory-mcp" "$@"
