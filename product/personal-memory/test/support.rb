@@ -218,7 +218,9 @@ module Support
         "support_link_refs" => [link_ref],
         "candidate_snapshot" => { "candidate_status" => "ACCEPTED_FOR_RECORD",
                                   "verification_status" => "PASS", "acceptance_status" => "ACCEPTED" },
-        "governance" => { "ownership_mode" => "EMPLOYEE_OWNED", "visibility_scope" => "EMPLOYEE_PRIVATE",
+        # governance 的配對由 scope_mode 依契約推導（row_governance_derivation），
+        # 所以 fixture 也用正規那組，不用修前的 EMPLOYEE_OWNED／EMPLOYEE_PRIVATE。
+        "governance" => { "ownership_mode" => "EMPLOYEE_CONTROLLED", "visibility_scope" => "SELF_ONLY",
                           "verification_status" => "PASS", "acceptance_status" => "ACCEPTED",
                           "verification_receipt_ref" => verification_receipt,
                           "personal_acceptance_ref" => acceptance_receipt,

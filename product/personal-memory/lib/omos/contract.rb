@@ -102,6 +102,25 @@ module OMOS
     def rejected_path = runtime.fetch("rejected_path")
     def requested_path = runtime.fetch("requested_path")
 
+    # 一個 scope mode 對應的 governance 配對。
+    #
+    # 列上的 `governance.ownership_mode` 與 `visibility_scope` **不得各自選**，
+    # 必須由 `applicability.scope_mode` 經 `mode_definitions` 推導——那是契約
+    # 裡唯一宣告配對的地方（`row_governance_derivation`）。
+    #
+    # 修前產品寫死 `EMPLOYEE_OWNED`／`EMPLOYEE_PRIVATE`：前者不在任何宣告的
+    # 詞彙裡，後者是 mode 的名字而不是 visibility scope，於是「以配對其中
+    # 一半命名的欄位」裝的是配對本身的名字。而 `minimal_evidence_package_shape`
+    # 早就在比對這個映射——**一個 validator 假設了推導，寫入端卻沒做。**
+    def governance_pair_for(scope_mode)
+      mode = spec.fetch("ownership_visibility_contract")
+                 .fetch("mode_definitions")[scope_mode]
+      return nil if mode.nil?
+
+      { "ownership_mode" => mode.fetch("ownership_mode"),
+        "visibility_scope" => mode.fetch("visibility_scope") }
+    end
+
     # 召回 pack 的必填欄位——從契約讀，產品端不重列。
     def recall_pack_required_fields
       spec.fetch("recall_context_pack").fetch("contract").fetch("pack_required_fields")

@@ -1,7 +1,36 @@
 # CARD｜`visibility_scope` 欄位語意不一致 — 清理
 
 ```
-status   OPEN（非阻塞）｜**2026-10-05 更正前提：不是命名誤導，是契約裡有兩套詞彙**
+status   DONE（2026-10-07；待 review）
+
+## 裁決與做法（2026-10-07，Mainline 自行裁決）
+
+卡上原本列三個選項等 Owner 選。查清楚之後**不需要他選**，因為答案已經寫在
+契約裡了：
+
+```
+minimal_evidence_package_shape.rb 早就在比對
+  package["ownership_mode"]   == mode_definitions[scope_mode]["ownership_mode"]
+  package["visibility_scope"] == mode_definitions[scope_mode]["visibility_scope"]
+```
+
+**一個 validator 已經假設了推導，而寫入端沒做。** 所以這不是「選哪一套詞彙」，
+是「把漏做的推導補上」——等於原本的 P1，但不需要回溯。
+
+而 candidate 本來就有 `applicability.scope_mode = EMPLOYEE_PRIVATE`，
+所以配對有來源可推。
+
+### 為什麼不用 Owner 決定「既有列要不要回溯」
+
+那個問題本身是錯的：store 是 append-only，`in_place_record_overwrite` 又是
+`correction_flow` 明列的 forbidden，而且 store 真的有 trigger 擋 UPDATE。
+**回溯不是一個選項。**
+
+真正要解的是「舊列會不會因此召不回來」。解法是讓讀取端比
+**從來沒漂移過的那一個欄位**（`scope_mode` 在舊列與新列都是 EMPLOYEE_PRIVATE），
+而不是「讀取端同時接受兩套詞彙」——後者是把漂移永久化。
+
+有一條測試專門鎖這件事：`test_a_legacy_row_is_still_recallable`。
 opened   2026-10-01
 owner    A 線
 source   bounded projection review（reviewer 指定另開）

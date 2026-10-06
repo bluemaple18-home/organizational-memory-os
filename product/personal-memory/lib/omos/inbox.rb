@@ -55,6 +55,10 @@ module OMOS
     # 於是 urn:omos:employee:alpha:extra 照樣通過，不符合這條修法自己宣告的
     # urn:omos:<kind>:<id> 形狀。id 整段都不得含冒號。
     # 仍**不**擴張成 UUIDv7：契約沒有為 employee ref 宣告那個強度。
+    # 本輪只支援這一個 scope mode。governance 的配對由它推導，見
+    # `Contract.governance_pair_for` 與契約的 `row_governance_derivation`。
+    SCOPE_MODE = "EMPLOYEE_PRIVATE"
+
     OWNER_REF = %r{\Aurn:omos:[a-z0-9][a-z0-9-]*:[^\s:]+\z}
     TENANT_ID = /\A[^\s[:cntrl:]]+\z/
 
@@ -174,7 +178,7 @@ module OMOS
         "employee_owner_ref" => envelope.fetch("employee_owner_ref"),
         "memory_kind" => memory_kind,
         "content" => { "statement_or_structured_content" => excerpt(store_path, envelope) },
-        "applicability" => { "scope_mode" => "EMPLOYEE_PRIVATE",
+        "applicability" => { "scope_mode" => SCOPE_MODE,
                              "applies_to_refs" => [envelope.fetch("evidence_ref")] },
         "validity_interval" => { "effective_from" => envelope.fetch("captured_at") },
         "support_link_refs" => [link_id],
@@ -182,12 +186,15 @@ module OMOS
                           "proposed_by" => envelope.fetch("employee_owner_ref") },
         # 匯入**不做** verification、也**不做** acceptance：兩者都停在「還沒跑」
         # 的狀態。把它們填成 PASS/ACCEPTED 就是把提案偽裝成已驗收的記憶。
-        "governance" => { "ownership_mode" => "EMPLOYEE_OWNED",
-                          "visibility_scope" => "EMPLOYEE_PRIVATE",
-                          "sensitivity" => "NORMAL",
-                          "acl_ref" => "urn:omos:acl:employee-private",
-                          "verification_status" => "NOT_RUN",
-                          "acceptance_status" => "PENDING" },
+        # ownership_mode 與 visibility_scope **從 scope_mode 依契約推導**，
+        # 不寫死（`row_governance_derivation`）。修前這裡寫 EMPLOYEE_OWNED／
+        # EMPLOYEE_PRIVATE，兩個都不是它們各自欄位該有的值。
+        "governance" => Contract.governance_pair_for(SCOPE_MODE).merge(
+          "sensitivity" => "NORMAL",
+          "acl_ref" => "urn:omos:acl:employee-private",
+          "verification_status" => "NOT_RUN",
+          "acceptance_status" => "PENDING"
+        ),
         "chronology" => { "created_at" => envelope.fetch("captured_at") },
         "candidate_status" => "PROPOSED" }
     end

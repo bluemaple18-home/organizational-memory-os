@@ -21,8 +21,8 @@ class RecallBoundedTest < Minitest::Test
 
   BASE = { "requester_identity" => { "employee_owner_ref" => OWNER, "tenant_id" => TENANT },
            "requester_scope" => "EMPLOYEE_PRIVATE",
-           "ownership_mode" => "EMPLOYEE_OWNED",
-           "visibility_scope" => "EMPLOYEE_PRIVATE",
+           "ownership_mode" => "EMPLOYEE_CONTROLLED",
+           "visibility_scope" => "SELF_ONLY",
            "context_budget" => 4000 }.freeze
 
   def with_store
@@ -258,7 +258,7 @@ class RecallBoundedTest < Minitest::Test
       # 列就不該被涵蓋。這裡用 request 層擋掉（不支援），所以改以直接
       # 檢查 owned_by? 的判準有沒有把 governance 納入。
       tuple = { "employee_owner_ref" => OWNER, "tenant_id" => TENANT,
-                "ownership_mode" => "EMPLOYEE_OWNED",
+                "ownership_mode" => "EMPLOYEE_CONTROLLED",
                 "visibility_scope" => "SOMETHING_ELSE" }
       row = rt.read_rows(surface: S).find { |r| r[:kind] == "PersonalMemoryCandidate" }
       refute OMOS::Recall.owned_by?(row[:resource], tuple),

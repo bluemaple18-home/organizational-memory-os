@@ -872,8 +872,9 @@ module OMOS
           request: { "intent" => opts[:intent],
                      "requester_identity" => identity,
                      "requester_scope" => "EMPLOYEE_PRIVATE",
-                     "ownership_mode" => "EMPLOYEE_OWNED",
-                     "visibility_scope" => "EMPLOYEE_PRIVATE",
+                     # 從契約推導，不寫死（row_governance_derivation）。
+                     "ownership_mode" => Recall.supported_ownership_mode,
+                     "visibility_scope" => Recall.supported_visibility_scope,
                      "context_budget" => opts[:budget] || 4000 },
           surface: surface
         )

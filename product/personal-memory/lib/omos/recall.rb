@@ -85,10 +85,24 @@ module OMOS
     # permission intersection：不支援的模式一律 fail closed，而支援的那組
     # 必須與列上的 governance 對應。
     SUPPORTED_REQUESTER_SCOPES = %w[EMPLOYEE_PRIVATE SELF_ONLY].freeze
-    SUPPORTED_OWNERSHIP_MODE = "EMPLOYEE_OWNED"
-    SUPPORTED_VISIBILITY_SCOPE = "EMPLOYEE_PRIVATE"
+
+    # 本輪支援的 scope mode。**ownership_mode 與 visibility_scope 不再寫死**，
+    # 而是由它經契約推導（`Contract.governance_pair_for`）——修前這裡寫的是
+    # `EMPLOYEE_OWNED`／`EMPLOYEE_PRIVATE`，兩個都不在它們各自欄位的宣告詞彙裡。
+    SUPPORTED_SCOPE_MODE = "EMPLOYEE_PRIVATE"
+
 
     module_function
+
+    # 本輪支援的 ownership／visibility 配對——由 SUPPORTED_SCOPE_MODE 經契約
+    # 推導，產品端不寫死（見契約的 row_governance_derivation）。
+    def supported_ownership_mode
+      Contract.governance_pair_for(SUPPORTED_SCOPE_MODE).fetch("ownership_mode")
+    end
+
+    def supported_visibility_scope
+      Contract.governance_pair_for(SUPPORTED_SCOPE_MODE).fetch("visibility_scope")
+    end
 
     # 請求的完整性。回 nil 代表完整。
     def request_problem(request)
@@ -116,13 +130,13 @@ module OMOS
         return "requester_scope=#{request["requester_scope"].inspect} 不受支援；" \
                "本輪只支援 #{SUPPORTED_REQUESTER_SCOPES.join("／")}"
       end
-      unless request["ownership_mode"] == SUPPORTED_OWNERSHIP_MODE
+      unless request["ownership_mode"] == supported_ownership_mode
         return "ownership_mode=#{request["ownership_mode"].inspect} 不受支援；" \
-               "本輪只支援 #{SUPPORTED_OWNERSHIP_MODE}"
+               "本輪只支援 #{supported_ownership_mode}"
       end
-      unless request["visibility_scope"] == SUPPORTED_VISIBILITY_SCOPE
+      unless request["visibility_scope"] == supported_visibility_scope
         return "visibility_scope=#{request["visibility_scope"].inspect} 不受支援；" \
-               "本輪只支援 #{SUPPORTED_VISIBILITY_SCOPE}"
+               "本輪只支援 #{supported_visibility_scope}"
       end
 
       identity = request["requester_identity"]
@@ -164,13 +178,24 @@ module OMOS
     def owned_by?(resource, tuple)
       return false unless resource.is_a?(Hash)
 
-      g = resource["governance"] || {}
+      # **比 `applicability.scope_mode`，不比 governance 的配對。**
+      #
+      # 契約的 `row_governance_derivation.legacy_rows_rule`：store 是
+      # append-only、`in_place_record_overwrite` 又是 forbidden，所以在推導
+      # 規則之前寫入的列**永遠**留著舊值（EMPLOYEE_OWNED／EMPLOYEE_PRIVATE）。
+      #
+      # 若這裡比配對，那些舊記憶會突然召不回來——使用者真實存過的東西消失，
+      # 只因為我改了寫入端。而「讀取端同時接受兩套詞彙」是把漂移永久化。
+      #
+      # 正解是比**從來沒漂移過的那一個欄位**：`scope_mode` 在舊列與新列都是
+      # EMPLOYEE_PRIVATE。請求宣稱的配對則在 `request_problem` 以契約映射驗過，
+      # 所以三欄仍然承重，只是驗在對的地方。
+      pair = Contract.governance_pair_for(resource.dig("applicability", "scope_mode"))
       resource["employee_owner_ref"] == tuple["employee_owner_ref"] &&
         resource["tenant_id"] == tuple["tenant_id"] &&
-        # **三欄真的承重**：請求宣稱的模式必須與列上的 governance 對應。
-        # 不相符的列不進入 covered_refs，所以也不可能被選中。
-        g["ownership_mode"] == tuple["ownership_mode"] &&
-        g["visibility_scope"] == tuple["visibility_scope"]
+        !pair.nil? &&
+        pair["ownership_mode"] == tuple["ownership_mode"] &&
+        pair["visibility_scope"] == tuple["visibility_scope"]
     end
 
     # intent 的關鍵詞。刻意不做語意比對——本輪要驗的是**形狀**

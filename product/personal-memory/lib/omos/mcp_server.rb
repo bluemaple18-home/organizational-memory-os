@@ -418,8 +418,8 @@ module OMOS
                      "requester_identity" => identity,
                      # 身分與範圍都來自 installer 注入的來源，不是模型。
                      "requester_scope" => scope,
-                     "ownership_mode" => Recall::SUPPORTED_OWNERSHIP_MODE,
-                     "visibility_scope" => Recall::SUPPORTED_VISIBILITY_SCOPE,
+                     "ownership_mode" => Recall.supported_ownership_mode,
+                     "visibility_scope" => Recall.supported_visibility_scope,
                      "context_budget" => context_budget || Recall::DEFAULT_CONTEXT_BUDGET },
           surface: MCPServer::SURFACE, binding: MCPServer.binding
         )

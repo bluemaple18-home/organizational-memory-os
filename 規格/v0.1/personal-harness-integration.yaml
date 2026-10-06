@@ -511,6 +511,35 @@ ownership_visibility_contract:
       EMPLOYEE_PRIVATE: employee_export_allowed_when_policy_and_legal_hold_allow
       COMPANY_MANAGED_PERSONAL: employee_export_requires_company_policy_and_notice
       SHARED_WORK_CONTEXT: export_only_own_contribution_or_redacted_context
+  row_governance_derivation:
+    rule: >-
+      A stored row never chooses governance.ownership_mode and
+      governance.visibility_scope independently. Both are derived from that
+      row's applicability.scope_mode through mode_definitions, which is the
+      only place the pairing is declared. A row whose pair disagrees with the
+      mapping for its own scope_mode is rejected.
+    why: >-
+      Before this rule the product wrote ownership_mode EMPLOYEE_OWNED and
+      visibility_scope EMPLOYEE_PRIVATE. EMPLOYEE_OWNED is in no declared
+      vocabulary at all, and EMPLOYEE_PRIVATE is a mode_definitions key rather
+      than a visibility scope, so the field named for one half of the pair
+      actually held the name of the pair. Nothing checked either value, and
+      minimal_evidence_package_shape already compared evidence packages against
+      the mapping -- so one validator assumed the derivation while the writer
+      did not perform it.
+    legacy_rows_rule: >-
+      Rows written before this rule keep their original values: the store is
+      append-only and correction_flow forbids in_place_record_overwrite, so
+      they are never rewritten. Consumers that gate on ownership must therefore
+      compare applicability.scope_mode, which is identical in old and new rows,
+      rather than the derived pair. Accepting two vocabularies on the read path
+      is explicitly not the answer; comparing the one field that never drifted
+      is.
+    forbidden:
+      - caller_supplied_governance_ownership_mode
+      - caller_supplied_governance_visibility_scope
+      - governance_pair_disagreeing_with_scope_mode
+
   source_acl_inheritance:
     rule: source ACL is a ceiling; personal memory may narrow but cannot widen without promotion gate
     required_receipts:

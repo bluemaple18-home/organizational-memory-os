@@ -635,8 +635,8 @@ class CorrectionTest < Minitest::Test
     { "intent" => "WAL 備份",
       "requester_identity" => { "employee_owner_ref" => OWNER, "tenant_id" => TENANT },
       "requester_scope" => "EMPLOYEE_PRIVATE",
-      "ownership_mode" => "EMPLOYEE_OWNED",
-      "visibility_scope" => "EMPLOYEE_PRIVATE",
+      "ownership_mode" => "EMPLOYEE_CONTROLLED",
+      "visibility_scope" => "SELF_ONLY",
       "context_budget" => 4000 }
   end
 end

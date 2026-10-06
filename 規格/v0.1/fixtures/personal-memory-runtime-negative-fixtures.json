@@ -224,8 +224,8 @@
               "effective_from": "2026-09-01T00:00:00Z"
             },
             "governance": {
-              "ownership_mode": "EMPLOYEE_OWNED",
-              "visibility_scope": "EMPLOYEE_PRIVATE",
+              "ownership_mode": "EMPLOYEE_CONTROLLED",
+              "visibility_scope": "SELF_ONLY",
               "sensitivity": "NORMAL",
               "acl_ref": "urn:omos:acl:acl-001",
               "verification_status": "PASS",
@@ -297,8 +297,8 @@
               "effective_from": "2026-09-01T00:00:00Z"
             },
             "governance": {
-              "ownership_mode": "EMPLOYEE_OWNED",
-              "visibility_scope": "EMPLOYEE_PRIVATE",
+              "ownership_mode": "EMPLOYEE_CONTROLLED",
+              "visibility_scope": "SELF_ONLY",
               "sensitivity": "NORMAL",
               "acl_ref": "urn:omos:acl:acl-001",
               "verification_status": "PASS",
@@ -364,8 +364,8 @@
               "effective_from": "2026-09-01T00:00:00Z"
             },
             "governance": {
-              "ownership_mode": "EMPLOYEE_OWNED",
-              "visibility_scope": "EMPLOYEE_PRIVATE",
+              "ownership_mode": "EMPLOYEE_CONTROLLED",
+              "visibility_scope": "SELF_ONLY",
               "sensitivity": "NORMAL",
               "acl_ref": "urn:omos:acl:acl-001",
               "verification_status": "PASS",
@@ -555,8 +555,8 @@
               "effective_from": "2026-09-01T00:00:00Z"
             },
             "governance": {
-              "ownership_mode": "EMPLOYEE_OWNED",
-              "visibility_scope": "EMPLOYEE_PRIVATE",
+              "ownership_mode": "EMPLOYEE_CONTROLLED",
+              "visibility_scope": "SELF_ONLY",
               "sensitivity": "NORMAL",
               "acl_ref": "urn:omos:acl:acl-001",
               "verification_status": "PASS",
@@ -942,8 +942,8 @@
                 "effective_from": "2026-09-01T00:00:00Z"
               },
               "governance": {
-                "ownership_mode": "EMPLOYEE_OWNED",
-                "visibility_scope": "EMPLOYEE_PRIVATE",
+                "ownership_mode": "EMPLOYEE_CONTROLLED",
+                "visibility_scope": "SELF_ONLY",
                 "sensitivity": "NORMAL",
                 "acl_ref": "urn:omos:acl:acl-001",
                 "verification_status": "PASS",
@@ -1299,8 +1299,8 @@
                 "created_at": "2026-09-18T09:00:00Z"
               },
               "governance": {
-                "ownership_mode": "EMPLOYEE_OWNED",
-                "visibility_scope": "EMPLOYEE_PRIVATE",
+                "ownership_mode": "EMPLOYEE_CONTROLLED",
+                "visibility_scope": "SELF_ONLY",
                 "sensitivity": "NORMAL",
                 "acl_ref": "urn:omos:acl:acl-001",
                 "verification_status": "PASS",
@@ -1368,8 +1368,8 @@
                   "effective_from": "2026-09-01T00:00:00Z"
                 },
                 "governance": {
-                  "ownership_mode": "EMPLOYEE_OWNED",
-                  "visibility_scope": "EMPLOYEE_PRIVATE",
+                  "ownership_mode": "EMPLOYEE_CONTROLLED",
+                  "visibility_scope": "SELF_ONLY",
                   "sensitivity": "NORMAL",
                   "acl_ref": "urn:omos:acl:acl-001",
                   "verification_status": "PASS",

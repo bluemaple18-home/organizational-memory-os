@@ -246,6 +246,7 @@ module PersonalMemoryResourceEvaluator
       assert(!transient_kinds.include?(resource["memory_kind"]), "PersonalMemoryCandidate 不得使用 transient memory kind", failures)
       assert(!support_refs.empty?, "PersonalMemoryCandidate 必須至少有一個 support_link_ref", failures)
       validate_support_refs(spec, common_vocab, indexes, resource, candidate_id, failures, "PersonalMemoryCandidate")
+      validate_row_governance_derivation(spec, resource, failures, "PersonalMemoryCandidate")
       assert(!resource.key?("record_id"), "PersonalMemoryCandidate 不得帶 record_id", failures)
       assert(resource["resource_kind"] != "PERSONAL_MEMORY_RECORD", "PersonalMemoryCandidate 不得宣告成 PersonalMemoryRecord", failures)
       assert(EXPECTED_CANDIDATE_STATUSES.include?(resource["candidate_status"]), "PersonalMemoryCandidate candidate_status 不合法", failures)
@@ -281,7 +282,8 @@ module PersonalMemoryResourceEvaluator
       assert(candidate_snapshot["verification_status"] == "PASS", "PersonalMemoryRecord candidate_snapshot verification 必須 PASS", failures)
       assert(candidate_snapshot["acceptance_status"] == "ACCEPTED", "PersonalMemoryRecord candidate_snapshot acceptance 必須 ACCEPTED", failures)
       assert(EXPECTED_RECORD_STATUSES.include?(resource["record_status"]), "PersonalMemoryRecord record_status 不合法", failures)
-      validate_lifecycle_transition(contract, resource, "record_status", failures, "PersonalMemoryRecord")
+      validate_row_governance_derivation(spec, resource, failures, "PersonalMemoryRecord")
+            validate_lifecycle_transition(contract, resource, "record_status", failures, "PersonalMemoryRecord")
     when "MemorySupportLink"
       validate_support_link_contract(spec, common_vocab, resource, failures, "MemorySupportLink")
     when "MemoryConflictSet"
@@ -309,6 +311,35 @@ module PersonalMemoryResourceEvaluator
     end
 
     failures
+  end
+
+  # governance 的配對必須由 applicability.scope_mode 推導。
+  #
+  # 契約的 `ownership_visibility_contract.row_governance_derivation`：
+  # 列不得各自選 ownership_mode 與 visibility_scope，兩者由 scope_mode 經
+  # mode_definitions 推導——那是唯一宣告配對的地方。
+  #
+  # 這條**只對新寫入生效**：evaluator 只驗 test_case，不重驗既有列，
+  # 而 store 是 append-only、in_place_record_overwrite 又是 forbidden，
+  # 所以推導規則之前寫入的列原封不動留著（legacy_rows_rule）。
+  def validate_row_governance_derivation(spec, resource, failures, label)
+    scope_mode = resource.dig("applicability", "scope_mode")
+    modes = spec.fetch("ownership_visibility_contract").fetch("mode_definitions")
+    mode = modes[scope_mode]
+    assert(!mode.nil?,
+           "#{label} applicability.scope_mode=#{scope_mode.inspect} 不在 " \
+           "mode_definitions（#{modes.keys.inspect}）內", failures)
+    return if mode.nil?
+
+    governance = resource.fetch("governance", {})
+    assert(governance["ownership_mode"] == mode.fetch("ownership_mode"),
+           "#{label} governance.ownership_mode=#{governance["ownership_mode"].inspect} " \
+           "必須等於 #{scope_mode} 依契約推導的 #{mode.fetch("ownership_mode").inspect}" \
+           "（不得各自選）", failures)
+    assert(governance["visibility_scope"] == mode.fetch("visibility_scope"),
+           "#{label} governance.visibility_scope=#{governance["visibility_scope"].inspect} " \
+           "必須等於 #{scope_mode} 依契約推導的 #{mode.fetch("visibility_scope").inspect}" \
+           "（那個欄位裝的不該是 mode 的名字）", failures)
   end
 
   # --- 更正流程（SSP-293 correction_flow）------------------------------
