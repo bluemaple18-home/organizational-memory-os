@@ -122,6 +122,72 @@ class MCPToolCallsTest < Minitest::Test
     end
   end
 
+  # 大量短內容不得產生超大回覆——**走真的 MCP**，不是直接呼叫 Runtime。
+  # reviewer 的原始反例就是從這一側來的（報 used=10000/20000、實際 5.3 MB）。
+  def test_many_tiny_memories_do_not_produce_an_oversized_mcp_reply
+    with_mcp do |client, store, dir, home|
+      identity = identity_of(home)
+      rt = OMOS::Runtime.open(store)
+      200.times do |i|
+        src = File.join(dir, "n#{i}.md")
+        File.write(src, "# 知識 #{i}\n\n知識\n")
+        OMOS::Inbox.import(rt, store, src, memory_kind: "DECISION",
+                                           owner_ref: identity["employee_owner_ref"],
+                                           tenant_id: identity["tenant_id"],
+                                           surface: "LOCAL_CLI")
+      end
+      rt.store.close
+
+      _res, pack = client.call_tool("personal_memory_recall",
+                                    { "intent" => "知識",
+                                      "context_budget" => OMOS::Recall::MAX_CONTEXT_BUDGET })
+      refute_equal "REJECTED", pack["status"], pack.inspect[0, 160]
+
+      bytes = JSON.generate(pack).bytesize
+      assert_operator bytes, :<=, OMOS::Recall::MAX_PACK_BYTES,
+                      "MCP 回覆完整序列化 #{bytes} bytes，超過產品上限"
+      assert_operator pack["selected_memories"].size, :<=, OMOS::Recall::MAX_SELECTED_MEMORIES
+      assert_operator pack["permission_decision_covered_memory_refs"].size, :<=,
+                      OMOS::Recall::MAX_COVERED_REFS_EMITTED
+      assert_equal 200, pack["permission_decision_covered_count"]
+    end
+  end
+
+  # **位元組上限單獨承重**的案例。
+  #
+  # 上面那條（200 筆兩字）其實是被**筆數上限**擋住的，位元組上限沒被觸發——
+  # 我原本寫完就說「MCP 側也證明了」，但變異測試顯示拿掉位元組迴圈它仍然
+  # 全綠，所以那是過度宣稱。這一條用「筆數在上限內、但中文內容讓序列化超標」
+  # 把位元組那一道單獨逼出來（UTF-8 下一個中文字三個 byte，所以字元數還在
+  # budget 內、位元組已經爆）。
+  def test_the_byte_ceiling_alone_also_bounds_the_mcp_reply
+    with_mcp do |client, store, dir, home|
+      identity = identity_of(home)
+      rt = OMOS::Runtime.open(store)
+      20.times do |i|
+        src = File.join(dir, "big#{i}.md")
+        File.write(src, "# 知識 #{i}\n\n#{"知識" * 500}\n")
+        OMOS::Inbox.import(rt, store, src, memory_kind: "DECISION",
+                                           owner_ref: identity["employee_owner_ref"],
+                                           tenant_id: identity["tenant_id"],
+                                           surface: "LOCAL_CLI")
+      end
+      rt.store.close
+
+      _res, pack = client.call_tool("personal_memory_recall",
+                                    { "intent" => "知識",
+                                      "context_budget" => OMOS::Recall::MAX_CONTEXT_BUDGET })
+      refute_equal "REJECTED", pack["status"], pack.inspect[0, 160]
+
+      bytes = JSON.generate(pack).bytesize
+      assert_operator bytes, :<=, OMOS::Recall::MAX_PACK_BYTES,
+                      "MCP 回覆 #{bytes} bytes 超過上限——位元組那一道沒生效"
+      # 筆數還在上限內，所以擋住它的只能是位元組那一道。
+      assert_operator pack["selected_memories"].size, :<, OMOS::Recall::MAX_SELECTED_MEMORIES,
+                      "這個案例必須是位元組上限先擋，否則它證明不了那一道"
+    end
+  end
+
   # --- 升格三支 ---------------------------------------------------------
 
   def test_verify_tool_actually_issues_a_receipt
@@ -202,6 +268,8 @@ class CLISurfaceTest < Minitest::Test
   def run_cli(*args, home:)
     # `exe/omos-personal-memory` 是 shell wrapper（會自己選 pinned ruby），
     # 所以**直接執行它**，不要用 RbConfig.ruby 去跑——那是使用者實際打的那條路。
+    # 執行期紀錄：子命令是第一個引數。註解寫不出這一筆。
+    Support.record_surface("cli_subcommand", args.first)
     out, err, st = Open3.capture3({ "HOME" => home,
                                     "BUNDLE_GEMFILE" => File.expand_path("../Gemfile", __dir__) },
                                   EXE, *args)

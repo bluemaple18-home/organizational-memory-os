@@ -314,6 +314,72 @@ class RecallBoundedTest < Minitest::Test
     end
   end
 
+  # --- pack 的完整大小有硬上限（review 第 2 輪 P1）----------------------
+  #
+  # 上一版只累計**內容字元數**，而 pack 會在六個陣列裡重複展開每一筆的 ref
+  # 與 metadata。實測 600 筆兩字內容：報 used 7090/20000，實際 JSON 700 KB；
+  # reviewer 用 5000 筆得到 5.3 MB。報表說只用三分之一、實際已經爆量。
+  #
+  # 這幾條都走**正式 `Runtime#recall`**，不是直接呼叫 `Recall.build_pack`。
+
+  def test_many_tiny_memories_cannot_produce_an_oversized_pack
+    with_store do |rt, path, dir|
+      300.times do |i|
+        src = File.join(dir, "n#{i}.md")
+        File.write(src, "# 知識 #{i}\n\n知識\n")
+        OMOS::Inbox.import(rt, path, src, memory_kind: "DECISION",
+                                          owner_ref: OWNER, tenant_id: TENANT, surface: S)
+      end
+
+      pack = recall(rt, "知識", "context_budget" => OMOS::Recall::MAX_CONTEXT_BUDGET)
+      bytes = JSON.generate(pack).bytesize
+
+      assert_operator bytes, :<=, OMOS::Recall::MAX_PACK_BYTES,
+                      "pack 完整序列化後 #{bytes} bytes，超過產品上限"
+      assert_operator pack["selected_memories"].size, :<=, OMOS::Recall::MAX_SELECTED_MEMORIES
+      # 被擋下來的要說出來，不是靜默消失。
+      assert_includes pack["omitted_or_gap_notice"].map { |n| n["reason"] },
+                      OMOS::Recall::BUDGET_OMITTED
+    end
+  end
+
+  # 覆蓋清單本身也要有界——5000 個 ref 就 350KB，一筆都沒選中也會爆。
+  def test_the_covered_ref_list_is_bounded_but_still_covers_every_selected
+    with_store do |rt, path, dir|
+      120.times do |i|
+        src = File.join(dir, "n#{i}.md")
+        File.write(src, "# 知識 #{i}\n\n知識\n")
+        OMOS::Inbox.import(rt, path, src, memory_kind: "DECISION",
+                                          owner_ref: OWNER, tenant_id: TENANT, surface: S)
+      end
+      pack = recall(rt, "知識")
+
+      emitted = pack["permission_decision_covered_memory_refs"]
+      assert_operator emitted.size, :<=, OMOS::Recall::MAX_COVERED_REFS_EMITTED
+      assert_equal 120, pack["permission_decision_covered_count"],
+                   "真正的總數要說出來，不能只給截斷後的清單"
+      assert_equal true, pack["permission_decision_covered_truncated"]
+
+      # **不變式仍然要可檢查**：被選中的每一筆都必須在列出的覆蓋清單裡。
+      selected = pack["selected_memories"].map { |m| m["memory_ref"] }
+      assert_empty selected - emitted,
+                   "截斷覆蓋清單時必須優先保留全部被選中的 ref"
+    end
+  end
+
+  def test_the_budget_report_states_all_three_ceilings
+    with_store do |rt, path, dir|
+      seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份。\n")
+      usage = recall(rt, "WAL")["budget_usage"]
+
+      assert_equal OMOS::Recall::MAX_SELECTED_MEMORIES, usage["selected_limit"]
+      assert_equal OMOS::Recall::MAX_PACK_BYTES, usage["pack_byte_limit"]
+      refute_nil usage["limit"]
+      # 呼叫端要能知道自己被擋在哪一道，否則「只用了三分之一」那種誤導會再發生。
+      refute_nil usage["selected_count"]
+    end
+  end
+
   # --- 請求的完整性 ---------------------------------------------------
 
   def test_a_request_without_an_intent_is_refused

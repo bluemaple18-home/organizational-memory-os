@@ -55,6 +55,27 @@ module OMOS
     MAX_CONTEXT_BUDGET = 20_000
     DEFAULT_CONTEXT_BUDGET = 4_000
 
+    # review NO_GO（第 2 輪）P1：`context_budget` 只累計**內容字元數**，
+    # 而 pack 還會在六個陣列裡重複展開每一筆的 ref 與 metadata
+    # （covered_refs／selected_memories／source_refs／applicability／
+    # freshness／permission_intersection_refs）。
+    #
+    # 實測 600 筆兩字內容：報 `used 7090/20000`，實際 JSON **700 KB**；
+    # 5000 筆約 5.3 MB。報表說只用了三分之一，實際已經爆量——
+    # 那正是本卡要消除的 context 災難，從 metadata 那一側重建。
+    #
+    # 所以上限有三道，都由**產品**定：
+    #
+    #   MAX_PACK_BYTES          完整序列化後的硬上限（真正的保護）
+    #   MAX_SELECTED_MEMORIES   筆數上限（metadata 是逐筆長出來的）
+    #   MAX_COVERED_REFS_EMITTED  覆蓋清單本身也要有界（5000 個 ref 就 350KB）
+    #
+    # 超過一律**整筆略過並說明**，不截斷內容——截斷會讓人讀到半句話卻
+    # 以為是全部。
+    MAX_PACK_BYTES = 64_000
+    MAX_SELECTED_MEMORIES = 20
+    MAX_COVERED_REFS_EMITTED = 50
+
     # review NO_GO P1-3：原本 `owned_by?` 只比 owner／tenant，
     # `requester_scope`／`ownership_mode`／`visibility_scope` 三欄只是被雜湊進
     # decision ref、**完全沒有承重**。實測把三欄改成 NO_ACCESS／
@@ -233,7 +254,9 @@ module OMOS
       ordered.each do |x|
         res = x[:row][:resource]
         body = content_of(res)
-        if used + body.length > budget
+        # 筆數上限與字元上限都要擋：600 筆兩字內容的字元數只有七千，
+        # 但 metadata 會把 pack 推到幾百 KB。
+        if selected.size >= MAX_SELECTED_MEMORIES || used + body.length > budget
           omitted_for_budget += 1
           next
         end
@@ -269,14 +292,62 @@ module OMOS
       request_ref = "urn:omos:personal-memory:recall-request:" \
                     "#{Digest::SHA256.hexdigest(JSON.generate(deep_sorted(request)))[0, 32]}"
 
-      pack = {
-        "pack_id" => "urn:omos:personal-memory:context-pack:" \
-                     "#{Digest::SHA256.hexdigest(JSON.generate([request_ref, selected.map { |m| m["memory_ref"] }]))[0, 32]}",
+      # **序列化之後才知道有沒有超標**，所以組裝 → 量 → 不合就丟一筆再組。
+      # 丟的是整筆（從相關度最低的那端），不是截內容。
+      pack = nil
+      loop do
+        pack = assemble_pack(request_ref: request_ref, decision: decision, covered: covered,
+                             selected: selected, notices: notices, budget: budget,
+                             used: used, omitted_for_budget: omitted_for_budget,
+                             not_applicable: not_applicable)
+        bytes = JSON.generate(pack).bytesize
+        break if bytes <= MAX_PACK_BYTES || selected.empty?
+
+        dropped = selected.pop
+        used -= content_of_entry(dropped).length
+        omitted_for_budget += 1
+      end
+
+      problem = pack_problem(pack, required_fields)
+      raise ArgumentError, "pack 自我檢查失敗：#{problem}" unless problem.nil?
+
+      pack
+    end
+
+    # 把一組已選中的記憶組成 pack。抽出來是因為序列化超標時要**重組**。
+    #
+    # `permission_decision_covered_memory_refs` 本身也要有界：5000 個 ref 就
+    # 350KB，就算一筆都沒選中也會爆。做法是**先放進每一筆被選中的 ref**
+    # （否則 `decision_scope_covers_selected` 這條不變式無法被檢查），再補到
+    # 上限，並另外給 `permission_decision_covered_count` 說出真正的總數。
+    # 這是刻意的表示法選擇，不是漏掉——截斷時會出 notice。
+    def assemble_pack(request_ref:, decision:, covered:, selected:, notices:, budget:,
+                      used:, omitted_for_budget:, not_applicable:)
+      selected_refs = selected.map { |m| m["memory_ref"] }
+      emitted_covered = (selected_refs + (covered - selected_refs)).first(MAX_COVERED_REFS_EMITTED)
+      covered_truncated = covered.size > emitted_covered.size
+
+      all_notices = notices.dup
+      if omitted_for_budget.positive? && all_notices.none? { |n| n["reason"] == BUDGET_OMITTED }
+        all_notices << { "reason" => BUDGET_OMITTED,
+                         "detail" => "#{omitted_for_budget} 筆因為 context budget 或筆數／" \
+                                     "大小上限沒放進來，不是不存在" }
+      end
+      if covered_truncated
+        all_notices << { "reason" => BUDGET_OMITTED,
+                         "detail" => "權限範圍共 #{covered.size} 筆，覆蓋清單只列出 " \
+                                     "#{emitted_covered.size} 筆（含全部被選中的）" }
+      end
+
+      { "pack_id" => "urn:omos:personal-memory:context-pack:" \
+                     "#{Digest::SHA256.hexdigest(JSON.generate([request_ref, selected_refs]))[0, 32]}",
         "request_ref" => request_ref,
         "permission_decision_ref" => decision["ref"],
         # 這不是宣稱，是順序的結果：covered_refs 在 intent 被看之前就算完了。
         "permission_decision_before_selection" => true,
-        "permission_decision_covered_memory_refs" => covered,
+        "permission_decision_covered_memory_refs" => emitted_covered,
+        "permission_decision_covered_count" => covered.size,
+        "permission_decision_covered_truncated" => covered_truncated,
         "selected_memories" => selected,
         "source_refs" => selected.flat_map { |m| m["source_refs"] }.uniq,
         "applicability" => selected.map { |m| { "memory_ref" => m["memory_ref"],
@@ -287,15 +358,17 @@ module OMOS
         "permission_intersection_refs" => selected.map { |m|
           { "memory_ref" => m["memory_ref"], "intersection_ref" => decision["ref"] } },
         "not_applicable_filtered_count" => not_applicable,
-        "omitted_or_gap_notice" => notices,
+        "omitted_or_gap_notice" => all_notices,
+        # **三個上限都報出來**，否則呼叫端無從知道自己被擋在哪一道。
         "budget_usage" => { "limit" => budget, "used" => used,
-                            "omitted_for_budget" => omitted_for_budget }
-      }
+                            "omitted_for_budget" => omitted_for_budget,
+                            "selected_count" => selected.size,
+                            "selected_limit" => MAX_SELECTED_MEMORIES,
+                            "pack_byte_limit" => MAX_PACK_BYTES } }
+    end
 
-      problem = pack_problem(pack, required_fields)
-      raise ArgumentError, "pack 自我檢查失敗：#{problem}" unless problem.nil?
-
-      pack
+    def content_of_entry(entry)
+      entry.is_a?(Hash) ? entry["content"].to_s : ""
     end
 
     # 一筆被選中的記憶。**提案與已驗收的記憶必須分得出來**——

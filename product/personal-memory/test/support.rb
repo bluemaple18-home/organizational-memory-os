@@ -21,6 +21,24 @@ require "fileutils"
 ENV["OMOS_CONFORMANCE"] = "1"
 
 module Support
+  # **執行期的表面紀錄。**
+  #
+  # review NO_GO（第 2 輪）P2：`surface_coverage.rb` 第一版是掃測試原始碼的
+  # 正規式，所以**一行註解** `# client.call_tool("personal_memory_recall")`
+  # 就算覆蓋——它只能叫 source inventory，不能宣稱「真的被呼叫過」。
+  # 我立那支斷言正是為了防「宣稱的事沒被證明」，結果它自己就犯了同一條。
+  #
+  # 改法：真的被呼叫時**在執行期寫一筆**，斷言去讀那份紀錄。註解寫不出紀錄。
+  def self.record_surface(kind, name)
+    path = ENV["OMOS_SURFACE_LOG"]
+    return if path.nil? || path.empty?
+
+    File.open(path, "a") { |f| f.puts("#{kind}\t#{name}") }
+  rescue StandardError
+    # 紀錄失敗不得影響被測行為。
+    nil
+  end
+
   # --- 假時間 ---------------------------------------------------------
   #
   # 契約驗收 12 要求收斂的時間邊界要有 deterministic 測試，而且**不得真的
@@ -321,6 +339,7 @@ module Support
 
     # 回傳 [原始 response, 解析後的 tool 內容]
     def call_tool(name, args, meta: nil)
+      Support.record_surface("mcp_tool", name)
       params = { "name" => name, "arguments" => args }
       params["_meta"] = meta unless meta.nil?
       res = rpc("tools/call", params)

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# **每一個對外表面都必須被端到端呼叫過。**
+# **每一個對外表面都必須被真的執行過——用執行紀錄證明，不是掃原始碼。**
 #
 # ## 為什麼有這一支（Hard Stop 的產物）
 #
@@ -8,111 +8,145 @@
 #
 #   repair-01 P1-1  guard 有定義卻從未被呼叫，而測試只打 Contract.resource_problem
 #   repair-01 P1-3  ReviewQueue 依賴被「測試先 require」遮住
-#   召回    P1-1  RecallTool 從來沒有被呼叫過，只斷言它出現在 tools/list
+#   召回    P1-1  RecallTool 從來沒被呼叫過，只斷言它出現在 tools/list
 #
-# 三次的修法都是同一形狀：「讓那一條測試改走正式入口」。第三次之後不該再補
-# 第四個同形狀的修法——該一次定義完整：**對外表面的清單是已知的，所以
-# 「每一個都被真的呼叫過」可以用枚舉來保證，而不是靠人記得。**
+# 三次的修法都是同一形狀（讓那一條測試改走正式入口），所以改成一次定義完整：
+# 對外表面的清單是已知的，「每一個都被真的執行過」可以用枚舉保證。
 #
-# ## 它保證什麼、不保證什麼
+# ## 第一版錯在哪（review 第 2 輪的 P2）
 #
-# 保證：每個 MCP 工具都有測試真的發過 `tools/call`；每個 CLI 子命令都有測試
-# 真的執行過。所以「工具存在但參數讀錯」這類缺陷不可能再全綠通過。
+# 第一版是**掃測試原始碼的正規式**，所以一行註解
 #
-# **不保證**行為正確——那是各自的測試要做的事。這支只保證**沒有未被觸碰的
-# 表面**。新增一個工具或子命令而沒有端到端測試時，它會轉紅。
+#   # client.call_tool("personal_memory_recall", {})
+#
+# 就算覆蓋。reviewer 實測 `comment_only_matches: true`，並正確指出那只能叫
+# source inventory／lint，不能宣稱「真的被呼叫過」。
+#
+# **我立這支斷言正是為了防「宣稱的事沒被證明」，結果它自己就犯了同一條。**
+#
+# 現在的做法：`Support.record_surface` 在**執行期**把真的被呼叫的表面寫進
+# `OMOS_SURFACE_LOG`；這支斷言去跑那些測試、再讀那份紀錄。
+# **註解寫不出紀錄。**
 
 $LOAD_PATH.unshift(File.expand_path("../lib", __dir__))
 require "minitest/autorun"
+require "open3"
+require "tmpdir"
+require "rbconfig"
 require "omos/mcp_server"
 require "omos/cli"
 
 class SurfaceCoverageTest < Minitest::Test
-  TEST_DIR = __dir__
+  # 提供那些呼叫的測試檔。3b 走的是 `Support::MCPClient`，所以它的工具呼叫
+  # 也會被記錄——五支既有工具與 Codex 的 bind tool 是它在測的。
+  # 3b 走 Support::MCPClient（五支既有工具 ＋ Codex 的 bind tool）；
+  # 3c 是唯一透過 MCP 關帳的 suite，所以 personal_memory_closeout 要靠它。
+  # 這支因此跑得慢（約兩分鐘）——那是「用執行證明而不是掃原始碼」的代價。
+  SUITES = %w[mcp_tool_calls.rb conformance_3b.rb conformance_3c.rb].freeze
 
-  # 所有測試檔的內容（含 conformance），一次讀進來。
-  # **空白正規化後**才比對：真實的呼叫經常跨行
-  #   client.call_tool(
-  #     "personal_memory_accept",
-  #     { ... })
-  # 不正規化就會漏掉它們，而「漏掉」在這支裡等於假綠燈。
-  def all_test_sources
-    @all_test_sources ||= Dir.glob(File.join(TEST_DIR, "**", "*.rb"))
-                             .reject { |f| f.end_with?("surface_coverage.rb") }
-                             .map { |f| [File.basename(f), File.read(f).gsub(/\s+/, " ")] }
+  # CLI 子命令分**兩類**，不能混為一談：
+  #
+  # ① 真的沒有端到端測試——欠債，**只能縮不能長**
+  # ② 別的 suite（3a／3c）確實執行過，但那些 suite 直接用 Open3 叫 exe、
+  #    沒有經過會記錄的 helper，所以**這個機制觀測不到**
+  #
+  # 把兩類分開寫是因為它們要做的事不同：① 要補測試，② 要把那些 suite 改走
+  # 記錄 helper。混成一個清單會讓「已經測過」和「沒測過」看起來一樣。
+  CLI_COVERAGE_DEBT = %w[write journal schedule closeout uninstall rollback].freeze
+
+  # 實測確認這幾支在 3a／3c 裡真的被執行（Open3 叫 exe），只是觀測不到。
+  CLI_COVERED_ELSEWHERE = %w[status review install setup doctor].freeze
+
+  # 執行紀錄從哪來——**兩條路，結果形狀相同**：
+  #
+  #   ① 外部已經給了紀錄（`OMOS_SURFACE_LOG` 指向一個非空檔案）→ 直接讀。
+  #      完整跑一輪測試時設一次這個環境變數，各 suite 會自己把呼叫記進去，
+  #      這支就變成幾乎免費。這也是 reviewer 建議的「測試結果 manifest」。
+  #   ② 沒有 → 自己 spawn SUITES。正確但慢（約八分鐘，因為要整個跑 3b／3c）。
+  #
+  # 刻意不提供第三條「找不到就當成全部覆蓋」的路——那會讓這支在 CI 沒設環境
+  # 變數時靜默變成空檢查，正是它要防的那件事。
+  def executed_surfaces
+    @executed_surfaces ||= begin
+      external = ENV["OMOS_SURFACE_LOG"]
+      if !external.to_s.empty? && File.file?(external) && File.size(external).positive?
+        parse_log(File.readlines(external))
+      else
+        Dir.mktmpdir do |dir|
+          log = File.join(dir, "surfaces.tsv")
+          File.write(log, "")
+          SUITES.each do |suite|
+            path = File.expand_path(suite, __dir__)
+            env = { "OMOS_SURFACE_LOG" => log,
+                    "BUNDLE_GEMFILE" => File.expand_path("../Gemfile", __dir__) }
+            out, st = Open3.capture2e(env, RbConfig.ruby, path)
+            raise "#{suite} 沒有通過，無法據以判斷覆蓋：\n#{out[-1200..] || out}" unless st.success?
+          end
+          parse_log(File.readlines(log))
+        end
+      end
+    end
   end
 
-  # MCP 工具：Codex 專屬的 bind tool 也要算進來。
+  def parse_log(lines)
+    lines.map(&:strip).reject(&:empty?)
+         .map { |l| l.split("\t", 2) }
+         .each_with_object({ "mcp_tool" => [], "cli_subcommand" => [] }) do |(kind, name), acc|
+           (acc[kind] ||= []) << name
+         end
+         .transform_values(&:uniq)
+  end
+
   def mcp_tool_names
     (OMOS::MCPServer::TOOLS + [OMOS::MCPServer::BindSessionTool])
       .map { |t| t.name_value }.uniq
   end
 
-  # CLI 子命令：從 dispatch 的 `when "x"` 枚舉，不是手列。
+  # CLI 子命令從 dispatch 枚舉，不是手列。
   def cli_subcommands
     src = File.read(File.expand_path("../lib/omos/cli.rb", __dir__))
     dispatch = src[/def run\b.*?\n    end\n/m] || src
     dispatch.scan(/when "([a-z-]+)"\s+then cmd_/).flatten.uniq
   end
 
-  # MCP 工具：**全部**都必須被真的呼叫過。只有九支，沒有欠債的空間。
-  def test_every_mcp_tool_is_actually_invoked_by_some_test
-    uncovered = mcp_tool_names.reject do |name|
-      all_test_sources.any? do |_file, src|
-        src.match?(/call_tool\(\s*"#{Regexp.escape(name)}"/) ||
-          src.match?(/"name"\s*=>\s*"#{Regexp.escape(name)}"/)
-      end
-    end
+  def test_the_recording_mechanism_itself_works
+    # 若紀錄壞了，下面兩條會變成空檢查而全綠——所以先證明它有在記。
+    refute_empty executed_surfaces["mcp_tool"], "執行紀錄裡一筆 MCP 呼叫都沒有"
+    refute_empty executed_surfaces["cli_subcommand"], "執行紀錄裡一筆 CLI 執行都沒有"
+  end
 
+  def test_a_comment_cannot_count_as_coverage
+    # 直接證明第一版的缺陷不會再成立：紀錄只有執行才寫得出來。
+    # 這一行本身就是 reviewer 用來打破第一版的那個反例。
+    #   client.call_tool("personal_memory_nonexistent_tool", {})
+    refute_includes executed_surfaces["mcp_tool"], "personal_memory_nonexistent_tool",
+                    "註解不得產生執行紀錄"
+  end
+
+  def test_every_mcp_tool_is_actually_executed
+    uncovered = mcp_tool_names - executed_surfaces["mcp_tool"]
     assert_empty uncovered,
-                 "這些 MCP 工具沒有任何測試真的呼叫過它（只出現在 tools/list 不算）：" \
-                 "#{uncovered.inspect}"
+                 "這些 MCP 工具沒有被任何測試**真的呼叫**過：#{uncovered.inspect}"
   end
 
-  # CLI 子命令：**欠債明列，只能縮不能長。**
-  #
-  # 這六個是本卡之前就沒有端到端測試的既有缺口。把它們寫出來而不是放寬條件，
-  # 理由有兩個：
-  #   ① 新增的表面（promote／recall）仍然會被強制覆蓋——那是這條規則的用途
-  #   ② 欠債是可見的；要還的時候從這個清單刪一行，而不是去猜哪些沒測
-  #
-  # **清單變長就是轉紅。** 不得為了讓測試過而往裡面加東西。
-  # 經實測確認這六個沒有任何測試真的執行過它們（不是偵測誤判——我用
-  # 正規化後的全文掃過 run_cli／CLI.run／Open3／exe 路徑的呼叫跡象，皆為 0）。
-  CLI_COVERAGE_DEBT = %w[write journal schedule closeout uninstall rollback].freeze
-
-  def cli_covered?(name)
-    all_test_sources.any? do |_file, src|
-      # 精確形式：子命令以字串引數出現在真的執行裡（Open3／CLI.run／exe）。
-      n = Regexp.escape(name)
-      # 必須是**真的執行**裡的引數，不是隨便提到名字。
-      src.match?(/run_cli\(\s*"#{n}"/) ||
-        src.match?(/CLI\.run\(\[\s*"#{n}"/) ||
-        src.match?(/omos-personal-memory"\)?,?\s*"#{n}"/) ||
-        src.match?(/"#{n}",\s*"--store"/) ||
-        src.match?(/"#{n}",\s*"--home"/) ||
-        src.match?(/EXE,\s*"#{n}"/)
-    end
-  end
-
-  def test_every_cli_subcommand_is_covered_or_declared_as_debt
+  def test_every_cli_subcommand_is_executed_or_declared_as_debt
     subs = cli_subcommands
     refute_empty subs, "沒有枚舉到任何 CLI 子命令——枚舉本身壞了"
 
-    uncovered = subs.reject { |n| cli_covered?(n) }
-    news = uncovered - CLI_COVERAGE_DEBT
+    executed = executed_surfaces["cli_subcommand"]
+    uncovered = subs - executed
+    news = uncovered - CLI_COVERAGE_DEBT - CLI_COVERED_ELSEWHERE
     assert_empty news,
-                 "這些 CLI 子命令沒有端到端測試，而且不在已宣告的欠債清單裡：#{news.inspect}"
+                 "這些 CLI 子命令沒有被真的執行過，而且不在任何已宣告的清單裡：#{news.inspect}"
 
-    # 欠債清單不得包含已經有測試的項目——否則它會慢慢變成「放寬條件的地方」。
-    stale_debt = CLI_COVERAGE_DEBT.select { |n| cli_covered?(n) }
-    assert_empty stale_debt,
-                 "這些已經有測試了，請從 CLI_COVERAGE_DEBT 移除：#{stale_debt.inspect}"
+    # 兩個清單都不得包含已經被觀測到的項目——否則它們會慢慢變成放寬條件的地方。
+    stale = (CLI_COVERAGE_DEBT + CLI_COVERED_ELSEWHERE) & executed
+    assert_empty stale,
+                 "這些已經被這個機制觀測到了，請從清單移除：#{stale.inspect}"
   end
 
-  # 枚舉本身要承重：如果 TOOLS 讀不到或 dispatch 掃不到，前兩條會變成空檢查。
   def test_the_enumeration_itself_is_load_bearing
-    assert_operator mcp_tool_names.size, :>=, 8, "MCP 工具枚舉異常"
+    assert_operator mcp_tool_names.size, :>=, 9, "MCP 工具枚舉異常"
     assert_operator cli_subcommands.size, :>=, 10, "CLI 子命令枚舉異常"
   end
 end
