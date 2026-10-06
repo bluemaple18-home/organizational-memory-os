@@ -1006,34 +1006,51 @@ module OMOS
       { acceptance: acceptance, receipt: receipt }
     end
 
-    # review NO_GO P1-1：`correction_question` 原本只檢查 receipt 存在且 PASS，
-    # **沒有比對 subject** ——於是提案 A 的 PASS receipt 可以拿給自己查核 FAIL
-    # 的提案 B 用，B 照樣產生正式問句並留下 ACCEPTANCE_REQUESTED。
+    # 更正那一側的查核憑證解析。
     #
-    # 升格那條路早就有這個比對（`verification_row!` 會驗 subject），
-    # **我做了卻沒套到更正**。所以這裡抽一支同形狀的，兩個入口都走它。
+    # ## 為什麼這支只剩三行
     #
-    # 被拒時**不得留下 ACCEPTANCE_REQUESTED**，所以解析必須發生在 journal 之前。
+    # review 連**四次**找到「升格有、更正沒有」的 gate：subject 綁定、
+    # store 的唯一性、原子落地＋精確重放，然後是這一條——**完整解析**。
+    #
+    # 前三次我都是「再補一條判斷」，第四次 reviewer 一句話點破為什麼補不完：
+    #
+    # > 八條清單的固定數量只能證明八條沒少，不能證明 gate inventory 完整
+    #
+    # 所以根本問題不是清單不夠長，是**我寫了平行實作而不是重用**。只要兩條
+    # 路徑各有一份判定，升格那邊加的任何新 gate 就不會自動套到更正。
+    #
+    # 修法：這支**呼叫 `Verification.receipt_problem`**——與升格的
+    # `verification_row!` 同一支 parser。於是 checks 與 status 的一致性、
+    # subject 綁定、tenant／owner 綁定、基本形狀，全部一次到位；
+    # 以後 parser 加什麼，更正自動跟著有。
+    #
+    # 實測反例（直接 SQL 插一張持久化的偽造 receipt：subject 對、
+    # status=PASS、checks 卻是 FAIL、identity 錯、issued_by=CALLER_FORGED）：
+    # 修前 `correction_question` 與 `apply_correction!` 都成功並寫入
+    # supersession；修後兩者都在 journal 之前被拒。
+    #
+    # **產品不得信任持久化的列。** 那一列可能是舊版本或直接存取寫進去的。
     private def correction_verification!(rows, receipt_ref, proposal)
       row = rows.find { |r| r[:row_id] == receipt_ref && r[:kind] == Verification::KIND }
       raise Rejected.new("PMR_VERIFICATION_RECEIPT_UNKNOWN", receipt_ref.to_s) if row.nil?
 
-      receipt = row[:resource]
-      unless receipt["subject_candidate_ref"] == proposal["proposal_id"]
-        raise Rejected.new("PMR_VERIFICATION_RECEIPT_NOT_FOR_SUBJECT",
-                           "這張查核憑證是為 " \
-                           "#{receipt["subject_candidate_ref"].to_s[-12..]} 發的，" \
-                           "不是本次更正 #{proposal["proposal_id"][-12..]}（重放）")
-      end
+      # proposal 映成 parser 要的 subject identity 形狀（parser 以
+      # `candidate_id` 認 subject，更正的 subject 就是提案本身）。
+      subject = { "candidate_id" => proposal["proposal_id"],
+                  "tenant_id" => proposal["tenant_id"],
+                  "employee_owner_ref" => proposal["employee_owner_ref"] }
+      problem = Verification.receipt_problem(row[:resource], candidate: subject)
+      raise Rejected.new("PMR_VERIFICATION_RECEIPT_NOT_FOR_SUBJECT", problem) unless problem.nil?
 
       must_be = Correction.gate.fetch("verification_status_must_be")
-      unless receipt["verification_status"] == must_be
+      unless row[:resource]["verification_status"] == must_be
         raise Rejected.new("PMR_VERIFICATION_NOT_PASSED",
-                           "查核結果是 #{receipt["verification_status"]}，" \
+                           "查核結果是 #{row[:resource]["verification_status"]}，" \
                            "不得請使用者確認更正")
       end
 
-      receipt
+      row[:resource]
     end
 
     # target 現在還是「有效的記憶」嗎。

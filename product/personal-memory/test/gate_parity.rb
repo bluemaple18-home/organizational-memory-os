@@ -419,13 +419,160 @@ class GateParityTest < Minitest::Test
     end
   end
 
+  # --- Gate 9：完整解析與 identity 綁定 --------------------------------
+  #
+  # review 第 3 輪的 P1，也是**第四次**「升格有、更正沒有」。
+  #
+  # 產品不得信任持久化的列：那一列可能是舊版本或直接存取寫進去的。
+  # 所以兩條路徑都必須**完整解析** receipt（checks 與 status 的一致性、
+  # subject、tenant／owner、基本形狀），不是只比 subject 與字面 PASS。
+  def test_gate_full_receipt_parsing_on_both_paths
+    # 偽造一張持久化的 receipt：subject 對、status=PASS、checks 卻是 FAIL、
+    # identity 錯、issued_by 自報。**繞過產品直接寫進 store**。
+    forge = lambda do |path, subject_ref|
+      receipt = { "receipt_id" => "urn:omos:personal-memory:verification-receipt:" \
+                                  "0190ffff-0000-7000-8000-0000000000aa",
+                  "tenant_id" => "t-WRONG",
+                  "employee_owner_ref" => "urn:omos:employee:someone-else",
+                  "subject_candidate_ref" => subject_ref,
+                  "verification_status" => "PASS",
+                  "checks" => [{ "check_id" => "X", "outcome" => "FAIL",
+                                 "detail" => "d", "resolved_ref" => "r" }],
+                  "issued_by" => "CALLER_FORGED",
+                  "issued_at" => "2026-01-01T00:00:00Z" }
+      db = SQLite3::Database.new(path)
+      begin
+        db.execute(
+          "INSERT INTO memory_rows (row_id,kind,idempotency_key,supersedes_ref," \
+          "canonical,resource_json,created_at) VALUES (?,?,?,?,?,?,?)",
+          [receipt["receipt_id"], "VerificationReceipt", "forged-#{subject_ref[-8..]}", nil,
+           JSON.generate(receipt), JSON.generate(receipt), "2026-01-01T00:00:00Z"]
+        )
+      ensure
+        db.close
+      end
+      # 前置條件：parser 自己必須認為它有問題，否則這條測不到「有沒有解析」。
+      refute_nil OMOS::Verification.receipt_problem(receipt),
+                 "前置條件：這張偽造 receipt 必須被 parser 判出問題"
+      receipt
+    end
+
+    # 升格側
+    with_store do |rt, path, dir|
+      cand = seed_candidate(rt, path, dir)
+      receipt = forge.call(path, cand)
+      fresh = OMOS::Runtime.open(path)
+      begin
+        err = assert_raises(OMOS::Runtime::Rejected, "升格：偽造的持久化 receipt 必須被拒") do
+          fresh.acceptance_question(candidate_ref: cand,
+                                    verification_receipt_ref: receipt["receipt_id"], surface: S)
+        end
+        assert_includes err.message, "PMR_VERIFICATION_RECEIPT_NOT_FOR_SUBJECT"
+      ensure
+        fresh.store.close
+      end
+    end
+
+    # 更正側——三種副作用都必須是 0。
+    with_store do |rt, path, dir|
+      cand = seed_candidate(rt, path, dir)
+      record, = promote(rt, cand)
+      ev = evidence_of(rt)
+      pr = rt.propose_correction!(target_record_ref: record["record_id"],
+                                  correction_kind: "INVALIDATE",
+                                  evidence_refs: [ev], surface: S)
+      receipt = forge.call(path, pr["proposal_id"])
+
+      fresh = OMOS::Runtime.open(path)
+      begin
+        acc_before = count(path, "AcceptanceReceipt")
+        req_before = fresh.operation_log.fetch("operations")
+                          .count { |o| o["kind"] == OMOS::Runtime::ACCEPTANCE_REQUESTED }
+
+        err = assert_raises(OMOS::Runtime::Rejected) do
+          fresh.correction_question(proposal_ref: pr["proposal_id"],
+                                    verification_receipt_ref: receipt["receipt_id"], surface: S)
+        end
+        assert_includes err.message, "PMR_VERIFICATION_RECEIPT_NOT_FOR_SUBJECT"
+
+        # 拒絕後三種副作用皆為 0（reviewer 明列的要求）。
+        req_after = fresh.operation_log.fetch("operations")
+                         .count { |o| o["kind"] == OMOS::Runtime::ACCEPTANCE_REQUESTED }
+        assert_equal req_before, req_after, "不得增加 ACCEPTANCE_REQUESTED"
+        assert_equal acc_before, count(path, "AcceptanceReceipt"), "不得增加 AcceptanceReceipt"
+        assert_equal 0, count(path, "MemorySupersessionReceipt"),
+                     "不得增加 MemorySupersessionReceipt"
+
+        # apply 直接走也要被擋（不能只有 question 擋）。
+        err2 = assert_raises(OMOS::Runtime::Rejected) do
+          fresh.apply_correction!(
+            proposal_ref: pr["proposal_id"], verification_receipt_ref: receipt["receipt_id"],
+            consent: { "decision" => "ACCEPTED", "decided_by" => "USER",
+                       "question" => "要作廢嗎？［#{pr["proposal_id"]}］", "answer" => "好" },
+            surface: S
+          )
+        end
+        assert_includes err2.message, "PMR_VERIFICATION_RECEIPT_NOT_FOR_SUBJECT"
+        assert_equal 0, count(path, "MemorySupersessionReceipt")
+      ensure
+        fresh.store.close
+      end
+    end
+  end
+
+  # tenant／owner 錯但 checks 一致的情形也要擋——否則 Gate 9 只測到 checks。
+  def test_gate_identity_binding_is_checked_separately_from_checks
+    with_store do |rt, path, dir|
+      cand = seed_candidate(rt, path, dir)
+      record, = promote(rt, cand)
+      ev = evidence_of(rt)
+      pr = rt.propose_correction!(target_record_ref: record["record_id"],
+                                  correction_kind: "INVALIDATE",
+                                  evidence_refs: [ev], surface: S)
+      real = rt.verify_correction!(proposal_ref: pr["proposal_id"], surface: S)
+      assert_equal "PASS", real["verification_status"], "前置條件：真的那張要 PASS"
+
+      # 只改 identity，checks 與 status 仍然一致。
+      bad = real.merge("tenant_id" => "t-WRONG")
+      subject = { "candidate_id" => pr["proposal_id"], "tenant_id" => pr["tenant_id"],
+                  "employee_owner_ref" => pr["employee_owner_ref"] }
+      problem = OMOS::Verification.receipt_problem(bad, candidate: subject)
+      refute_nil problem, "tenant 不符必須被擋，即使 checks 一致"
+      assert_match(/tenant/, problem)
+    end
+  end
+
   # --- 清單本身要承重 ---------------------------------------------------
 
-  # 這支覆蓋的 gate 數量寫死，是為了讓「少一條」變成要改這個數字的動作。
-  # 加第三條路徑時，每一條 gate 都要多一段，否則數不對。
+  # ## 這張清單**不能**宣稱 gate inventory 完整
+  #
+  # reviewer 第 3 輪一句話點破：
+  #
+  # > 八條清單的固定數量只能證明八條沒少，不能證明 gate inventory 完整
+  #
+  # 他是對的，而且那正是為什麼我補了三次還漏掉第四條。所以：
+  #
+  #   ① 這個數字只保證**已知的這幾條沒少**，不保證沒有第十條
+  #   ② 真正讓 parity 結構成立的不是清單，是**兩條路徑共用同一份實作**
+  #      ——下面那條斷言盯的就是這件事
   def test_the_gate_list_is_explicit
     gates = methods.grep(/^test_gate_/)
-    assert_equal 8, gates.size,
-                 "gate 對照表應有 8 條；增減時請同時更新這個數字與交付包"
+    assert_equal 10, gates.size,
+                 "gate 對照表目前 10 條。**這個數字不證明清單完整**，" \
+                 "只證明已知的這幾條沒被刪掉"
+  end
+
+  # **真正的 parity 來自共用實作，不是清單。**
+  #
+  # 四次「升格有、更正沒有」的共同原因是我寫了平行判定。所以這條盯著
+  # 「更正那側有沒有呼叫共用的 parser」——它是 tripwire，不是證明：
+  # 它擋得住「有人又去寫第二份判定」，擋不住「共用的那份本身不夠」。
+  # 後者只能靠上面那些行為斷言。
+  def test_the_correction_path_reuses_the_shared_receipt_parser
+    src = File.read(File.expand_path("../lib/omos/runtime.rb", __dir__))
+    body = src[/private def correction_verification!.*?\n    end\n/m]
+    refute_nil body, "找不到 correction_verification!——枚舉本身壞了"
+    assert_includes body, "Verification.receipt_problem",
+                    "更正那側必須呼叫共用的 parser，不得自己寫第二份判定"
   end
 end
