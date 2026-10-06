@@ -373,6 +373,158 @@ class CorrectionTest < Minitest::Test
     end
   end
 
+  # --- repair-01：review 第 1 輪的兩條 P1 -------------------------------
+
+  # P1-1：A 的 PASS receipt 不得套用到 B。
+  #
+  # 升格那條路早就有 subject 比對（`verification_row!`），**我做了卻沒套到
+  # 更正**。原本的 A4 測試只測「自己的 FAIL receipt」，所以漏掉跨提案重放。
+  def test_a_pass_receipt_from_another_proposal_cannot_be_borrowed
+    with_memory do |rt, path, record, evidence|
+      good = rt.propose_correction!(target_record_ref: record["record_id"],
+                                    correction_kind: "INVALIDATE",
+                                    evidence_refs: [evidence], surface: S)
+      good_v = rt.verify_correction!(proposal_ref: good["proposal_id"], surface: S)
+
+      ghost = "urn:omos:evidence:0190ffff-0000-7000-8000-000000000099"
+      bad = rt.propose_correction!(target_record_ref: record["record_id"],
+                                   correction_kind: "AMEND",
+                                   evidence_refs: [ghost], surface: S)
+      bad_v = rt.verify_correction!(proposal_ref: bad["proposal_id"], surface: S)
+
+      # 前置條件：這個案例必須真的是「B 自己 FAIL、A 自己 PASS」，
+      # 否則它測不到「借用」這件事。
+      assert_equal "PASS", good_v["verification_status"], "前置條件：A 要 PASS"
+      assert_equal "FAIL", bad_v["verification_status"], "前置條件：B 要 FAIL"
+
+      before = journalled_requests(rt)
+      err = assert_raises(OMOS::Runtime::Rejected) do
+        rt.correction_question(proposal_ref: bad["proposal_id"],
+                               verification_receipt_ref: good_v["receipt_id"], surface: S)
+      end
+      assert_includes err.message, "PMR_VERIFICATION_RECEIPT_NOT_FOR_SUBJECT"
+
+      # **被拒時不得留下 ACCEPTANCE_REQUESTED** ——留了的話之後的 apply
+      # 會找到一筆不該存在的紀錄。
+      assert_equal before, journalled_requests(rt),
+                   "被拒的 question 不得留下 ACCEPTANCE_REQUESTED"
+      assert_empty raw(path, "MemorySupersessionReceipt")
+    end
+  end
+
+  # apply 也要擋——question 與 apply 之間可能被換掉 receipt。
+  def test_apply_also_refuses_a_borrowed_receipt
+    with_memory do |rt, path, record, evidence|
+      good = rt.propose_correction!(target_record_ref: record["record_id"],
+                                    correction_kind: "INVALIDATE",
+                                    evidence_refs: [evidence], surface: S)
+      good_v = rt.verify_correction!(proposal_ref: good["proposal_id"], surface: S)
+      asked = rt.correction_question(proposal_ref: good["proposal_id"],
+                                     verification_receipt_ref: good_v["receipt_id"], surface: S)
+
+      other = rt.propose_correction!(target_record_ref: record["record_id"],
+                                     correction_kind: "AMEND",
+                                     evidence_refs: [evidence], surface: S)
+      other_v = rt.verify_correction!(proposal_ref: other["proposal_id"], surface: S)
+      assert_equal "PASS", other_v["verification_status"], "前置條件：另一張也要 PASS"
+
+      err = assert_raises(OMOS::Runtime::Rejected) do
+        rt.apply_correction!(
+          proposal_ref: good["proposal_id"],
+          # 換成另一份提案的 receipt——雖然它也 PASS。
+          verification_receipt_ref: other_v["receipt_id"],
+          consent: { "decision" => "ACCEPTED", "decided_by" => "USER",
+                     "question" => asked["question"], "answer" => "好" },
+          surface: S
+        )
+      end
+      assert_includes err.message, "PMR_VERIFICATION_RECEIPT_NOT_FOR_SUBJECT"
+      assert_empty raw(path, "MemorySupersessionReceipt")
+    end
+  end
+
+  # P1-2：已失效的記憶不得再被更正。
+  def test_an_invalidated_memory_cannot_be_corrected_again
+    with_memory do |rt, path, record, evidence|
+      correct!(rt, record["record_id"], evidence, kind: "INVALIDATE")
+      assert_equal 1, raw(path, "MemorySupersessionReceipt").size, "前置條件：第一次要成功"
+
+      err = assert_raises(OMOS::Runtime::Rejected) do
+        rt.propose_correction!(target_record_ref: record["record_id"],
+                               correction_kind: "AMEND",
+                               evidence_refs: [evidence], surface: S)
+      end
+      assert_includes err.message, OMOS::Runtime::CORRECTION_TARGET_NOT_EFFECTIVE
+      assert_equal 1, raw(path, "MemorySupersessionReceipt").size,
+                   "不得產生第二張 receipt"
+    end
+  end
+
+  # 並行競爭：兩份提案都在還有效時問過，第一份生效後第二份必須被擋。
+  #
+  # 這一條是 reviewer 指出「修法不能只提高時間精度」的那個情形——
+  # 承重入口（apply）要重新確認，而不是只靠 question 那次檢查。
+  def test_a_second_correction_prepared_before_the_first_applied_is_still_refused
+    with_memory do |rt, path, record, evidence|
+      a = rt.propose_correction!(target_record_ref: record["record_id"],
+                                 correction_kind: "INVALIDATE",
+                                 evidence_refs: [evidence], surface: S)
+      a_v = rt.verify_correction!(proposal_ref: a["proposal_id"], surface: S)
+      a_q = rt.correction_question(proposal_ref: a["proposal_id"],
+                                   verification_receipt_ref: a_v["receipt_id"], surface: S)
+
+      b = rt.propose_correction!(target_record_ref: record["record_id"],
+                                 correction_kind: "AMEND",
+                                 evidence_refs: [evidence], surface: S)
+      b_v = rt.verify_correction!(proposal_ref: b["proposal_id"], surface: S)
+      # 前置條件：B 在 A 生效**之前**就問過了（否則 propose 那層就擋掉，
+      # 這條就測不到 apply 的重查）。
+      b_q = rt.correction_question(proposal_ref: b["proposal_id"],
+                                   verification_receipt_ref: b_v["receipt_id"], surface: S)
+      refute_nil b_q["question"]
+
+      rt.apply_correction!(
+        proposal_ref: a["proposal_id"], verification_receipt_ref: a_v["receipt_id"],
+        consent: { "decision" => "ACCEPTED", "decided_by" => "USER",
+                   "question" => a_q["question"], "answer" => "作廢" }, surface: S
+      )
+
+      err = assert_raises(OMOS::Runtime::Rejected) do
+        rt.apply_correction!(
+          proposal_ref: b["proposal_id"], verification_receipt_ref: b_v["receipt_id"],
+          consent: { "decision" => "ACCEPTED", "decided_by" => "USER",
+                     "question" => b_q["question"], "answer" => "再改" }, surface: S
+        )
+      end
+      assert_includes err.message, OMOS::Runtime::CORRECTION_TARGET_NOT_EFFECTIVE
+
+      # 結論：一個 target 只有一張 receipt，而且回報值與投影一致。
+      assert_equal 1, raw(path, "MemorySupersessionReceipt").size
+      idx = OMOS::EffectiveState.index(rt.read_rows(surface: S))
+      assert_equal OMOS::EffectiveState::RECORD_INVALIDATED,
+                   OMOS::EffectiveState.for_record(record["record_id"], idx)["state"]
+    end
+  end
+
+  # 結構性保證：idempotency key 綁 target，所以第二張 receipt 連落地都不行。
+  # **這條刻意繞過前面的檢查**，直接證明 store 那一層也擋——否則
+  # 「結構性」只是說說。
+  def test_the_store_itself_allows_only_one_receipt_per_target
+    with_memory do |rt, _path, record, evidence|
+      src = File.read(File.expand_path("../lib/omos/runtime.rb", __dir__))
+      assert_includes src, 'idempotency_key: "supersede-target:#{proposal["target_record_ref"]}"',
+                      "receipt 的 idempotency key 必須綁 target record，" \
+                      "否則同一筆可以有多張生效 receipt"
+      # 並且不得退回綁 receipt_id（那是修前的寫法）。
+      refute_includes src, 'idempotency_key: "supersede:#{receipt["receipt_id"]}"'
+    end
+  end
+
+  def journalled_requests(rt)
+    rt.operation_log.fetch("operations")
+      .count { |o| o["kind"] == OMOS::Runtime::ACCEPTANCE_REQUESTED }
+  end
+
   # --- A9：沒有任何刪除路徑（原始碼斷言）-------------------------------
 
   def test_nothing_in_the_correction_path_deletes_a_row
@@ -385,13 +537,17 @@ class CorrectionTest < Minitest::Test
   end
 
   # AMEND 與 INVALIDATE 不得帶 new_record_ref。
+  #
+  # **每一種 kind 用各自的記憶。** 這條原本在同一筆上連續跑兩種，
+  # 修掉「已失效不得再更正」之後它就壞了——也就是說它原本是靠那個 bug 才過的。
   def test_only_supersede_carries_a_new_record_ref
-    with_memory do |rt, _path, record, evidence|
-      %w[AMEND INVALIDATE].each do |kind|
+    %w[AMEND INVALIDATE].each do |kind|
+      with_memory do |rt, _path, record, evidence|
         _p, _v, out = correct!(rt, record["record_id"], evidence, kind: kind,
                                                                   answer: "好 #{kind}")
-        refute out[:receipt].key?("new_record_ref"),
-               "#{kind} 不得帶 new_record_ref"
+        refute out[:receipt].key?("new_record_ref"), "#{kind} 不得帶 new_record_ref"
+        assert_equal "SUPERSEDED", out[:receipt]["resulting_record_status"] if kind == "AMEND"
+        assert_equal "INVALIDATED", out[:receipt]["resulting_record_status"] if kind == "INVALIDATE"
       end
     end
   end

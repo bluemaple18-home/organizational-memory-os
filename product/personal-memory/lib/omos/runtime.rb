@@ -789,6 +789,7 @@ module OMOS
     CORRECTION_PROPOSAL_UNKNOWN = "PMR_CORRECTION_PROPOSAL_UNKNOWN"
     CORRECTION_CALLER_ISSUED = "PMR_SUPERSESSION_RECEIPT_CALLER_ISSUED"
     CORRECTION_NOT_ACCEPTED = "PMR_CORRECTION_NOT_ACCEPTED"
+    CORRECTION_TARGET_NOT_EFFECTIVE = "PMR_CORRECTION_TARGET_NOT_EFFECTIVE"
 
     def reject_caller_issued_supersession!
       raise Rejected.new(CORRECTION_CALLER_ISSUED,
@@ -804,6 +805,9 @@ module OMOS
       rows = read_rows(surface: surface, binding: binding)
       target = rows.find { |r| r[:row_id] == target_record_ref && r[:kind] == RECORD_KIND }
       raise Rejected.new("PMR_CORRECTION_TARGET_UNKNOWN", target_record_ref.to_s) if target.nil?
+
+      # 已經作廢／被取代的那筆不得再被提案更正。
+      assert_target_effective!(rows, target_record_ref)
 
       record = target[:resource]
       created = now
@@ -887,16 +891,10 @@ module OMOS
       rows = read_rows(surface: surface, binding: binding)
       proposal = correction_proposal!(rows, proposal_ref)
       record = rows.find { |r| r[:row_id] == proposal["target_record_ref"] }[:resource]
-      receipt = rows.find do |r|
-        r[:row_id] == verification_receipt_ref && r[:kind] == Verification::KIND
-      end
-      raise Rejected.new("PMR_VERIFICATION_RECEIPT_UNKNOWN", verification_receipt_ref.to_s) if receipt.nil?
-
-      unless receipt[:resource]["verification_status"] == Correction.gate.fetch("verification_status_must_be")
-        raise Rejected.new("PMR_VERIFICATION_NOT_PASSED",
-                           "查核結果是 #{receipt[:resource]["verification_status"]}，" \
-                           "不得請使用者確認更正")
-      end
+      # subject 比對與 PASS 判定都在 journal 之前——被拒時不得留下
+      # ACCEPTANCE_REQUESTED（那會讓之後的 apply 找得到一筆不該存在的紀錄）。
+      correction_verification!(rows, verification_receipt_ref, proposal)
+      assert_target_effective!(rows, proposal["target_record_ref"])
 
       question = Correction.question_for(proposal, record)
       journal(surface, ACCEPTANCE_REQUESTED, Contract.requested_path, binding,
@@ -923,6 +921,10 @@ module OMOS
       authorize!(surface, binding)
       rows = read_rows(surface: surface, binding: binding)
       proposal = correction_proposal!(rows, proposal_ref)
+      # **承重入口重新確認**：question 與 apply 之間可能已經有別的更正生效
+      # （並行競爭），所以不能只靠 question 那次檢查。
+      correction_verification!(rows, verification_receipt_ref, proposal)
+      assert_target_effective!(rows, proposal["target_record_ref"])
 
       # 確認走同一套 `Acceptance`，但 subject 是提案本身。
       problem = Acceptance.problem(consent,
@@ -945,10 +947,62 @@ module OMOS
       self_check = Correction.receipt_problem(receipt, proposal: proposal)
       raise Rejected.new("PMR_SUPERSESSION_RECEIPT_SELF_INCONSISTENT", self_check) unless self_check.nil?
 
+      # **結構性保證「一個 target 只能有一張生效 receipt」。**
+      #
+      # idempotency key 綁 **target record**，不綁 receipt id。於是第二張
+      # 內容不同的 receipt 會被 store 自己擋成
+      # `PMR_IDEMPOTENT_REPLAY_CREATED_SECOND_ROW`——不需要靠時間精度，
+      # 也涵蓋並行競爭（兩個 process 同時 apply 時只有一個能落地）。
+      #
+      # reviewer 明確指出「修法不能只提高時間精度」，這就是那個結構性保證。
       prepared = [prepare_row!(kind: Correction::RECEIPT_KIND, resource: receipt,
-                               idempotency_key: "supersede:#{receipt["receipt_id"]}")]
+                               idempotency_key: "supersede-target:#{proposal["target_record_ref"]}")]
       commit_prepared!(prepared, surface: surface, binding: binding)
       { acceptance: acceptance, receipt: receipt }
+    end
+
+    # review NO_GO P1-1：`correction_question` 原本只檢查 receipt 存在且 PASS，
+    # **沒有比對 subject** ——於是提案 A 的 PASS receipt 可以拿給自己查核 FAIL
+    # 的提案 B 用，B 照樣產生正式問句並留下 ACCEPTANCE_REQUESTED。
+    #
+    # 升格那條路早就有這個比對（`verification_row!` 會驗 subject），
+    # **我做了卻沒套到更正**。所以這裡抽一支同形狀的，兩個入口都走它。
+    #
+    # 被拒時**不得留下 ACCEPTANCE_REQUESTED**，所以解析必須發生在 journal 之前。
+    private def correction_verification!(rows, receipt_ref, proposal)
+      row = rows.find { |r| r[:row_id] == receipt_ref && r[:kind] == Verification::KIND }
+      raise Rejected.new("PMR_VERIFICATION_RECEIPT_UNKNOWN", receipt_ref.to_s) if row.nil?
+
+      receipt = row[:resource]
+      unless receipt["subject_candidate_ref"] == proposal["proposal_id"]
+        raise Rejected.new("PMR_VERIFICATION_RECEIPT_NOT_FOR_SUBJECT",
+                           "這張查核憑證是為 " \
+                           "#{receipt["subject_candidate_ref"].to_s[-12..]} 發的，" \
+                           "不是本次更正 #{proposal["proposal_id"][-12..]}（重放）")
+      end
+
+      must_be = Correction.gate.fetch("verification_status_must_be")
+      unless receipt["verification_status"] == must_be
+        raise Rejected.new("PMR_VERIFICATION_NOT_PASSED",
+                           "查核結果是 #{receipt["verification_status"]}，" \
+                           "不得請使用者確認更正")
+      end
+
+      receipt
+    end
+
+    # target 現在還是「有效的記憶」嗎。
+    #
+    # review NO_GO P1-2：原本只檢查 Record 存在，所以已經作廢的那筆可以被
+    # 再更正一次，而且兩張 receipt 同秒時 EffectiveState 與回報值會分裂。
+    private def assert_target_effective!(rows, record_ref)
+      idx = EffectiveState.index(rows)
+      state = EffectiveState.for_record(record_ref, idx)
+      return if state["effective"]
+
+      raise Rejected.new(CORRECTION_TARGET_NOT_EFFECTIVE,
+                         "那筆記憶現在是 #{state["state"]}（#{state["standing"]}），" \
+                         "不能再更正一次；要改就對**現在有效的**那一筆提出更正")
     end
 
     private def correction_proposal!(rows, ref)
