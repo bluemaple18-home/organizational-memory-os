@@ -30,10 +30,20 @@ module OMOS
     CANDIDATE_KIND = "PersonalMemoryCandidate"
     VERIFICATION_KIND = "VerificationReceipt"
     ACCEPTANCE_KIND = "AcceptanceReceipt"
+    SUPERSESSION_KIND = "MemorySupersessionReceipt"
 
     # 對外的狀態詞彙。**刻意與契約的 `candidate_status` 列舉不同名**，
     # 因為它回答的是不同的問題：那個是「建立時宣告的 lifecycle 狀態」，
     # 這個是「依現存憑證推導出的現況」。同名會讓人以為可以互換。
+    # Record 的現況。與 candidate 那組分開命名，因為它們是不同的東西。
+    #
+    # 一樣**不是**列上的值：契約的 correction_flow 禁止
+    # `in_place_record_overwrite`，所以舊記錄的 `record_status` 永遠是建立
+    # 當時的 ACTIVE，「現在被取代／作廢了」由 MemorySupersessionReceipt 表達。
+    RECORD_ACTIVE = "ACTIVE"
+    RECORD_SUPERSEDED = "SUPERSEDED"
+    RECORD_INVALIDATED = "INVALIDATED"
+
     PROPOSED = "PROPOSED"                 # 還沒查核，也還沒問過
     VERIFIED = "VERIFIED"                 # 查核過了，還沒問
     VERIFICATION_FAILED = "VERIFICATION_FAILED"
@@ -47,6 +57,7 @@ module OMOS
       promoted = {}
       verifications = {}
       acceptances = {}
+      supersessions = {}
 
       rows.each do |r|
         res = r[:resource]
@@ -69,10 +80,50 @@ module OMOS
                      acceptances[ref]["issued_at"].to_s < res["issued_at"].to_s)
             acceptances[ref] = res
           end
+        when SUPERSESSION_KIND
+          ref = res["target_record_ref"]
+          # 同一筆理論上只會被更正一次（更正後它就不是 effective 的了），
+          # 但真的有多張時以**最後發出**的為準，而且舊的都留著——
+          # history_erasure 是 forbidden。
+          if ref && (supersessions[ref].nil? ||
+                     supersessions[ref].dig("chronology", "created_at").to_s <
+                     res.dig("chronology", "created_at").to_s)
+            supersessions[ref] = res
+          end
         end
       end
 
-      { promoted: promoted, verifications: verifications, acceptances: acceptances }
+      { promoted: promoted, verifications: verifications, acceptances: acceptances,
+        supersessions: supersessions }
+    end
+
+    # 一筆 Record 的現況。
+    def for_record(record_ref, idx)
+      receipt = idx[:supersessions][record_ref]
+      state = receipt ? receipt["resulting_record_status"] : RECORD_ACTIVE
+
+      { "record_ref" => record_ref,
+        "state" => state,
+        "standing" => record_standing_of(state),
+        "supersession_receipt_ref" => receipt && receipt["receipt_id"],
+        "correction_kind" => receipt && receipt["correction_kind"],
+        # SUPERSEDE 會指向接替它的那一筆；AMEND／INVALIDATE 不會。
+        "replaced_by" => receipt && receipt["new_record_ref"],
+        # 還算不算「現在有效的記憶」。作廢與被取代的都不算，但**都還在**。
+        "effective" => state == RECORD_ACTIVE }
+    end
+
+    def record_standing_of(state)
+      case state
+      when RECORD_SUPERSEDED then "已被新的記憶取代（舊的仍留著）"
+      when RECORD_INVALIDATED then "已作廢（記錯了，但紀錄仍留著）"
+      else "有效的記憶"
+      end
+    end
+
+    # 已被更正（不再 effective）的 record ref 集合。
+    def corrected_refs(rows)
+      index(rows)[:supersessions].keys
     end
 
     # 一筆 candidate 的現況。

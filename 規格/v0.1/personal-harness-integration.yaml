@@ -805,6 +805,8 @@ personal_memory_resource_contracts:
       MemoryConflictSet: urn:omos:personal-memory:conflict-set:{uuidv7}
       VerificationReceipt: urn:omos:personal-memory:verification-receipt:{uuidv7}
       AcceptanceReceipt: urn:omos:personal-memory:acceptance-receipt:{uuidv7}
+      MemoryCorrectionProposal: urn:omos:personal-memory:correction-proposal:{uuidv7}
+      MemorySupersessionReceipt: urn:omos:personal-memory:supersession-receipt:{uuidv7}
     candidate_not_record_rule: >-
       A PersonalMemoryCandidate is a durable-memory proposal only; it cannot
       become an accepted PersonalMemoryRecord by status, confidence, or label
@@ -1085,6 +1087,18 @@ personal_memory_resource_contracts:
         - issued_by
         - issued_at
       verification_status_allowed_from: personal_memory_resource_contracts.enums.verification_status
+      subject_allowed_kinds:
+        - PersonalMemoryCandidate
+        - MemoryCorrectionProposal
+      subject_allowed_kinds_rule: >-
+        subject_candidate_ref resolves to one of exactly these two kinds and
+        nothing else. correction_flow.steps places VERIFY after
+        CORRECTION_PROPOSAL, so what gets verified in a correction is the
+        proposal and its correction evidence, not the candidate the original
+        record came from. A correction therefore carries its own verification
+        receipt. The list stays closed for the same reason as on
+        AcceptanceReceipt: a receipt issued for one kind of subject must not be
+        presentable as verification of another.
       checks_rule: >-
         A non-empty list. Each entry carries check_id, outcome (PASS or FAIL),
         detail, and resolved_ref naming the artefact the check actually
@@ -1156,6 +1170,18 @@ personal_memory_resource_contracts:
       decision_allowed:
         - ACCEPTED
         - DECLINED
+      subject_allowed_kinds:
+        - PersonalMemoryCandidate
+        - MemoryCorrectionProposal
+      subject_allowed_kinds_rule: >-
+        subject_candidate_ref resolves to one of exactly these two kinds and
+        nothing else. correction_flow.contract.gate requires a
+        personal_acceptance_ref before a supersession receipt may be issued, so
+        the employee's agreement to a correction is recorded with this same
+        resource; the subject is then the correction proposal rather than a
+        candidate. The list stays closed: widening it to "any resource" would
+        let an acceptance recorded for one kind of decision be presented as
+        acceptance of another.
       decided_by_rule: >-
         Must be USER. An acceptance receipt records the employee's own
         decision; a receipt marked AI, or any value other than USER, is
@@ -1221,6 +1247,76 @@ personal_memory_resource_contracts:
         - derived_from_interview_save
         - issued_without_recorded_acceptance_request
         - question_not_matching_the_recorded_request
+    MemoryCorrectionProposal:
+      purpose: >-
+        An employee's request to correct a memory they already accepted, backed
+        by correction evidence. Field list comes from
+        correction_flow.contract.proposal_required_fields, which
+        contract_registry.define_for_employee_memory already points at; only
+        its realization as a row in this store is defined here.
+      identity_kind: PERSONAL_MEMORY_CORRECTION_PROPOSAL
+      required_fields_ref: correction_flow.contract.proposal_required_fields
+      correction_kind_allowed_from: correction_flow.contract.correction_kinds
+      target_must_resolve_rule: >-
+        target_record_ref must resolve to a stored PersonalMemoryRecord owned by
+        the same employee and tenant. A proposal naming a record that does not
+        exist, or someone else's record, is rejected rather than stored and
+        left to fail later.
+      evidence_must_resolve_rule: >-
+        correction_evidence_refs is a non-empty list and each entry must resolve
+        to evidence this store can actually find. Presence of a well-formed ref
+        is not evidence that anything backs the correction: that is the nominal
+        reference this field exists to prevent, the same failure already
+        documented on VerificationReceipt.
+      forbidden:
+        - empty_correction_evidence_refs
+        - target_record_ref_not_resolved
+        - cross_owner_target
+    MemorySupersessionReceipt:
+      purpose: >-
+        Immutable record of one correction decision taking effect. Field list
+        comes from correction_flow.contract.supersession_receipt_required_fields.
+        It always keeps old_record_ref, which is what makes
+        CORRECTION_CREATES_REVISION_NOT_HISTORY_ERASURE checkable rather than
+        merely asserted.
+      identity_kind: PERSONAL_MEMORY_SUPERSESSION_RECEIPT
+      required_fields_ref: correction_flow.contract.supersession_receipt_required_fields
+      resulting_status_derivation_rule: >-
+        resulting_record_status is derived from correction_kind through
+        correction_flow.contract.correction_kinds and is never supplied by a
+        caller. A receipt whose declared status disagrees with that mapping is
+        rejected, for the same reason VerificationReceipt derives its status
+        from its own checks.
+      gate_rule: >-
+        A receipt may only be issued when the correction proposal has passed
+        verification and the employee has explicitly accepted it:
+        correction_flow.contract.gate requires verification_status PASS plus a
+        verification_receipt_ref and a personal_acceptance_ref. Skipping either
+        is correction_flow.contract.forbidden skip_verification or
+        skip_acceptance.
+      supersede_new_record_rule: >-
+        When correction_kind is SUPERSEDE, the receipt must name a new_record_ref
+        distinct from old_record_ref, per
+        correction_flow.contract.supersede_requires_new_record_ref. AMEND and
+        INVALIDATE do not name one.
+      no_in_place_status_change_rule: >-
+        The old record's own row is never rewritten. Its record_status stays the
+        value it was created with; the effective status is derived from this
+        receipt. Rewriting the row would be
+        correction_flow.contract.forbidden in_place_record_overwrite, and this
+        store blocks it at the database level anyway.
+      immutability_rule: >-
+        correction_flow.contract.immutable_receipt is true: a receipt is never
+        updated, superseded or invalidated. A changed decision is a new
+        proposal and a new receipt against whatever record is effective then.
+      forbidden:
+        - caller_supplied_resulting_record_status
+        - skip_verification
+        - skip_acceptance
+        - history_erasure
+        - in_place_record_overwrite
+        - receipt_mutation
+        - supersede_without_new_record_ref
 
 personal_memory_record_minimum:
   identity:
@@ -2333,6 +2429,8 @@ personal_memory_runtime:
       MemoryConflictSet: set_id
       VerificationReceipt: receipt_id
       AcceptanceReceipt: acceptance_ref
+      MemoryCorrectionProposal: proposal_id
+      MemorySupersessionReceipt: receipt_id
     identity_fields_rule: >-
       Each declared identity field must itself appear in that kind's
       required_fields in personal_memory_resource_contracts. This block names

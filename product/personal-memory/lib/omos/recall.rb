@@ -229,8 +229,15 @@ module OMOS
       # 「尚未驗證」。狀態判斷走 `EffectiveState`，不在這裡自己反查。
       state_index = EffectiveState.index(rows)
       superseded = state_index[:promoted].keys.to_set
+      # 已被更正（作廢或被取代）的記憶不再召回。
+      #
+      # **它們仍在資料庫裡**——`history_erasure` 是 forbidden，所以更正不是
+      # 刪除。不召回的理由是「它已經不是現在有效的那一筆」，而不是它不見了。
+      # 判斷一律走 EffectiveState，不在這裡自己反查 supersession receipt。
+      corrected = state_index[:supersessions].keys.to_set
       in_scope = rows.select { |r| covered.include?(r[:row_id]) }
                      .reject { |r| r[:kind] == CANDIDATE_KIND && superseded.include?(r[:row_id]) }
+                     .reject { |r| r[:kind] == RECORD_KIND && corrected.include?(r[:row_id]) }
       terms = terms_of(request["intent"])
 
       scored = in_scope.map do |r|
@@ -443,6 +450,9 @@ module OMOS
                 EffectiveState.for_candidate(row[:row_id], state_index)
               end
       verified_at = state_index[:verifications][row[:row_id]]&.fetch("issued_at", nil)
+      # 被取代的那一筆雖然不會被選中，但 pack 的消費端可能拿著舊 ref 來問，
+      # 所以 entry 一律帶現況；對 Record 就是 EffectiveState 的那一組。
+      record_state = record ? EffectiveState.for_record(row[:row_id], state_index) : nil
 
       { "memory_ref" => row[:row_id],
         "kind" => row[:kind],
@@ -457,6 +467,9 @@ module OMOS
         "acceptance_status" => state["acceptance_decision"] || g["acceptance_status"],
         "verification_receipt_ref" => state["verification_receipt_ref"],
         "personal_acceptance_ref" => state["personal_acceptance_ref"],
+        # 被取代時指向接替它的那一筆；沒有更正時是 nil。
+        "replaced_by" => record_state && record_state["replaced_by"],
+        "record_state" => record_state && record_state["state"],
         "scope_mode" => res.dig("applicability", "scope_mode"),
         "source_refs" => Array(res.dig("applicability", "applies_to_refs")),
         # freshness 一律要有值，否則契約的 STALE_WITHOUT_FRESHNESS 成立。

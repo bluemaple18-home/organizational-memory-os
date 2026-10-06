@@ -66,6 +66,22 @@ module PersonalMemoryResourceEvaluator
     end
   end
 
+  # `required_fields` 或 `required_fields_ref`（點路徑）二選一。
+  # 兩個都沒有、或 ref 解析不到 → raise，不得靜默當成「沒有必填欄位」
+  # （那會讓整個 resource 失去欄位檢查而且全綠）。
+  def required_fields_of(spec, contract)
+    direct = contract["required_fields"]
+    return direct if direct.is_a?(Array)
+
+    ref = contract["required_fields_ref"]
+    raise "resource contract 既無 required_fields 也無 required_fields_ref" if ref.nil?
+
+    fields = ref.split(".").reduce(spec) { |node, key| node.is_a?(Hash) ? node[key] : nil }
+    raise "required_fields_ref 解析不到：#{ref}" unless fields.is_a?(Array)
+
+    fields
+  end
+
   def resource_id_for(type, resource)
     case type
     when "PersonalMemoryCandidate"
@@ -80,6 +96,10 @@ module PersonalMemoryResourceEvaluator
       resource["receipt_id"]
     when "AcceptanceReceipt"
       resource["acceptance_ref"]
+    when "MemoryCorrectionProposal"
+      resource["proposal_id"]
+    when "MemorySupersessionReceipt"
+      resource["receipt_id"]
     end
   end
 
@@ -206,7 +226,11 @@ module PersonalMemoryResourceEvaluator
     resource = test_case.fetch("resource")
     contracts = spec.fetch("personal_memory_resource_contracts")
     contract = contracts.fetch("resources").fetch(type)
-    assert_required_paths(resource, contract.fetch("required_fields"), failures, type)
+    # 有些 resource 的欄位清單是**指向別處**的（`required_fields_ref`），
+    # 因為那份清單的真正主人在另一個 contract 區塊——例如更正流程的兩個
+    # resource，欄位由 `correction_flow.contract.*` 定義。
+    # 在這裡解析那個 ref，而不是把清單複製一份過來：複製就會漂移。
+    assert_required_paths(resource, required_fields_of(spec, contract), failures, type)
 
     allowed_kinds = spec.fetch("memory_kinds_phase_1")
     transient_kinds = spec.fetch("not_long_lived_memory_by_default")
@@ -276,11 +300,141 @@ module PersonalMemoryResourceEvaluator
       validate_verification_receipt(spec, indexes, resource, failures)
     when "AcceptanceReceipt"
       validate_acceptance_receipt(spec, indexes, resource, failures)
+    when "MemoryCorrectionProposal"
+      validate_correction_proposal(spec, indexes, resource, failures)
+    when "MemorySupersessionReceipt"
+      validate_supersession_receipt(spec, indexes, resource, failures)
     else
       assert(false, "未知 resource_type #{type}", failures)
     end
 
     failures
+  end
+
+  # --- 更正流程（SSP-293 correction_flow）------------------------------
+
+  def correction_kinds(spec) = spec.fetch("correction_flow").fetch("contract").fetch("correction_kinds")
+
+  # MemoryCorrectionProposal。
+  #
+  # 兩條承重的判定：target 必須解析到**自己的**那一筆 Record；
+  # correction_evidence_refs 必須非空。「ref 形狀合法」不等於「有東西支撐
+  # 這次更正」——那是 VerificationReceipt 已經記錄過的同一類缺陷。
+  def validate_correction_proposal(spec, indexes, resource, failures)
+    type = "MemoryCorrectionProposal"
+    assert(allowed_resource_ref?(resource["proposal_id"], "correction-proposal"),
+           "#{type} proposal_id 必須是 urn:omos:personal-memory:correction-proposal:<uuid>",
+           failures)
+
+    kinds = correction_kinds(spec)
+    assert(kinds.key?(resource["correction_kind"]),
+           "#{type} correction_kind=#{resource["correction_kind"].inspect} 不在 " \
+           "correction_flow 的 #{kinds.keys.inspect} 內", failures)
+
+    evidence = resource["correction_evidence_refs"]
+    assert(evidence.is_a?(Array) && !evidence.empty?,
+           "#{type} correction_evidence_refs 必須是非空陣列——沒有證據的更正" \
+           "只是改口，不是更正", failures)
+
+    target_ref = resource["target_record_ref"]
+    target = indexes[:resources][target_ref]
+    if target.nil?
+      assert(false, "#{type} target_record_ref 解析不到任何已存在的資源", failures)
+    else
+      assert(target[:type] == "PersonalMemoryRecord",
+             "#{type} target_record_ref 必須指向 PersonalMemoryRecord，" \
+             "實際是 #{target[:type]}", failures)
+      record = target[:resource] || {}
+      assert(record["tenant_id"] == resource["tenant_id"],
+             "#{type} tenant_id 與 target record 不符", failures)
+      assert(record["employee_owner_ref"] == resource["employee_owner_ref"],
+             "#{type} employee_owner_ref 與 target record 不符（不得更正別人的記憶）",
+             failures)
+    end
+  end
+
+  # MemorySupersessionReceipt。
+  #
+  # 最重要的三條：
+  #   ① resulting_record_status 由 correction_kind 經契約的映射推導，
+  #      不收呼叫端的值——與 VerificationReceipt 的 status 同一個道理
+  #   ② gate：查核必須 PASS，而且 verification_receipt_ref ＋
+  #      personal_acceptance_ref 都要解析得到（skip_verification／
+  #      skip_acceptance 是契約明列的 forbidden）
+  #   ③ old_record_ref 永遠要有——那是 history_erasure 可被檢查的依據
+  def validate_supersession_receipt(spec, indexes, resource, failures)
+    type = "MemorySupersessionReceipt"
+    flow = spec.fetch("correction_flow").fetch("contract")
+    kinds = correction_kinds(spec)
+
+    assert(allowed_resource_ref?(resource["receipt_id"], "supersession-receipt"),
+           "#{type} receipt_id 必須是 urn:omos:personal-memory:supersession-receipt:<uuid>",
+           failures)
+
+    kind = resource["correction_kind"]
+    assert(kinds.key?(kind),
+           "#{type} correction_kind=#{kind.inspect} 不在 #{kinds.keys.inspect} 內", failures)
+
+    if kinds.key?(kind)
+      expected = kinds.fetch(kind)
+      assert(resource["resulting_record_status"] == expected,
+             "#{type} resulting_record_status=#{resource["resulting_record_status"].inspect} " \
+             "與 #{kind} 依契約映射出的 #{expected.inspect} 不一致" \
+             "（狀態不得由呼叫端自報）", failures)
+    end
+
+    assert(present?(resource["old_record_ref"]),
+           "#{type} 必須永遠保有 old_record_ref——那是 history_erasure 的反證",
+           failures)
+    assert(resource["old_record_ref"] == resource["target_record_ref"],
+           "#{type} old_record_ref 必須等於 target_record_ref", failures)
+
+    # SUPERSEDE 必須指名一筆**不同的**新記錄。
+    if kind == "SUPERSEDE"
+      assert(flow.fetch("supersede_requires_new_record_ref") == true,
+             "#{type} 契約的 supersede_requires_new_record_ref 必須為 true", failures)
+      new_ref = resource["new_record_ref"]
+      assert(present?(new_ref), "#{type} SUPERSEDE 必須指名 new_record_ref", failures)
+      assert(new_ref != resource["old_record_ref"],
+             "#{type} new_record_ref 不得與 old_record_ref 相同", failures)
+      resolved_new = indexes[:resources][new_ref]
+      assert(!resolved_new.nil? && resolved_new[:type] == "PersonalMemoryRecord",
+             "#{type} new_record_ref 必須解析到一筆 PersonalMemoryRecord", failures)
+    else
+      assert(!resource.key?("new_record_ref"),
+             "#{type} 只有 SUPERSEDE 才帶 new_record_ref", failures)
+    end
+
+    # gate：查核 PASS ＋ 兩個 ref 都要解析得到。
+    gate = flow.fetch("gate")
+    assert(resource["verification_status"] == gate.fetch("verification_status_must_be"),
+           "#{type} verification_status 必須是 " \
+           "#{gate.fetch("verification_status_must_be")}（skip_verification 是 forbidden）",
+           failures)
+
+    proposal = indexes[:resources][resource["origin_proposal_ref"]]
+    if proposal.nil?
+      assert(false, "#{type} origin_proposal_ref 解析不到任何已存在的資源", failures)
+    else
+      assert(proposal[:type] == "MemoryCorrectionProposal",
+             "#{type} origin_proposal_ref 必須指向 MemoryCorrectionProposal，" \
+             "實際是 #{proposal[:type]}", failures)
+      p_res = proposal[:resource] || {}
+      assert(p_res["target_record_ref"] == resource["target_record_ref"],
+             "#{type} 與它的 proposal 指的不是同一筆 record（重放）", failures)
+      assert(p_res["correction_kind"] == kind,
+             "#{type} correction_kind 與 proposal 宣告的不一致", failures)
+    end
+
+    gate.fetch("requires").each do |field|
+      ref = resource[field]
+      assert(present?(ref), "#{type} gate 要求 #{field}", failures)
+      next unless present?(ref)
+
+      resolved = indexes[:resources][ref]
+      assert(!resolved.nil?,
+             "#{type} #{field} 解析不到——present? 不等於存在", failures)
+    end
   end
 
   # VerificationReceipt（Owner 裁決 2026-10-05「選 A」的查核那一刀）。
@@ -330,17 +484,23 @@ module PersonalMemoryResourceEvaluator
     # 不是 present? 檢查。
     subject_ref = resource["subject_candidate_ref"]
     subject = indexes[:resources][subject_ref]
+    # 封閉的兩種 subject，從契約讀：candidate（升格前的查核）或
+    # correction proposal（更正的查核——correction_flow.steps 把 VERIFY 排在
+    # CORRECTION_PROPOSAL 之後，所以更正查的是提案與它的證據）。
+    allowed_subjects = spec.fetch("personal_memory_resource_contracts")
+                           .fetch("resources").fetch(type)
+                           .fetch("subject_allowed_kinds")
     if subject.nil?
       assert(false, "#{type} subject_candidate_ref 解析不到任何已存在的資源", failures)
     else
-      assert(subject[:type] == "PersonalMemoryCandidate",
-             "#{type} subject_candidate_ref 必須指向 PersonalMemoryCandidate，" \
+      assert(allowed_subjects.include?(subject[:type]),
+             "#{type} subject_candidate_ref 必須指向 #{allowed_subjects.join("／")}，" \
              "實際是 #{subject[:type]}", failures)
       candidate = subject[:resource] || {}
       assert(candidate["tenant_id"] == resource["tenant_id"],
-             "#{type} tenant_id 與 subject candidate 不符", failures)
+             "#{type} tenant_id 與 subject 不符", failures)
       assert(candidate["employee_owner_ref"] == resource["employee_owner_ref"],
-             "#{type} employee_owner_ref 與 subject candidate 不符", failures)
+             "#{type} employee_owner_ref 與 subject 不符", failures)
     end
 
     # 契約的 forbidden：模型信心值不得充當查核（core_invariant
@@ -382,11 +542,16 @@ module PersonalMemoryResourceEvaluator
 
     subject_ref = resource["subject_candidate_ref"]
     subject = indexes[:resources][subject_ref]
+    # 允許的 subject 是**封閉的兩種**，從契約讀：candidate（升格）或
+    # correction proposal（更正，因為 correction_flow 的 gate 要求
+    # personal_acceptance_ref）。不得放寬成「任意 resource」——那會讓為某一種
+    # 決定留的同意被當成另一種決定的同意。
+    allowed_subjects = contract.fetch("subject_allowed_kinds")
     if subject.nil?
       assert(false, "#{type} subject_candidate_ref 解析不到任何已存在的資源", failures)
     else
-      assert(subject[:type] == "PersonalMemoryCandidate",
-             "#{type} subject_candidate_ref 必須指向 PersonalMemoryCandidate，" \
+      assert(allowed_subjects.include?(subject[:type]),
+             "#{type} subject_candidate_ref 必須指向 #{allowed_subjects.join("／")}，" \
              "實際是 #{subject[:type]}", failures)
       candidate = subject[:resource] || {}
       assert(candidate["tenant_id"] == resource["tenant_id"],

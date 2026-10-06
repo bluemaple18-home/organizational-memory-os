@@ -34,6 +34,13 @@ module OMOS
     CHECK_SOURCE_REFS = "SOURCE_REFS_PRESENT"
     CHECK_ANCHOR_RESOLUTION = "ANCHOR_RESOLUTION_USABLE"
 
+    # 更正的查核（SSP-293）。`correction_flow.steps` 把 VERIFY 排在
+    # CORRECTION_PROPOSAL 之後，所以更正查的是**提案與它的證據**，
+    # 不是原本那筆記憶的 support link。
+    CHECK_CORRECTION_EVIDENCE_PRESENT = "CORRECTION_EVIDENCE_PRESENT"
+    CHECK_CORRECTION_EVIDENCE_RESOLVES = "CORRECTION_EVIDENCE_RESOLVES"
+    CHECK_CORRECTION_TARGET_RESOLVES = "CORRECTION_TARGET_RESOLVES"
+
     module_function
 
     # `anchor_resolution` 的禁止值從契約的 forbidden 字串讀出來，
@@ -97,6 +104,34 @@ module OMOS
                         nonempty?(res) && !bad.include?(res),
                         "anchor_resolution=#{res.inspect}，契約禁止 #{bad.inspect}", ref)
       end
+
+      checks
+    end
+
+    # 更正提案的查核。與 candidate 那組一樣**不讀模型的信心值**，
+    # 查的是三件可解析的事實：證據非空、每一條都解析得到、target 還在。
+    #
+    # `resolver` 由 Runtime 注入（要讀檔案系統），與 candidate 那條同一支。
+    def run_correction_checks(proposal:, rows:, resolver:)
+      checks = []
+      refs = Array(proposal["correction_evidence_refs"])
+
+      checks << check(CHECK_CORRECTION_EVIDENCE_PRESENT,
+                      !refs.empty?,
+                      "更正證據 #{refs.size} 條（沒有證據的更正只是改口）",
+                      proposal["proposal_id"])
+
+      refs.each do |ref|
+        ok, detail = resolver.call({ "evidence_ref" => ref })
+        checks << check(CHECK_CORRECTION_EVIDENCE_RESOLVES, ok, detail, ref)
+      end
+
+      target_ref = proposal["target_record_ref"]
+      target = rows.find { |r| r[:row_id] == target_ref && r[:kind] == "PersonalMemoryRecord" }
+      checks << check(CHECK_CORRECTION_TARGET_RESOLVES,
+                      !target.nil?,
+                      target.nil? ? "target 記憶解析不到" : "target 記憶存在",
+                      target_ref)
 
       checks
     end

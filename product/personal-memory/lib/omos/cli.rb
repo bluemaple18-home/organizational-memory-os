@@ -86,6 +86,7 @@ module OMOS
       when "journal"  then cmd_journal(store_path, out)
       when "promote"  then cmd_promote(store_path, argv, opts, out, err)
       when "recall"   then cmd_recall(store_path, opts, out, err)
+      when "correct"  then cmd_correct(store_path, argv, opts, out, err)
       when "install"   then cmd_install(opts, out, err)
       when "setup"     then cmd_setup(store_path, opts, out, err)
       when "uninstall" then cmd_uninstall(opts, out, err)
@@ -146,6 +147,10 @@ module OMOS
         o.on("--answer TEXT") { |v| opts[:answer] = v }
         o.on("--intent TEXT") { |v| opts[:intent] = v }
         o.on("--budget N", Integer) { |v| opts[:budget] = v }
+        o.on("--record REF") { |v| opts[:record] = v }
+        o.on("--proposal REF") { |v| opts[:proposal] = v }
+        o.on("--evidence REF") { |v| (opts[:evidence] ||= []) << v }
+        o.on("--new-record REF") { |v| opts[:new_record] = v }
       end.parse!(argv)
       opts
     end
@@ -885,6 +890,81 @@ module OMOS
         end
         pack["omitted_or_gap_notice"].each { |n| out.puts "※ #{n["detail"]}" }
         out.puts "（用了 #{pack["budget_usage"]["used"]}／#{pack["budget_usage"]["limit"]} 字元）"
+      end
+      nil
+    end
+
+    # 改掉記錯的（SSP-293）。四步，與 promote 同樣的形狀。
+    def cmd_correct(path, argv, opts, out, err)
+      case argv.shift
+      when "propose" then correct_propose(path, opts, out)
+      when "verify"  then correct_verify(path, opts, out)
+      when "ask"     then correct_ask(path, opts, out)
+      when "apply"   then correct_answer(path, opts, out, Acceptance::ACCEPTED)
+      when "cancel"  then correct_answer(path, opts, out, Acceptance::DECLINED)
+      else
+        err.puts "用法：correct propose --record <ref> --kind INVALIDATE|SUPERSEDE|AMEND " \
+                 "--evidence <ref>…"
+        err.puts "　　　correct verify|ask --proposal <ref> [--receipt <ref>]"
+        err.puts "　　　correct apply|cancel --proposal <ref> --receipt <ref> --answer <你的話> " \
+                 "[--new-record <ref>]"
+        1
+      end
+    end
+
+    def correct_propose(path, opts, out)
+      with_runtime(path, opts) do |rt|
+        pr = rt.propose_correction!(target_record_ref: opts[:record],
+                                    correction_kind: opts[:kind],
+                                    evidence_refs: opts[:evidence] || [],
+                                    surface: surface)
+        out.puts "提案 #{pr["proposal_id"]}"
+        out.puts "  要做的事: #{pr["correction_kind"]}"
+        out.puts "  證據: #{pr["correction_evidence_refs"].size} 條"
+        out.puts "（還沒生效——接著 correct verify 再 correct ask）"
+      end
+      nil
+    end
+
+    def correct_verify(path, opts, out)
+      with_runtime(path, opts) do |rt|
+        r = rt.verify_correction!(proposal_ref: opts[:proposal], surface: surface)
+        out.puts "查核 #{r["verification_status"]}"
+        out.puts "receipt #{r["receipt_id"]}"
+        r["checks"].each { |c| out.puts "  #{c["outcome"]}  #{c["check_id"]}  #{c["detail"]}" }
+      end
+      nil
+    end
+
+    def correct_ask(path, opts, out)
+      with_runtime(path, opts) do |rt|
+        q = rt.correction_question(proposal_ref: opts[:proposal],
+                                   verification_receipt_ref: opts[:receipt], surface: surface)
+        out.puts "目前的內容："
+        out.puts q["current_content"].to_s.lines.map { |l| "  #{l}" }.join
+        out.puts
+        out.puts q["question"]
+      end
+      nil
+    end
+
+    def correct_answer(path, opts, out, decision)
+      with_runtime(path, opts) do |rt|
+        q = rt.correction_question(proposal_ref: opts[:proposal],
+                                   verification_receipt_ref: opts[:receipt], surface: surface)
+        res = rt.apply_correction!(
+          proposal_ref: opts[:proposal], verification_receipt_ref: opts[:receipt],
+          consent: { "decision" => decision, "decided_by" => Acceptance::DECIDED_BY,
+                     "question" => q["question"], "answer" => opts[:answer].to_s },
+          new_record_ref: opts[:new_record], surface: surface
+        )
+        out.puts "已記下：#{res[:acceptance]["decision"]}　你的回答：#{res[:acceptance]["answer"]}"
+        if res[:receipt]
+          out.puts "已生效：#{res[:receipt]["resulting_record_status"]}"
+          out.puts "舊的紀錄仍然保留：#{res[:receipt]["old_record_ref"]}"
+        else
+          out.puts "沒有生效（未同意）——那筆記憶維持原狀"
+        end
       end
       nil
     end

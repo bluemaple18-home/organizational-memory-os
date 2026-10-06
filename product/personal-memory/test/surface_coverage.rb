@@ -162,7 +162,7 @@ class SurfaceCoverageTest < Minitest::Test
   end
 
   def test_the_enumeration_itself_is_load_bearing
-    assert_operator mcp_tool_names.size, :>=, 9, "MCP 工具枚舉異常"
+    assert_operator mcp_tool_names.size, :>=, 13, "MCP 工具枚舉異常"
     assert_operator cli_subcommands.size, :>=, 10, "CLI 子命令枚舉異常"
   end
 end

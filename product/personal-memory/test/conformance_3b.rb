@@ -107,11 +107,13 @@ Dir.mktmpdir("omos-3b") do |dir|
   # 多一支就是多一條授權路徑，所以這條斷言的價值在於「變多時一定要有人
   # 明確改它」。2026-10-05 升格三支（verify／acceptance_question／accept）
   # 就是這樣被擋下來、再明確放進期望值的。
-  C.check("tools/list 暴露八個 tool（含 capture、升格三支、召回）", names.inspect,
+  C.check("tools/list 暴露十二個 tool（capture／升格三支／召回／更正四支）", names.inspect,
         names == %w[personal_memory_accept personal_memory_acceptance_question
-                    personal_memory_capture personal_memory_closeout
-                    personal_memory_read personal_memory_recall
-                    personal_memory_verify personal_memory_write])
+                    personal_memory_apply_correction personal_memory_capture
+                    personal_memory_closeout personal_memory_correction_question
+                    personal_memory_propose_correction personal_memory_read
+                    personal_memory_recall personal_memory_verify
+                    personal_memory_verify_correction personal_memory_write])
 
   # binding 不再是 tool 參數——模型連提供的欄位都沒有。
   write_schema = (tools&.dig("result", "tools") || []).find { |t| t["name"] == "personal_memory_write" }
@@ -182,10 +184,12 @@ Dir.mktmpdir("omos-3b") do |dir|
   codex_names = (codex_tools&.dig("result", "tools") || []).map { |t| t["name"] }.sort
   C.check("Codex 額外暴露 SessionStart bind tool", codex_names.inspect,
           codex_names == %w[personal_memory_accept personal_memory_acceptance_question
-                            personal_memory_bind_session personal_memory_capture
-                            personal_memory_closeout personal_memory_read
+                            personal_memory_apply_correction personal_memory_bind_session
+                            personal_memory_capture personal_memory_closeout
+                            personal_memory_correction_question
+                            personal_memory_propose_correction personal_memory_read
                             personal_memory_recall personal_memory_verify
-                            personal_memory_write])
+                            personal_memory_verify_correction personal_memory_write])
 
   pre_bind = codex_client.read
   C.check("Codex bind 前 read fail closed", pre_bind.is_a?(Hash) ? pre_bind["code"] : pre_bind.to_s,

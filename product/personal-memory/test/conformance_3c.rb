@@ -4637,7 +4637,8 @@ Dir.mktmpdir("omos-3c-a-skill") do |dir|
   C.check("加 Skill 沒有擴張 MCP 工具清單", tools.gsub(/\s+/, " "),
           tools.gsub(/\s+/, " ") ==
             "TOOLS = [ReadTool, WriteTool, CloseoutTool, CaptureTool, RecallTool, " \
-            "VerifyTool, AcceptanceQuestionTool, AcceptTool]")
+            "VerifyTool, AcceptanceQuestionTool, AcceptTool, ProposeCorrectionTool, " \
+            "VerifyCorrectionTool, CorrectionQuestionTool, ApplyCorrectionTool]")
 
   # Skill 要跟著裝進 ~/.omos，否則刪掉解壓資料夾之後就不見了
   C.check("skills 在 PAYLOAD_ENTRIES 裡（會跟著安裝）",

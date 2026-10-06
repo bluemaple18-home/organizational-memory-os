@@ -1,0 +1,407 @@
+# frozen_string_literal: true
+
+# 改掉記錯的（SSP-293 correction_flow）。
+#
+# ## 這支的紀律（召回卡五輪的教訓）
+#
+# 每一條都：
+#   ① 正面斷言從 **SQLite 直接讀**，不看 API 的回傳值
+#   ② 帶**前置條件斷言**（「這個案例必須真的 X」），否則案例會在不該綠時綠
+#   ③ 反面斷言要能分辨「被擋住」與「根本沒走到那條路」
+
+$LOAD_PATH.unshift(File.expand_path("../lib", __dir__))
+require "minitest/autorun"
+require "tmpdir"
+require "json"
+require "sqlite3"
+require "omos/runtime"
+require "omos/inbox"
+
+class CorrectionTest < Minitest::Test
+  S = "LOCAL_CLI"
+  OWNER = "urn:omos:employee:matt"
+  TENANT = "t-x"
+
+  def with_memory
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "personal.db")
+      rt = OMOS::Runtime.open(path)
+      src = File.join(dir, "n.md")
+      File.write(src, "# 改用 WAL\n\n備份只要帶走 .db 就好。\n")
+      OMOS::Inbox.import(rt, path, src, memory_kind: "DECISION",
+                                        owner_ref: OWNER, tenant_id: TENANT, surface: S)
+      cand = rt.read_rows(surface: S).find { |r| r[:kind] == "PersonalMemoryCandidate" }[:row_id]
+      receipt = rt.verify_candidate!(candidate_ref: cand, surface: S)
+      asked = rt.acceptance_question(candidate_ref: cand,
+                                     verification_receipt_ref: receipt["receipt_id"], surface: S)
+      record = rt.accept_candidate!(
+        candidate_ref: cand, verification_receipt_ref: receipt["receipt_id"],
+        consent: { "decision" => "ACCEPTED", "decided_by" => "USER",
+                   "question" => asked["question"], "answer" => "好" }, surface: S
+      )[:record]
+      evidence = rt.read_rows(surface: S)
+                   .find { |r| r[:kind] == "MemorySupportLink" }[:resource]["evidence_ref"]
+      yield rt, path, record, evidence, dir
+    end
+  end
+
+  def raw(path, kind)
+    db = SQLite3::Database.new(path, readonly: true)
+    db.execute("SELECT resource_json FROM memory_rows WHERE kind = ?", [kind])
+      .map { |r| JSON.parse(r[0]) }
+  ensure
+    db&.close
+  end
+
+  def raw_row(path, row_id)
+    db = SQLite3::Database.new(path, readonly: true)
+    json = db.get_first_value("SELECT resource_json FROM memory_rows WHERE row_id = ?", [row_id])
+    json && JSON.parse(json)
+  ensure
+    db&.close
+  end
+
+  def correct!(rt, record_ref, evidence, kind: "INVALIDATE", answer: "對，記錯了",
+               decision: "ACCEPTED", new_record_ref: nil)
+    proposal = rt.propose_correction!(target_record_ref: record_ref, correction_kind: kind,
+                                      evidence_refs: [evidence], surface: S)
+    verification = rt.verify_correction!(proposal_ref: proposal["proposal_id"], surface: S)
+    asked = rt.correction_question(proposal_ref: proposal["proposal_id"],
+                                   verification_receipt_ref: verification["receipt_id"],
+                                   surface: S)
+    out = rt.apply_correction!(
+      proposal_ref: proposal["proposal_id"],
+      verification_receipt_ref: verification["receipt_id"],
+      consent: { "decision" => decision, "decided_by" => "USER",
+                 "question" => asked["question"], "answer" => answer },
+      new_record_ref: new_record_ref, surface: S
+    )
+    [proposal, verification, out]
+  end
+
+  # --- A1：作廢之後召回不再回傳，但列仍在資料庫裡 -----------------------
+
+  def test_invalidating_stops_recall_but_keeps_the_row
+    with_memory do |rt, path, record, evidence|
+      # 前置條件：更正之前召回得到它。
+      before = rt.recall(request: recall_request, surface: S)
+      assert_equal 1, before["selected_memories"].size, "前置條件：更正前召回得到那一筆"
+
+      correct!(rt, record["record_id"], evidence, kind: "INVALIDATE")
+
+      after = rt.recall(request: recall_request, surface: S)
+      refute_includes after["selected_memories"].map { |m| m["memory_ref"] },
+                      record["record_id"], "作廢之後不得再召回"
+
+      # **但它還在**——history_erasure 是 forbidden。從 SQLite 直接確認。
+      row = raw_row(path, record["record_id"])
+      refute_nil row, "更正不是刪除：那一列必須還在"
+      assert_equal "ACTIVE", row["record_status"],
+                   "列上的狀態是建立當時的事實，不得被改寫"
+    end
+  end
+
+  def test_the_receipt_always_keeps_the_old_record_ref
+    with_memory do |rt, path, record, evidence|
+      correct!(rt, record["record_id"], evidence, kind: "INVALIDATE")
+
+      receipts = raw(path, "MemorySupersessionReceipt")
+      assert_equal 1, receipts.size
+      assert_equal record["record_id"], receipts.first["old_record_ref"],
+                   "old_record_ref 是 history_erasure 的反證，必須永遠在"
+      assert_equal "INVALIDATED", receipts.first["resulting_record_status"]
+    end
+  end
+
+  def test_the_effective_state_comes_from_the_receipt_not_the_row
+    with_memory do |rt, path, record, evidence|
+      correct!(rt, record["record_id"], evidence, kind: "INVALIDATE")
+
+      idx = OMOS::EffectiveState.index(rt.read_rows(surface: S))
+      state = OMOS::EffectiveState.for_record(record["record_id"], idx)
+      assert_equal OMOS::EffectiveState::RECORD_INVALIDATED, state["state"]
+      assert_equal false, state["effective"]
+      assert_includes state["standing"], "仍留著"
+
+      # 列上的值沒變——兩者刻意不同步，這就是「不改列」的證據。
+      assert_equal "ACTIVE", raw_row(path, record["record_id"])["record_status"]
+    end
+  end
+
+  # --- A2：取代之後召回回傳新的，舊的指向新的 ---------------------------
+
+  def test_superseding_points_the_old_record_at_the_new_one
+    with_memory do |rt, path, record, evidence, dir|
+      # 先造出接替的那一筆。
+      src = File.join(dir, "new.md")
+      File.write(src, "# 改用 WAL（更正）\n\n備份要帶走 .db 與 -wal、-shm 三個檔。\n")
+      OMOS::Inbox.import(rt, path, src, memory_kind: "DECISION",
+                                        owner_ref: OWNER, tenant_id: TENANT, surface: S)
+      new_cand = rt.read_rows(surface: S)
+                   .select { |r| r[:kind] == "PersonalMemoryCandidate" }
+                   .find { |r| r[:resource].dig("content", "statement_or_structured_content")
+                                           .include?("更正") }[:row_id]
+      v = rt.verify_candidate!(candidate_ref: new_cand, surface: S)
+      a = rt.acceptance_question(candidate_ref: new_cand,
+                                 verification_receipt_ref: v["receipt_id"], surface: S)
+      new_record = rt.accept_candidate!(
+        candidate_ref: new_cand, verification_receipt_ref: v["receipt_id"],
+        consent: { "decision" => "ACCEPTED", "decided_by" => "USER",
+                   "question" => a["question"], "answer" => "好" }, surface: S
+      )[:record]
+
+      correct!(rt, record["record_id"], evidence, kind: "SUPERSEDE",
+               new_record_ref: new_record["record_id"])
+
+      receipt = raw(path, "MemorySupersessionReceipt").first
+      assert_equal "SUPERSEDED", receipt["resulting_record_status"]
+      assert_equal new_record["record_id"], receipt["new_record_ref"]
+      refute_equal receipt["new_record_ref"], receipt["old_record_ref"]
+
+      idx = OMOS::EffectiveState.index(rt.read_rows(surface: S))
+      old_state = OMOS::EffectiveState.for_record(record["record_id"], idx)
+      assert_equal OMOS::EffectiveState::RECORD_SUPERSEDED, old_state["state"]
+      assert_equal new_record["record_id"], old_state["replaced_by"],
+                   "舊的必須指向接替它的那一筆"
+
+      # 新的那一筆仍然有效、仍然召得回來。
+      new_state = OMOS::EffectiveState.for_record(new_record["record_id"], idx)
+      assert_equal true, new_state["effective"]
+      refute_nil raw_row(path, record["record_id"]), "舊的那一列仍在"
+    end
+  end
+
+  def test_supersede_without_a_new_record_ref_is_refused
+    with_memory do |rt, path, record, evidence|
+      err = assert_raises(OMOS::Runtime::Rejected) do
+        correct!(rt, record["record_id"], evidence, kind: "SUPERSEDE", new_record_ref: nil)
+      end
+      assert_match(/new_record_ref/, err.message)
+      assert_empty raw(path, "MemorySupersessionReceipt")
+    end
+  end
+
+  # **兩層各自承重。**
+  #
+  # 上面那條只證明「被擋住了」。發行端的自檢（`receipt_problem`）與契約層的
+  # evaluator 都會擋，而兩邊的錯誤訊息都含 `new_record_ref`，所以上面那條
+  # 分不出是哪一層——變異測試顯示拿掉發行端那一條檢查，它仍然綠。
+  #
+  # 所以直接測發行端那一層。少了這條，發行端的自檢就是個沒人驗的裝飾。
+  def test_the_issuer_side_self_check_also_rejects_a_supersede_without_a_new_record
+    receipt = { "receipt_id" => "urn:omos:personal-memory:supersession-receipt:" \
+                                "0190ffff-0000-7000-8000-000000000003",
+                "tenant_id" => TENANT, "employee_owner_ref" => OWNER,
+                "origin_proposal_ref" => "urn:omos:personal-memory:correction-proposal:" \
+                                         "0190ffff-0000-7000-8000-000000000004",
+                "target_record_ref" => "urn:omos:personal-memory:record:" \
+                                       "0190ffff-0000-7000-8000-000000000005",
+                "old_record_ref" => "urn:omos:personal-memory:record:" \
+                                    "0190ffff-0000-7000-8000-000000000005",
+                "correction_kind" => "SUPERSEDE",
+                "resulting_record_status" => "SUPERSEDED",
+                "verification_status" => "PASS",
+                "verification_receipt_ref" => "urn:omos:personal-memory:verification-receipt:" \
+                                              "0190ffff-0000-7000-8000-000000000006",
+                "personal_acceptance_ref" => "urn:omos:personal-memory:acceptance-receipt:" \
+                                             "0190ffff-0000-7000-8000-000000000007",
+                "chronology" => { "created_at" => "2026-10-06T00:00:00Z" } }
+
+      # 前置條件：補上 new_record_ref 之後這張 receipt 必須是合格的，
+      # 否則下面的失敗可能來自別的欄位，這條就測不到它宣稱的事。
+      ok = receipt.merge("new_record_ref" => "urn:omos:personal-memory:record:" \
+                                             "0190ffff-0000-7000-8000-000000000008")
+      assert_nil OMOS::Correction.receipt_problem(ok),
+                 "前置條件：只差 new_record_ref 時其餘欄位都要合格"
+
+      problem = OMOS::Correction.receipt_problem(receipt)
+      refute_nil problem, "發行端的自檢必須擋住沒有 new_record_ref 的 SUPERSEDE"
+      assert_match(/new_record_ref/, problem)
+  end
+
+  # --- A4／A5／A6：不得跳過查核或確認 -----------------------------------
+
+  def test_the_question_is_refused_when_the_correction_verification_failed
+    with_memory do |rt, _path, record, _evidence, dir|
+      # 用一條解析不到的證據 → 查核必然 FAIL。
+      ghost = "urn:omos:evidence:0190ffff-0000-7000-8000-000000000099"
+      proposal = rt.propose_correction!(target_record_ref: record["record_id"],
+                                        correction_kind: "INVALIDATE",
+                                        evidence_refs: [ghost], surface: S)
+      verification = rt.verify_correction!(proposal_ref: proposal["proposal_id"], surface: S)
+
+      # 前置條件：這個案例必須真的查核失敗（否則它測不到 gate）。
+      assert_equal "FAIL", verification["verification_status"]
+      failed = verification["checks"].select { |c| c["outcome"] == "FAIL" }.map { |c| c["check_id"] }
+      assert_includes failed, OMOS::Verification::CHECK_CORRECTION_EVIDENCE_RESOLVES
+
+      err = assert_raises(OMOS::Runtime::Rejected) do
+        rt.correction_question(proposal_ref: proposal["proposal_id"],
+                               verification_receipt_ref: verification["receipt_id"], surface: S)
+      end
+      assert_includes err.message, "PMR_VERIFICATION_NOT_PASSED"
+    end
+  end
+
+  def test_applying_without_having_been_asked_is_refused
+    with_memory do |rt, path, record, evidence|
+      proposal = rt.propose_correction!(target_record_ref: record["record_id"],
+                                        correction_kind: "INVALIDATE",
+                                        evidence_refs: [evidence], surface: S)
+      verification = rt.verify_correction!(proposal_ref: proposal["proposal_id"], surface: S)
+      assert_equal "PASS", verification["verification_status"], "前置條件：查核要過"
+
+      err = assert_raises(OMOS::Runtime::Rejected) do
+        rt.apply_correction!(
+          proposal_ref: proposal["proposal_id"],
+          verification_receipt_ref: verification["receipt_id"],
+          # 自己組一句含 proposal ref 的問話，跳過 correction_question。
+          consent: { "decision" => "ACCEPTED", "decided_by" => "USER",
+                     "question" => "要作廢嗎？［#{proposal["proposal_id"]}］",
+                     "answer" => "好" },
+          surface: S
+        )
+      end
+      assert_includes err.message, OMOS::Runtime::ACCEPTANCE_WITHOUT_REQUEST
+      assert_empty raw(path, "MemorySupersessionReceipt")
+    end
+  end
+
+  def test_ai_cannot_accept_a_correction_on_the_users_behalf
+    with_memory do |rt, path, record, evidence|
+      proposal = rt.propose_correction!(target_record_ref: record["record_id"],
+                                        correction_kind: "INVALIDATE",
+                                        evidence_refs: [evidence], surface: S)
+      verification = rt.verify_correction!(proposal_ref: proposal["proposal_id"], surface: S)
+      asked = rt.correction_question(proposal_ref: proposal["proposal_id"],
+                                     verification_receipt_ref: verification["receipt_id"],
+                                     surface: S)
+      err = assert_raises(OMOS::Runtime::Rejected) do
+        rt.apply_correction!(
+          proposal_ref: proposal["proposal_id"],
+          verification_receipt_ref: verification["receipt_id"],
+          consent: { "decision" => "ACCEPTED", "decided_by" => "AI",
+                     "question" => asked["question"], "answer" => "我覺得可以" },
+          surface: S
+        )
+      end
+      assert_includes err.message, OMOS::Runtime::CORRECTION_NOT_ACCEPTED
+      assert_empty raw(path, "MemorySupersessionReceipt")
+    end
+  end
+
+  def test_declining_a_correction_leaves_the_memory_untouched
+    with_memory do |rt, path, record, evidence|
+      _p, _v, out = correct!(rt, record["record_id"], evidence,
+                             decision: "DECLINED", answer: "不用改")
+      assert_nil out[:receipt], "拒絕不得生效"
+      assert_empty raw(path, "MemorySupersessionReceipt")
+
+      # 那筆記憶仍然有效、仍然召得回來。
+      idx = OMOS::EffectiveState.index(rt.read_rows(surface: S))
+      assert_equal true, OMOS::EffectiveState.for_record(record["record_id"], idx)["effective"]
+      assert_equal 1, rt.recall(request: recall_request, surface: S)["selected_memories"].size
+
+      # 但「問過、被拒」是事實，要留痕。
+      declined = raw(path, "AcceptanceReceipt").select { |r| r["decision"] == "DECLINED" }
+      assert_equal 1, declined.size
+      assert_equal "不用改", declined.first["answer"]
+    end
+  end
+
+  # --- A10／A11：偽造與空證據 -------------------------------------------
+
+  def test_generic_write_cannot_forge_a_supersession_receipt
+    with_memory do |rt, path, record, _evidence|
+      err = assert_raises(OMOS::Runtime::Rejected) do
+        rt.write_row(kind: "MemorySupersessionReceipt", idempotency_key: "forge", surface: S,
+                     resource: { "receipt_id" => "urn:omos:personal-memory:" \
+                                                 "supersession-receipt:" \
+                                                 "0190ffff-0000-7000-8000-000000000001",
+                                 "target_record_ref" => record["record_id"],
+                                 "old_record_ref" => record["record_id"],
+                                 "correction_kind" => "AMEND",
+                                 "resulting_record_status" => "INVALIDATED" })
+      end
+      assert_includes err.message, OMOS::Runtime::CORRECTION_CALLER_ISSUED
+      assert_empty raw(path, "MemorySupersessionReceipt")
+    end
+  end
+
+  def test_a_correction_without_evidence_is_refused
+    with_memory do |rt, path, record, _evidence|
+      err = assert_raises(OMOS::Runtime::Rejected) do
+        rt.propose_correction!(target_record_ref: record["record_id"],
+                               correction_kind: "INVALIDATE",
+                               evidence_refs: [], surface: S)
+      end
+      assert_includes err.message, OMOS::Runtime::CORRECTION_PROPOSAL_INVALID
+      assert_empty raw(path, "MemoryCorrectionProposal")
+    end
+  end
+
+  def test_correcting_someone_elses_memory_is_refused
+    with_memory do |rt, path, record, evidence, dir|
+      # 另一個人的記憶：直接用別人的身分匯入並升格會太長，
+      # 所以改驗提案層的判準——target 的 owner 與提案不符時必須拒。
+      proposal = { "proposal_id" => "urn:omos:personal-memory:correction-proposal:" \
+                                    "0190ffff-0000-7000-8000-000000000002",
+                   "tenant_id" => TENANT,
+                   "employee_owner_ref" => "urn:omos:employee:someone-else",
+                   "target_record_ref" => record["record_id"],
+                   "correction_kind" => "INVALIDATE",
+                   "correction_evidence_refs" => [evidence],
+                   "proposed_by" => "urn:omos:employee:someone-else",
+                   "chronology" => { "created_at" => "2026-10-06T00:00:00Z" } }
+      problem = OMOS::Correction.proposal_problem(proposal, rows: rt.read_rows(surface: S))
+      refute_nil problem
+      assert_match(/不得更正別人的記憶/, problem)
+    end
+  end
+
+  def test_the_resulting_status_cannot_be_supplied_by_a_caller
+    with_memory do |rt, path, record, evidence|
+      _p, _v, out = correct!(rt, record["record_id"], evidence, kind: "AMEND")
+      receipt = out[:receipt]
+      # AMEND 依契約映射到 SUPERSEDED，不是 INVALIDATED。
+      assert_equal "SUPERSEDED", receipt["resulting_record_status"]
+
+      forged = receipt.merge("resulting_record_status" => "INVALIDATED")
+      problem = OMOS::Correction.receipt_problem(forged)
+      refute_nil problem, "宣稱的狀態與 correction_kind 的映射不符時必須被拒"
+      assert_match(/不一致/, problem)
+    end
+  end
+
+  # --- A9：沒有任何刪除路徑（原始碼斷言）-------------------------------
+
+  def test_nothing_in_the_correction_path_deletes_a_row
+    %w[correction.rb runtime.rb effective_state.rb].each do |file|
+      code = File.read(File.expand_path("../lib/omos/#{file}", __dir__))
+                 .lines.reject { |l| l.strip.start_with?("#") }.join
+      refute_match(/DELETE\s+FROM\s+memory_rows/i, code,
+                   "#{file} 不得有刪除記憶列的路徑（history_erasure 是 forbidden）")
+    end
+  end
+
+  # AMEND 與 INVALIDATE 不得帶 new_record_ref。
+  def test_only_supersede_carries_a_new_record_ref
+    with_memory do |rt, _path, record, evidence|
+      %w[AMEND INVALIDATE].each do |kind|
+        _p, _v, out = correct!(rt, record["record_id"], evidence, kind: kind,
+                                                                  answer: "好 #{kind}")
+        refute out[:receipt].key?("new_record_ref"),
+               "#{kind} 不得帶 new_record_ref"
+      end
+    end
+  end
+
+  def recall_request
+    { "intent" => "WAL 備份",
+      "requester_identity" => { "employee_owner_ref" => OWNER, "tenant_id" => TENANT },
+      "requester_scope" => "EMPLOYEE_PRIVATE",
+      "ownership_mode" => "EMPLOYEE_OWNED",
+      "visibility_scope" => "EMPLOYEE_PRIVATE",
+      "context_budget" => 4000 }
+  end
+end

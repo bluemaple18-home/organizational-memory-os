@@ -308,7 +308,27 @@ assert(sorted_set(row_identity_fields.keys) == sorted_set(id_templates.keys),
 row_identity_fields.each do |kind, field|
   kind_def = resources[kind]
   assert(kind_def.is_a?(Hash), "row_contract.identity_fields 指名的 #{kind} 必須有 resource 契約", failures)
-  required = kind_def.is_a?(Hash) ? (kind_def["required_fields"] || []) : []
+  # 有些 resource 的必填清單是**指向別處**的（`required_fields_ref`），
+  # 因為那份清單的主人在另一個 contract 區塊——更正流程的兩個 resource 就是
+  # 這樣（欄位由 `correction_flow.contract.*` 定義）。
+  #
+  # 這裡跟 `personal_memory_resource_evaluator` 用**同一條解析**，而不是放寬
+  # 判準：這條斷言的意圖是「identity 欄位必須在真正的必填清單裡」，
+  # 清單放在哪裡不影響那個意圖。解析不到就當成空清單，於是下面兩條照樣失敗
+  # ——不得因為「ref 看不懂」而靜默放過。
+  required = if kind_def.is_a?(Hash)
+               direct = kind_def["required_fields"]
+               if direct.is_a?(Array)
+                 direct
+               else
+                 ref = kind_def["required_fields_ref"].to_s
+                 resolved = ref.empty? ? nil :
+                   ref.split(".").reduce(spec) { |node, key| node.is_a?(Hash) ? node[key] : nil }
+                 resolved.is_a?(Array) ? resolved : []
+               end
+             else
+               []
+             end
   assert(required.include?(field),
          "#{kind} 的 identity 欄位 #{field} 必須本來就在它的 required_fields 裡（本片不另立欄位）", failures)
   assert(required.size > 1,

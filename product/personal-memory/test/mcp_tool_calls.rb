@@ -19,6 +19,7 @@
 # 回傳解析得開。
 
 require "json"
+require "sqlite3"
 require "tmpdir"
 require "fileutils"
 require "open3"
@@ -249,6 +250,85 @@ class MCPToolCallsTest < Minitest::Test
     end
   end
 
+  # --- 更正四支（SSP-293）-----------------------------------------------
+  #
+  # 與升格那四支同一個理由：`surface_coverage` 要求每一支都被**真的呼叫**過，
+  # 否則「工具存在但參數讀錯」會全綠通過（召回卡的 P1-1 就是那樣）。
+
+  def test_the_correction_tools_run_end_to_end_through_mcp
+    with_mcp do |client, store, dir, home|
+      cand = seed_candidate(store, home)
+
+      # 先升格成記憶，才有東西可以更正。
+      _r1, receipt = client.call_tool("personal_memory_verify", { "candidate_ref" => cand })
+      _r2, asked = client.call_tool(
+        "personal_memory_acceptance_question",
+        { "candidate_ref" => cand, "verification_receipt_ref" => receipt["receipt_id"] }
+      )
+      _r3, promoted = client.call_tool(
+        "personal_memory_accept",
+        { "candidate_ref" => cand, "verification_receipt_ref" => receipt["receipt_id"],
+          "question" => asked["question"], "answer" => "好", "decision" => "ACCEPTED" }
+      )
+      record_ref = promoted["record_id"]
+      refute_nil record_ref, "前置條件：要先有一筆記憶"
+
+      evidence = JSON.parse(File.read(
+        Dir.glob(File.join(File.dirname(store), "evidence", "*", "envelope.json")).first
+      ))["evidence_ref"]
+
+      _r4, proposal = client.call_tool(
+        "personal_memory_propose_correction",
+        { "target_record_ref" => record_ref, "correction_kind" => "INVALIDATE",
+          "evidence_refs" => [evidence] }
+      )
+      refute_equal "REJECTED", proposal["status"], proposal.inspect[0, 160]
+      refute_nil proposal["proposal_id"]
+
+      _r5, verified = client.call_tool(
+        "personal_memory_verify_correction", { "proposal_ref" => proposal["proposal_id"] }
+      )
+      assert_equal "PASS", verified["verification_status"], verified.inspect[0, 160]
+
+      _r6, question = client.call_tool(
+        "personal_memory_correction_question",
+        { "proposal_ref" => proposal["proposal_id"],
+          "verification_receipt_ref" => verified["receipt_id"] }
+      )
+      assert_includes question["question"], proposal["proposal_id"],
+                      "問句必須指名這一次更正"
+
+      _r7, applied = client.call_tool(
+        "personal_memory_apply_correction",
+        { "proposal_ref" => proposal["proposal_id"],
+          "verification_receipt_ref" => verified["receipt_id"],
+          "question" => question["question"], "answer" => "對，記錯了",
+          "decision" => "ACCEPTED" }
+      )
+      refute_equal "REJECTED", applied["status"], applied.inspect[0, 160]
+      assert_equal true, applied["applied"]
+      assert_equal "INVALIDATED", applied["resulting_record_status"]
+      assert_equal record_ref, applied["old_record_ref"],
+                   "舊的 ref 永遠要在——history_erasure 是 forbidden"
+
+      # 作廢之後召回不再回它。
+      _r8, pack = client.call_tool("personal_memory_recall", { "intent" => "WAL 備份" })
+      refute_includes pack["selected_memories"].to_a.map { |m| m["memory_ref"] }, record_ref
+    end
+  end
+
+  # apply_correction 的 schema 一樣不得有 decided_by。
+  def test_apply_correction_does_not_expose_decided_by
+    with_mcp do |client, _store, _dir, _home|
+      tools = client.rpc("tools/list")
+      tool = (tools&.dig("result", "tools") || [])
+             .find { |t| t["name"] == "personal_memory_apply_correction" }
+      refute_nil tool
+      props = tool.dig("inputSchema", "properties") || {}
+      refute props.key?("decided_by"), "decided_by 不得出現在 schema 裡"
+    end
+  end
+
   # accept 的 schema 不得有 decided_by——模型不能把一筆標成 AI 決定的。
   def test_accept_tool_does_not_expose_decided_by
     with_mcp do |client, _store, _dir, _home|
@@ -335,6 +415,54 @@ class CLISurfaceTest < Minitest::Test
       assert st2.success?, miss
       assert_includes miss, "沒有相關的記憶"
       assert_includes miss, "不相關", "零結果必須說明為什麼"
+    end
+  end
+
+  def test_cli_correct_runs_all_four_steps_and_keeps_the_old_row
+    with_seeded do |store, home, cand, dir|
+      verify, = run_cli("promote", "verify", "--store", store, "--candidate", cand, home: home)
+      receipt = verify.lines.find { |l| l.start_with?("receipt ") }.split[1]
+      run_cli("promote", "accept", "--store", store, "--candidate", cand,
+              "--receipt", receipt, "--answer", "好", home: home)
+      read, = run_cli("read", "--store", store, home: home)
+      record = read.lines.find { |l| l.start_with?("PersonalMemoryRecord") }.split[1]
+      refute_nil record, "前置條件：要先有一筆記憶"
+
+      evidence = JSON.parse(File.read(
+        Dir.glob(File.join(File.dirname(store), "evidence", "*", "envelope.json")).first
+      ))["evidence_ref"]
+
+      propose, _e, st = run_cli("correct", "propose", "--store", store, "--record", record,
+                                "--kind", "INVALIDATE", "--evidence", evidence, home: home)
+      assert st.success?, propose
+      proposal = propose.lines.find { |l| l.start_with?("提案 ") }.split[1]
+
+      cv, _e2, st2 = run_cli("correct", "verify", "--store", store,
+                             "--proposal", proposal, home: home)
+      assert st2.success?, cv
+      assert_includes cv, "查核 PASS"
+      cref = cv.lines.find { |l| l.start_with?("receipt ") }.split[1]
+
+      ask, _e3, st3 = run_cli("correct", "ask", "--store", store, "--proposal", proposal,
+                              "--receipt", cref, home: home)
+      assert st3.success?, ask
+      assert_includes ask, "要作廢這筆記憶嗎？"
+
+      apply, _e4, st4 = run_cli("correct", "apply", "--store", store, "--proposal", proposal,
+                                "--receipt", cref, "--answer", "對，記錯了", home: home)
+      assert st4.success?, apply
+      assert_includes apply, "已生效：INVALIDATED"
+      assert_includes apply, "舊的紀錄仍然保留"
+
+      # 舊列仍在資料庫裡——從 SQLite 直接確認，不看 CLI 的輸出。
+      db = SQLite3::Database.new(store, readonly: true)
+      begin
+        assert_equal 1, db.get_first_value(
+          "SELECT COUNT(*) FROM memory_rows WHERE row_id = ?", [record]
+        ), "更正不是刪除"
+      ensure
+        db.close
+      end
     end
   end
 

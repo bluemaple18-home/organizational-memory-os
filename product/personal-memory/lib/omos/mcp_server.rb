@@ -429,8 +429,122 @@ module OMOS
       end
     end
 
+    # --- 改掉記錯的（SSP-293）--------------------------------------------
+    #
+    # 四步，與升格同樣的形狀：提案 → 查核 → 展示並問 → 記下答案。
+    # **一樣不提供一步到底的工具**：中間那一步必須真的回到使用者面前。
+
+    ProposeCorrectionTool = Class.new(MCP::Tool) do
+      tool_name "personal_memory_propose_correction"
+      description "對一筆已收進記憶的東西提出更正。correction_kind 是 " \
+                  "INVALIDATE（記錯了，作廢）／SUPERSEDE（換成新的一筆）／" \
+                  "AMEND（修正）。只是提案，什麼都還沒生效"
+      input_schema(
+        properties: { "target_record_ref" => { type: "string" },
+                      "correction_kind" => { type: "string",
+                                             enum: %w[AMEND INVALIDATE SUPERSEDE] },
+                      "evidence_refs" => { type: "array", items: { type: "string" } } },
+        required: %w[target_record_ref correction_kind evidence_refs]
+      )
+      define_singleton_method(:call) do |target_record_ref: nil, correction_kind: nil,
+                                         evidence_refs: nil, server_context: nil, **|
+        return MCPServer.refuse_no_binding if MCPServer.binding.nil?
+
+        out = MCPServer.runtime.propose_correction!(
+          target_record_ref: target_record_ref, correction_kind: correction_kind,
+          evidence_refs: evidence_refs, surface: MCPServer::SURFACE,
+          binding: MCPServer.binding
+        )
+        MCPServer.reply(JSON.generate(out))
+      rescue Runtime::Rejected => e
+        MCPServer.rejected(e)
+      end
+    end
+
+    VerifyCorrectionTool = Class.new(MCP::Tool) do
+      tool_name "personal_memory_verify_correction"
+      description "查核一份更正提案：證據是否解析得到、target 記憶是否還在。" \
+                  "查的是這次更正，不是原記憶當初的證據"
+      input_schema(
+        properties: { "proposal_ref" => { type: "string" } },
+        required: %w[proposal_ref]
+      )
+      define_singleton_method(:call) do |proposal_ref: nil, server_context: nil, **|
+        return MCPServer.refuse_no_binding if MCPServer.binding.nil?
+
+        MCPServer.reply(JSON.generate(MCPServer.runtime.verify_correction!(
+          proposal_ref: proposal_ref, surface: MCPServer::SURFACE,
+          binding: MCPServer.binding
+        )))
+      rescue Runtime::Rejected => e
+        MCPServer.rejected(e)
+      end
+    end
+
+    CorrectionQuestionTool = Class.new(MCP::Tool) do
+      tool_name "personal_memory_correction_question"
+      description "取得要問使用者的那句話與目前的內容。查核沒 PASS 時拒絕"
+      input_schema(
+        properties: { "proposal_ref" => { type: "string" },
+                      "verification_receipt_ref" => { type: "string" } },
+        required: %w[proposal_ref verification_receipt_ref]
+      )
+      define_singleton_method(:call) do |proposal_ref: nil, verification_receipt_ref: nil,
+                                         server_context: nil, **|
+        return MCPServer.refuse_no_binding if MCPServer.binding.nil?
+
+        MCPServer.reply(JSON.generate(MCPServer.runtime.correction_question(
+          proposal_ref: proposal_ref, verification_receipt_ref: verification_receipt_ref,
+          surface: MCPServer::SURFACE, binding: MCPServer.binding
+        )))
+      rescue Runtime::Rejected => e
+        MCPServer.rejected(e)
+      end
+    end
+
+    ApplyCorrectionTool = Class.new(MCP::Tool) do
+      tool_name "personal_memory_apply_correction"
+      description "記下使用者對這次更正的明確答覆。只有 ACCEPTED 會生效；" \
+                  "舊的紀錄永遠留著，不會被刪掉或改寫"
+      input_schema(
+        properties: { "proposal_ref" => { type: "string" },
+                      "verification_receipt_ref" => { type: "string" },
+                      "question" => { type: "string" },
+                      "answer" => { type: "string" },
+                      "decision" => { type: "string", enum: %w[ACCEPTED DECLINED] },
+                      "new_record_ref" => { type: "string" } },
+        required: %w[proposal_ref verification_receipt_ref question answer decision]
+      )
+      define_singleton_method(:call) do |proposal_ref: nil, verification_receipt_ref: nil,
+                                         question: nil, answer: nil, decision: nil,
+                                         new_record_ref: nil, server_context: nil, **|
+        return MCPServer.refuse_no_binding if MCPServer.binding.nil?
+
+        # `decided_by` 由 server 填 USER，schema 裡沒有這個欄位——
+        # 與升格的 accept 同一條。
+        out = MCPServer.runtime.apply_correction!(
+          proposal_ref: proposal_ref, verification_receipt_ref: verification_receipt_ref,
+          consent: { "decision" => decision, "decided_by" => Acceptance::DECIDED_BY,
+                     "question" => question, "answer" => answer },
+          new_record_ref: new_record_ref,
+          surface: MCPServer::SURFACE, binding: MCPServer.binding
+        )
+        MCPServer.reply(JSON.generate({
+          "decision" => out[:acceptance]["decision"],
+          "applied" => !out[:receipt].nil?,
+          "supersession_receipt_ref" => out[:receipt] && out[:receipt]["receipt_id"],
+          "resulting_record_status" => out[:receipt] && out[:receipt]["resulting_record_status"],
+          "old_record_ref" => out[:receipt] && out[:receipt]["old_record_ref"]
+        }))
+      rescue Runtime::Rejected => e
+        MCPServer.rejected(e)
+      end
+    end
+
     TOOLS = [ReadTool, WriteTool, CloseoutTool, CaptureTool, RecallTool,
-             VerifyTool, AcceptanceQuestionTool, AcceptTool].freeze
+             VerifyTool, AcceptanceQuestionTool, AcceptTool,
+             ProposeCorrectionTool, VerifyCorrectionTool,
+             CorrectionQuestionTool, ApplyCorrectionTool].freeze
 
     # install receipt 的 personal_identity。**模型不經手**：它讀不到這個檔案，
     # 也沒有欄位可以填（ReadTool 的 schema 是空的）。

@@ -23,6 +23,7 @@ require_relative "acceptance"
 # （MCP／CLI 載入鏈）會 NameError 崩潰的問題。又是一次「測試替產品補了依賴」。
 require_relative "review_queue"
 require_relative "recall"
+require_relative "correction"
 require_relative "store"
 
 module OMOS
@@ -243,6 +244,10 @@ module OMOS
       # 教訓與 A1/A2 當年同一條：**斷言要走正式入口**，否則擋的是測試自己
       # 捏的那條路，不是產品的那條。
       reject_caller_issued_acceptance! if kind == Acceptance::KIND
+      # 同一條理由：`resulting_record_status` 由 correction_kind 依契約映射，
+      # 而那條一致性是 prose 規則——若讓 receipt 走 public generic write，
+      # 呼叫端可以寫一張「AMEND 卻宣稱 INVALIDATED」的 receipt。
+      reject_caller_issued_supersession! if kind == Correction::RECEIPT_KIND
       authorize!(surface, binding)
 
       insert_row!(kind: kind, resource: resource, idempotency_key: idempotency_key,
@@ -475,6 +480,23 @@ module OMOS
         end
 
         [true, "evidence 與 source anchor 解析到同一份 envelope（profile #{profile}）"]
+      end
+    end
+
+    # 更正證據用的 resolver。
+    #
+    # **刻意與 `evidence_resolver` 分開，不用「key 在不在」隱式切換模式。**
+    # support link 的那支要求 evidence 與 anchor 指向同一份 envelope；
+    # 更正證據只是一個 evidence ref，沒有 anchor 宣稱可以交叉比對，
+    # 所以解析的定義不同。用同一支再靠參數形狀分流，下一個讀的人會以為
+    # 更正也驗了 anchor——而它沒有。
+    def evidence_only_resolver
+      lambda do |input|
+        ref = input.is_a?(Hash) ? input["evidence_ref"] : input
+        return [false, "evidence_ref 缺"] unless ref.is_a?(String) && !ref.empty?
+
+        envelope_for(ref).nil? ? [false, "找不到對應的 evidence envelope"]
+                              : [true, "evidence envelope 解析到"]
       end
     end
 
@@ -759,6 +781,239 @@ module OMOS
           "effective_from" => candidate.dig("validity_interval", "effective_from") || created
         },
         "record_status" => "ACTIVE" }
+    end
+
+    # --- 改掉記錯的（SSP-293 correction_flow）-----------------------------
+
+    CORRECTION_PROPOSAL_INVALID = "PMR_CORRECTION_PROPOSAL_INVALID"
+    CORRECTION_PROPOSAL_UNKNOWN = "PMR_CORRECTION_PROPOSAL_UNKNOWN"
+    CORRECTION_CALLER_ISSUED = "PMR_SUPERSESSION_RECEIPT_CALLER_ISSUED"
+    CORRECTION_NOT_ACCEPTED = "PMR_CORRECTION_NOT_ACCEPTED"
+
+    def reject_caller_issued_supersession!
+      raise Rejected.new(CORRECTION_CALLER_ISSUED,
+                         "MemorySupersessionReceipt 只能由 Runtime 的更正路徑發行；" \
+                         "resulting_record_status 由 correction_kind 依契約映射，" \
+                         "不得由呼叫端提供")
+    end
+
+    # 第一步：提出更正。**只是提案，什麼都還沒生效。**
+    def propose_correction!(target_record_ref:, correction_kind:, evidence_refs:,
+                            surface:, binding: nil)
+      authorize!(surface, binding)
+      rows = read_rows(surface: surface, binding: binding)
+      target = rows.find { |r| r[:row_id] == target_record_ref && r[:kind] == RECORD_KIND }
+      raise Rejected.new("PMR_CORRECTION_TARGET_UNKNOWN", target_record_ref.to_s) if target.nil?
+
+      record = target[:resource]
+      created = now
+      proposal = {
+        "proposal_id" => EvidenceSnapshot.correction_proposal_ref(
+          EvidenceSnapshot.digest_of(JSON.generate(
+            [target_record_ref, correction_kind, Array(evidence_refs).sort]
+          ))
+        ),
+        "tenant_id" => record["tenant_id"],
+        "employee_owner_ref" => record["employee_owner_ref"],
+        "target_record_ref" => target_record_ref,
+        "correction_kind" => correction_kind,
+        "correction_evidence_refs" => Array(evidence_refs),
+        "proposed_by" => record["employee_owner_ref"],
+        "chronology" => { "created_at" => created }
+      }
+
+      problem = Correction.proposal_problem(proposal, rows: rows)
+      raise Rejected.new(CORRECTION_PROPOSAL_INVALID, problem) unless problem.nil?
+
+      # 同樣的提案重放是 idempotent（內容位址）。
+      existing = rows.find { |r| r[:row_id] == proposal["proposal_id"] }
+      return existing[:resource] unless existing.nil?
+
+      insert_row!(kind: Correction::PROPOSAL_KIND, resource: proposal,
+                  idempotency_key: "correction:#{proposal["proposal_id"]}",
+                  surface: surface, binding: binding)
+      proposal
+    end
+
+    # 更正自己的查核。
+    #
+    # `correction_flow.steps` 是 CORRECTION_PROPOSAL → **VERIFY** → ACCEPT，
+    # 所以查的是提案與它的證據，subject 是提案本身（契約的
+    # `VerificationReceipt.subject_allowed_kinds` 把這兩種 subject 封閉列出）。
+    #
+    # 一開始我想重用「原本那筆 candidate 的查核憑證」，但那張 receipt 的
+    # subject 是 candidate，拿來當更正的依據會被 evaluator 判成重放——
+    # **那個拒絕是對的**：更正有沒有證據，與原記憶當初有沒有證據是兩件事。
+    def verify_correction!(proposal_ref:, surface:, binding: nil)
+      authorize!(surface, binding)
+      rows = read_rows(surface: surface, binding: binding)
+      proposal = correction_proposal!(rows, proposal_ref)
+
+      checks = Verification.run_correction_checks(
+        proposal: proposal, rows: rows, resolver: evidence_only_resolver
+      )
+      receipt_id = EvidenceSnapshot.verification_receipt_ref(
+        EvidenceSnapshot.digest_of(JSON.generate([proposal_ref, deep_sort(checks)]))
+      )
+      existing = rows.find { |r| r[:row_id] == receipt_id && r[:kind] == Verification::KIND }
+      return existing[:resource] unless existing.nil?
+
+      receipt = {
+        "receipt_id" => receipt_id,
+        "tenant_id" => proposal["tenant_id"],
+        "employee_owner_ref" => proposal["employee_owner_ref"],
+        "subject_candidate_ref" => proposal["proposal_id"],
+        "verification_status" => Verification.status_for(checks),
+        "checks" => checks,
+        "issued_by" => SURFACES.fetch(surface, surface.to_s),
+        "issued_at" => now
+      }
+      problem = Verification.receipt_problem(receipt)
+      raise Rejected.new(RECEIPT_SELF_INCONSISTENT, problem) unless problem.nil?
+
+      insert_row!(kind: Verification::KIND, resource: receipt,
+                  idempotency_key: "verify:#{receipt_id}",
+                  surface: surface, binding: binding)
+      receipt
+    end
+
+    # 第二步：要問使用者的那句話。**查核沒 PASS 就不該問。**
+    #
+    # 更正走的是**同一套**查核與確認（契約的 gate 就是那兩個 ref），
+    # 所以這裡重用 `verify_candidate!` 的那條路——不另造第二套。
+    # 查核的對象是**提案的 target record 當初那筆 candidate**，因為證據鏈
+    # 掛在 candidate 上；record 自己沒有 support link 以外的可查核物。
+    def correction_question(proposal_ref:, verification_receipt_ref:, surface:, binding: nil)
+      rows = read_rows(surface: surface, binding: binding)
+      proposal = correction_proposal!(rows, proposal_ref)
+      record = rows.find { |r| r[:row_id] == proposal["target_record_ref"] }[:resource]
+      receipt = rows.find do |r|
+        r[:row_id] == verification_receipt_ref && r[:kind] == Verification::KIND
+      end
+      raise Rejected.new("PMR_VERIFICATION_RECEIPT_UNKNOWN", verification_receipt_ref.to_s) if receipt.nil?
+
+      unless receipt[:resource]["verification_status"] == Correction.gate.fetch("verification_status_must_be")
+        raise Rejected.new("PMR_VERIFICATION_NOT_PASSED",
+                           "查核結果是 #{receipt[:resource]["verification_status"]}，" \
+                           "不得請使用者確認更正")
+      end
+
+      question = Correction.question_for(proposal, record)
+      journal(surface, ACCEPTANCE_REQUESTED, Contract.requested_path, binding,
+              { "subject_candidate_ref" => proposal["proposal_id"],
+                "verification_receipt_ref" => verification_receipt_ref,
+                "question" => question })
+
+      { "question" => question,
+        "proposal_ref" => proposal["proposal_id"],
+        "correction_kind" => proposal["correction_kind"],
+        "target_record_ref" => proposal["target_record_ref"],
+        "verification_receipt_ref" => verification_receipt_ref,
+        "current_content" => record.dig("content", "statement_or_structured_content"),
+        "evidence_refs" => proposal["correction_evidence_refs"] }
+    end
+
+    # 第三步：使用者明確同意之後，更正才生效。
+    #
+    # **舊記錄那一列完全不動**（`in_place_record_overwrite` 是 forbidden，
+    # 而 store 也用 trigger 擋著）。生效的方式是發一張 supersession receipt，
+    # 現況由 `EffectiveState.for_record` 推導。
+    def apply_correction!(proposal_ref:, verification_receipt_ref:, consent:,
+                          new_record_ref: nil, surface:, binding: nil)
+      authorize!(surface, binding)
+      rows = read_rows(surface: surface, binding: binding)
+      proposal = correction_proposal!(rows, proposal_ref)
+
+      # 確認走同一套 `Acceptance`，但 subject 是提案本身。
+      problem = Acceptance.problem(consent,
+                                   candidate: { "candidate_id" => proposal["proposal_id"] })
+      raise Rejected.new(CORRECTION_NOT_ACCEPTED, problem) unless problem.nil?
+
+      acceptance_request!(candidate: { "candidate_id" => proposal["proposal_id"] },
+                          verification: { "receipt_id" => verification_receipt_ref },
+                          question: consent["question"])
+
+      acceptance = correction_acceptance!(proposal: proposal, consent: consent,
+                                          verification_receipt_ref: verification_receipt_ref,
+                                          surface: surface, binding: binding)
+      # 拒絕也留痕，但不生效——與升格同一條原則。
+      return { acceptance: acceptance, receipt: nil } unless Acceptance.accepted?(consent)
+
+      receipt = build_supersession(proposal: proposal, acceptance: acceptance,
+                                   verification_receipt_ref: verification_receipt_ref,
+                                   new_record_ref: new_record_ref)
+      self_check = Correction.receipt_problem(receipt, proposal: proposal)
+      raise Rejected.new("PMR_SUPERSESSION_RECEIPT_SELF_INCONSISTENT", self_check) unless self_check.nil?
+
+      prepared = [prepare_row!(kind: Correction::RECEIPT_KIND, resource: receipt,
+                               idempotency_key: "supersede:#{receipt["receipt_id"]}")]
+      commit_prepared!(prepared, surface: surface, binding: binding)
+      { acceptance: acceptance, receipt: receipt }
+    end
+
+    private def correction_proposal!(rows, ref)
+      row = rows.find { |r| r[:row_id] == ref && r[:kind] == Correction::PROPOSAL_KIND }
+      raise Rejected.new(CORRECTION_PROPOSAL_UNKNOWN, ref.to_s) if row.nil?
+
+      row[:resource]
+    end
+
+    # 更正的確認紀錄：重用 AcceptanceReceipt，subject 是提案。
+    private def correction_acceptance!(proposal:, consent:, verification_receipt_ref:,
+                                       surface:, binding:)
+      ref = EvidenceSnapshot.acceptance_receipt_ref(
+        EvidenceSnapshot.digest_of(JSON.generate(
+          [proposal["proposal_id"], verification_receipt_ref,
+           consent["decision"], consent["answer"]]
+        ))
+      )
+      rows = read_rows(surface: surface, binding: binding)
+      prior = rows.find { |r| r[:row_id] == ref && r[:kind] == Acceptance::KIND }
+      return prior[:resource] unless prior.nil?
+
+      acceptance = {
+        "acceptance_ref" => ref,
+        "tenant_id" => proposal["tenant_id"],
+        "employee_owner_ref" => proposal["employee_owner_ref"],
+        "subject_candidate_ref" => proposal["proposal_id"],
+        "verification_receipt_ref" => verification_receipt_ref,
+        "question" => consent["question"],
+        "answer" => consent["answer"],
+        "decided_by" => Acceptance::DECIDED_BY,
+        "decision" => consent["decision"],
+        "issued_by" => SURFACES.fetch(surface, surface.to_s),
+        "issued_at" => now
+      }
+      insert_row!(kind: Acceptance::KIND, resource: acceptance,
+                  idempotency_key: "accept:#{ref}", surface: surface, binding: binding)
+      acceptance
+    end
+
+    private def build_supersession(proposal:, acceptance:, verification_receipt_ref:,
+                                   new_record_ref:)
+      kind = proposal["correction_kind"]
+      receipt = {
+        "receipt_id" => EvidenceSnapshot.supersession_receipt_ref(
+          EvidenceSnapshot.digest_of(JSON.generate(
+            [proposal["proposal_id"], acceptance["acceptance_ref"], new_record_ref]
+          ))
+        ),
+        "tenant_id" => proposal["tenant_id"],
+        "employee_owner_ref" => proposal["employee_owner_ref"],
+        "origin_proposal_ref" => proposal["proposal_id"],
+        "target_record_ref" => proposal["target_record_ref"],
+        "correction_kind" => kind,
+        # **永遠保有 old_record_ref** ——那是 history_erasure 的反證。
+        "old_record_ref" => proposal["target_record_ref"],
+        # 狀態由 correction_kind 依契約映射，不收呼叫端的值。
+        "resulting_record_status" => Correction.status_for(kind),
+        "verification_status" => Correction.gate.fetch("verification_status_must_be"),
+        "verification_receipt_ref" => verification_receipt_ref,
+        "personal_acceptance_ref" => acceptance["acceptance_ref"],
+        "chronology" => { "created_at" => now }
+      }
+      receipt["new_record_ref"] = new_record_ref if Correction.requires_new_record?(kind)
+      receipt
     end
 
     # --- 召回（SSP-292）--------------------------------------------------

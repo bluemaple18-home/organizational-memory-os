@@ -1,6 +1,6 @@
 ---
 id: PERSONAL-CORRECTION-20261006
-status: OPEN
+status: DONE（2026-10-06；待 review）
 type: implementation
 lane: single（CC 做全部，GPT review）
 traces: SSP-293（ACCEPTED_GO_20260909）、correction_flow、core_invariant

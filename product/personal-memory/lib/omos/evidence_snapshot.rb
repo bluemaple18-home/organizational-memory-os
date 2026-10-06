@@ -241,5 +241,11 @@ module OMOS
 
     def record_ref(digest) =
       "urn:omos:personal-memory:record:#{deterministic_uuid(digest, "record")}"
+
+    def correction_proposal_ref(digest) =
+      "urn:omos:personal-memory:correction-proposal:#{deterministic_uuid(digest, "correction-proposal")}"
+
+    def supersession_receipt_ref(digest) =
+      "urn:omos:personal-memory:supersession-receipt:#{deterministic_uuid(digest, "supersession-receipt")}"
   end
 end
