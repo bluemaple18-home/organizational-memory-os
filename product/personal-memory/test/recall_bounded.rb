@@ -9,6 +9,7 @@ $LOAD_PATH.unshift(File.expand_path("../lib", __dir__))
 require "minitest/autorun"
 require "tmpdir"
 require "json"
+require "sqlite3"
 require "omos/runtime"
 require "omos/inbox"
 require "omos/review_queue"
@@ -51,8 +52,10 @@ class RecallBoundedTest < Minitest::Test
                          surface: S)
   end
 
-  def recall(rt, intent, **over)
-    rt.recall(request: BASE.merge("intent" => intent).merge(over), surface: S)
+  def recall(rt, intent, now: nil, **over)
+    args = { request: BASE.merge("intent" => intent).merge(over), surface: S }
+    args[:now] = now unless now.nil?
+    rt.recall(**args)
   end
 
   # --- 最重要的一條：不得退化成「回傳全部」 -----------------------------
@@ -420,25 +423,129 @@ class RecallBoundedTest < Minitest::Test
     end
   end
 
-  # ③ stale notice 原本沒有「byte trimming 之後只依最終 selected 判定」的反證。
+  # ③ stale notice 必須在 byte trimming **之後**依最終 selected 判定。
+  #
+  # review 第 4 輪 P2：我上一版這條測試裡**一筆 stale 都沒有**（Inbox 造的
+  # Candidate 沒有 review_due_at，所以 stale? 永遠 false），於是舊的
+  # 「裁切前算 stale」放回去也會通過——那條測試證明不了它宣稱的事。
+  #
+  # 現在照 reviewer 指定的四個條件安排：真的有一筆 stale、它排在尾端、
+  # 裁切確實移除它、最終沒有 stale 也沒有 STALE_PRESENT。
   def test_the_stale_notice_is_recomputed_after_byte_trimming
     with_store do |rt, path, dir|
-      20.times do |i|
+      intent = "知識 備份"
+      # 要 19 筆才湊得到 64 KB：Inbox 的 EXCERPT_LIMIT=800 會把每筆內容截到
+      # 八百字（約 2.4 KB），所以少數幾筆根本觸發不了位元組裁切——我上一版
+      # 只放 3 筆，前置條件因此直接失敗，等於那條測試從頭就測不到東西。
+      19.times do |i|
+        src = File.join(dir, "head#{i}.md")
+        File.write(src, "# 知識 #{i}\n\n知識 備份 #{"知識備份" * 400}\n")
+        OMOS::Inbox.import(rt, path, src, memory_kind: "DECISION",
+                                          owner_ref: OWNER, tenant_id: TENANT, surface: S)
+      end
+      # 只命中「知識」的排後面，並讓它成為唯一的 stale。
+      tail_src = File.join(dir, "tail.md")
+      File.write(tail_src, "# 知識\n\n#{"知識" * 400}\n")
+      OMOS::Inbox.import(rt, path, tail_src, memory_kind: "DECISION",
+                                             owner_ref: OWNER, tenant_id: TENANT, surface: S)
+      tail_ref = rt.read_rows(surface: S)
+                   .select { |r| r[:kind] == "PersonalMemoryCandidate" }
+                   .find { |r| !r[:resource].dig("content", "statement_or_structured_content")
+                                            .include?("備份") }[:row_id]
+      refute_nil tail_ref
+      stale_ref = promote!(rt, tail_ref)
+
+      pack = recall(rt, intent, now: LATER,
+                    "context_budget" => OMOS::Recall::MAX_CONTEXT_BUDGET)
+
+      assert_operator pack["budget_usage"]["omitted_by_reason"]["pack_bytes"], :>, 0,
+                      "① 必須真的觸發位元組裁切"
+      refute_includes pack["selected_memories"].map { |m| m["memory_ref"] }, stale_ref,
+                      "② 那筆 stale 必須正好是被裁掉的"
+      assert_equal 0, pack["selected_memories"].count { |m| m["stale"] },
+                   "③ 最終 selected 不該還有 stale"
+      refute_includes pack["omitted_or_gap_notice"].map { |n| n["reason"] },
+                      OMOS::Recall::STALE_PRESENT,
+                      "④ 裁掉唯一的 stale 之後不得仍宣稱有 stale"
+    end
+  end
+
+  # 反向：stale 那筆**留在** selected 裡時 notice 必須出現。
+  # 少了這條，「永遠不報 stale」也會讓上面那條綠。
+  def test_a_stale_memory_that_survives_trimming_does_produce_the_notice
+    with_store do |rt, path, dir|
+      cand = seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份。\n").first
+      promote!(rt, cand)
+
+      pack = recall(rt, "WAL", now: LATER)
+      assert_equal 1, pack["selected_memories"].count { |m| m["stale"] },
+                   "前置條件：那筆 stale 必須留在 selected 裡"
+      assert_includes pack["omitted_or_gap_notice"].map { |n| n["reason"] },
+                      OMOS::Recall::STALE_PRESENT
+    end
+  end
+
+  # 把一筆 candidate 升格成 Record，回傳它的 record_id。
+  #
+  # **stale 不是靠改列造出來的。** 只有 Record 帶 governance.review_due_at，
+  # materializer 一律填成下一個週期的 anchor（未來）；而 store 用 trigger
+  # 擋住就地改列（`in_place_record_overwrite`，我試過，直接 ConstraintException）。
+  # 所以「複查期限已過」只能**把時鐘往前推**——那也是真實世界產生它的方式。
+  #
+  # Candidate 沒有那個欄位，所以不論時鐘推到哪裡都不會 stale。這個差異正好
+  # 讓「只有一筆 stale」可以被安排出來。
+  def promote!(rt, candidate_ref)
+    receipt = rt.verify_candidate!(candidate_ref: candidate_ref, surface: S)
+    asked = rt.acceptance_question(candidate_ref: candidate_ref,
+                                   verification_receipt_ref: receipt["receipt_id"], surface: S)
+    rt.accept_candidate!(
+      candidate_ref: candidate_ref, verification_receipt_ref: receipt["receipt_id"],
+      consent: { "decision" => "ACCEPTED", "decided_by" => "USER",
+                 "question" => asked["question"], "answer" => "好" }, surface: S
+    )[:record]["record_id"]
+  end
+
+  # 一年後——所有 Record 的複查期限都過了，Candidate 仍然不會 stale。
+  LATER = Time.utc(2027, 10, 6)
+
+  # --- pack_bytes 必須等於最終 JSON 大小（review 第 4 輪 P1）-------------
+
+  def test_the_reported_pack_bytes_equals_the_real_serialized_size
+    with_store do |rt, path, dir|
+      # 大小要跨過四位數邊界：`"null"` 剛好四字元，與四位數同寬，所以用
+      # 兩千多 bytes 的 pack 去驗**看不出差異**——我第一版就是這樣漏掉的。
+      12.times do |i|
         src = File.join(dir, "m#{i}.md")
-        File.write(src, "# 知識 #{i}\n\n#{"知識" * 500}\n")
+        File.write(src, "# 知識 #{i}\n\n#{"知識" * 900}\n")
         OMOS::Inbox.import(rt, path, src, memory_kind: "DECISION",
                                           owner_ref: OWNER, tenant_id: TENANT, surface: S)
       end
       pack = recall(rt, "知識", "context_budget" => OMOS::Recall::MAX_CONTEXT_BUDGET)
+      actual = JSON.generate(pack).bytesize
 
-      # 前置條件：這個案例必須真的有被裁掉，否則它證明不了「裁切後重算」。
-      assert_operator pack["budget_usage"]["omitted_by_reason"]["pack_bytes"], :>, 0,
-                      "這個案例必須觸發位元組裁切"
+      assert_operator actual, :>=, 10_000,
+                      "前置條件：pack 必須超過四位數，否則這條測不出差異"
+      assert_equal actual, pack.dig("budget_usage", "pack_bytes"),
+                   "回報的大小必須等於最終 JSON 的實際大小"
+      assert_operator actual, :<=, OMOS::Recall::MAX_PACK_BYTES
+    end
+  end
 
-      stale_in_selected = pack["selected_memories"].count { |m| m["stale"] }
-      has_notice = pack["omitted_or_gap_notice"].any? { |n| n["reason"] == OMOS::Recall::STALE_PRESENT }
-      assert_equal stale_in_selected.positive?, has_notice,
-                   "STALE_PRESENT 必須與最終 selected 一致——裁切前算的會說錯"
+  # 兩條不變式用幾種形狀各驗一次。
+  def test_every_pack_reports_its_own_true_size_and_stays_under_the_limit
+    with_store do |rt, path, dir|
+      [1, 5, 25].each do |n|
+        n.times do |i|
+          src = File.join(dir, "x#{n}-#{i}.md")
+          File.write(src, "# 知識 #{n}-#{i}\n\n#{"知識" * 300}\n")
+          OMOS::Inbox.import(rt, path, src, memory_kind: "DECISION",
+                                            owner_ref: OWNER, tenant_id: TENANT, surface: S)
+        end
+        pack = recall(rt, "知識", "context_budget" => OMOS::Recall::MAX_CONTEXT_BUDGET)
+        actual = JSON.generate(pack).bytesize
+        assert_equal actual, pack.dig("budget_usage", "pack_bytes"), "n=#{n}"
+        assert_operator actual, :<=, OMOS::Recall::MAX_PACK_BYTES, "n=#{n}"
+      end
     end
   end
 

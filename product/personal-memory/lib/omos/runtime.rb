@@ -773,12 +773,16 @@ module OMOS
     # 注意這支**不新增讀取權限**：它走的是既有的 `read_rows`（因此有
     # `STORE_READ` 留痕），然後在那批列上做權限決定與有界選取。它的價值是
     # **收窄**，不是打開——取代「撈全部再讓模型自己挑」那條契約禁止的形狀。
-    def recall(request:, surface:, binding: nil)
+    # `now` 可注入，與 `ReviewQueue.due` ／ `ReviewLedger.build_done` 同一慣例。
+    # 「複查期限已過」只有時間會產生，而 store 用 trigger 擋住就地改列
+    # （`in_place_record_overwrite`），所以測試無法偽造一筆過期的 Record——
+    # 只能把時鐘往前推。產品呼叫端一律不傳，拿到真實時間。
+    def recall(request:, surface:, binding: nil, now: Time.now.utc)
       problem = Recall.request_problem(request)
       raise Rejected.new(RECALL_REQUEST_INVALID, problem) unless problem.nil?
 
       rows = read_rows(surface: surface, binding: binding)
-      Recall.build_pack(request: request, rows: rows, now: Time.now.utc,
+      Recall.build_pack(request: request, rows: rows, now: now,
                         required_fields: Contract.recall_pack_required_fields)
     end
 

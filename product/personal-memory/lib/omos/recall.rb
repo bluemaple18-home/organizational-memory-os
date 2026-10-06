@@ -279,8 +279,13 @@ module OMOS
         pack = assemble_pack(request_ref: request_ref, decision: decision, covered: covered,
                              selected: selected, budget: budget, used: used,
                              omitted: omitted, not_applicable: not_applicable, now: now)
-        bytes = JSON.generate(pack).bytesize
-        pack["budget_usage"]["pack_bytes"] = bytes
+        # **`pack_bytes` 自己也算進大小。**
+        #
+        # review 第 4 輪 P1：上一版先在 `pack_bytes` 還是 `null` 時量測、
+        # 再把數字填進去——填完 JSON 就變大了，卻不再重量。精準構造可得到
+        # `reported=64000, actual=64001`，同時破壞兩件事：64000 的硬上限被
+        # 超過，而且 `budget_usage.pack_bytes` 不等於實際序列化大小。
+        bytes = settle_pack_bytes!(pack)
         break if bytes <= MAX_PACK_BYTES || selected.empty?
 
         dropped = selected.pop
@@ -390,6 +395,26 @@ module OMOS
                             "pack_bytes" => nil,
                             "omitted_by_reason" => omitted.dup,
                             "omitted_for_budget" => omitted.values.sum } }
+    end
+
+    # 把 `pack_bytes` 算到固定點，回傳**與最終 JSON 完全相同**的大小。
+    #
+    # 為什麼會有固定點：填進去的數字位數只會離散地變動，所以一兩輪之後
+    # 「寫進去的值」與「寫進去之後的實際大小」就一致了。跨位數邊界
+    # （例如 9999 → 10000）也只會多一個字元，下一輪就穩定。
+    #
+    # 加迴圈上限是因為「無法收斂」必須 fail loud——靜默回一個不準的數字，
+    # 正是這一輪被退的原因。
+    def settle_pack_bytes!(pack)
+      previous = nil
+      8.times do
+        bytes = JSON.generate(pack).bytesize
+        return bytes if bytes == previous
+
+        pack["budget_usage"]["pack_bytes"] = bytes
+        previous = bytes
+      end
+      raise "pack_bytes 無法收斂到固定點——不得回報一個與實際不符的大小"
     end
 
     def content_of_entry(entry)
