@@ -1,6 +1,6 @@
 ---
 id: PERSONAL-RECALL-BOUNDED-20261005
-status: DONE（2026-10-05；待 review）
+status: DONE（2026-10-06，repair-04 ＋ 測試債取得 GO）
 type: implementation
 lane: A
 mainline: CC
@@ -15,6 +15,27 @@ traces: SSP-292（ACCEPTED_GO_20260909）、recall_context_pack
   並明確標示那些東西「還沒驗證過」。
 - **邊界**：不做向量索引、不做 LLM 呼叫、不做跨人／跨組織搜尋。
 - **驗收**：見下方 Acceptance。
+
+## 狀態
+
+```
+2026-10-05  實作（8afb23c 後重做為單一 commit c3a5d81）
+2026-10-05  第 1 輪 NO_GO：P1×5、P2×3 → repair-01
+2026-10-05  第 2 輪 NO_GO：P1×1（pack 爆量）、P2×1 → repair-02
+2026-10-06  第 3 輪 NO_GO：P1×1（execution log 可偽造）、P2×2 → repair-03
+2026-10-06  第 4 輪 NO_GO：P1×1（pack_bytes 未算自身）、P2×1 → repair-04
+2026-10-06  第 5 輪 **GO**：產品側結案，附一項非阻塞測試債（已於同輪補掉）
+```
+
+四輪 repair 的共同教訓：**我反覆交出「證據弱於宣稱」的東西。**
+斷言可被註解騙、execution log 可被手寫、`pack_bytes` 不等於實際大小、
+為了回答「哪些測試可能假綠」而加的測試自己就是假綠。
+
+產生的兩個結構性防線：
+- `test/surface_coverage.rb`：每一支對外表面都必須被**真的執行過**，
+  且**只有自己 spawn 一條路**（外部紀錄路徑已移除，因為可偽造）
+- 新測試一律帶**前置條件斷言**（「這個案例必須真的觸發 X」），
+  並把其他退出路徑鎖成 0，否則案例會在不該綠時綠
 
 ## 為什麼要做這張（真正的理由）
 

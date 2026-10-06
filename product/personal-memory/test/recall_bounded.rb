@@ -458,10 +458,24 @@ class RecallBoundedTest < Minitest::Test
       pack = recall(rt, intent, now: LATER,
                     "context_budget" => OMOS::Recall::MAX_CONTEXT_BUDGET)
 
-      assert_operator pack["budget_usage"]["omitted_by_reason"]["pack_bytes"], :>, 0,
+      reasons = pack["budget_usage"]["omitted_by_reason"]
+      assert_operator reasons["pack_bytes"], :>, 0,
                       "① 必須真的觸發位元組裁切"
       refute_includes pack["selected_memories"].map { |m| m["memory_ref"] }, stale_ref,
                       "② 那筆 stale 必須正好是被裁掉的"
+
+      # review 第 5 輪 P2：上一版只驗「有裁切」與「stale 不在 selected 裡」，
+      # 所以若那筆 stale 其實是被**相關度過濾**掉的（score 0），這條仍然
+      # 8 assertions 全綠——它就測不到「裁切之後重算」這件事。
+      # reviewer 用變異實際重現了，我也重現了。
+      #
+      # 把其他三條退出路徑全部鎖成 0，stale 離開 selected 的原因就只剩裁切。
+      assert_equal 0, pack["not_applicable_filtered_count"],
+                   "③ 不得有任何筆被當成不相關過濾——否則 stale 可能是這樣消失的"
+      assert_equal 0, reasons["context_budget"],
+                   "③ 不得有任何筆因字元上限被擋"
+      assert_equal 0, reasons["selected_limit"],
+                   "③ 不得有任何筆因筆數上限被擋"
       assert_equal 0, pack["selected_memories"].count { |m| m["stale"] },
                    "③ 最終 selected 不該還有 stale"
       refute_includes pack["omitted_or_gap_notice"].map { |n| n["reason"] },
