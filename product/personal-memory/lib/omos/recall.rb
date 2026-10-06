@@ -248,45 +248,25 @@ module OMOS
       budget = request["context_budget"]
       used = 0
       selected = []
-      omitted_for_budget = 0
-      stale_seen = false
+      # review 第 3 輪 P2：上一版把三種不同的原因都算成
+      # 「因為 context budget 沒放進來」，於是筆數上限擋下的資料被講成字元數
+      # 不夠。原因要分開數、分開講，否則呼叫端會去調錯的旋鈕。
+      omitted = { "context_budget" => 0, "selected_limit" => 0, "pack_bytes" => 0 }
 
       ordered.each do |x|
         res = x[:row][:resource]
         body = content_of(res)
-        # 筆數上限與字元上限都要擋：600 筆兩字內容的字元數只有七千，
-        # 但 metadata 會把 pack 推到幾百 KB。
-        if selected.size >= MAX_SELECTED_MEMORIES || used + body.length > budget
-          omitted_for_budget += 1
+        if selected.size >= MAX_SELECTED_MEMORIES
+          omitted["selected_limit"] += 1
+          next
+        end
+        if used + body.length > budget
+          omitted["context_budget"] += 1
           next
         end
 
         used += body.length
-        stale_seen ||= stale?(res, now)
         selected << entry_for(x[:row], res, x[:score], now, state_index)
-      end
-
-      notices = []
-      if stale_seen
-        notices << { "reason" => STALE_PRESENT,
-                     "detail" => "選中的記憶裡有已過複查期限的，每一筆都帶 freshness 可自行判斷" }
-      end
-      if not_applicable.positive?
-        notices << { "reason" => NOT_APPLICABLE_FILTERED,
-                     "detail" => "#{not_applicable} 筆在權限範圍內但與這次的 intent 不相關" }
-      end
-      if omitted_for_budget.positive?
-        notices << { "reason" => BUDGET_OMITTED,
-                     "detail" => "#{omitted_for_budget} 筆因為 context budget 沒放進來，不是不存在" }
-      end
-
-      # review 的 P2：空 store 時 selected=[] 而 notices 也=[]，不符合卡片 A6
-      # 「零結果有 gap notice」。靜默的空結果與「真的查過但沒有」分不出來，
-      # 那正是 gap notice 存在的理由。
-      if selected.empty? && notices.empty?
-        notices << { "reason" => NOT_APPLICABLE_FILTERED,
-                     "detail" => covered.empty? ? "這個範圍內還沒有任何記憶可以召回" :
-                                 "權限範圍內有 #{covered.size} 筆，但沒有一筆與這次的 intent 相關" }
       end
 
       request_ref = "urn:omos:personal-memory:recall-request:" \
@@ -297,15 +277,15 @@ module OMOS
       pack = nil
       loop do
         pack = assemble_pack(request_ref: request_ref, decision: decision, covered: covered,
-                             selected: selected, notices: notices, budget: budget,
-                             used: used, omitted_for_budget: omitted_for_budget,
-                             not_applicable: not_applicable)
+                             selected: selected, budget: budget, used: used,
+                             omitted: omitted, not_applicable: not_applicable, now: now)
         bytes = JSON.generate(pack).bytesize
+        pack["budget_usage"]["pack_bytes"] = bytes
         break if bytes <= MAX_PACK_BYTES || selected.empty?
 
         dropped = selected.pop
         used -= content_of_entry(dropped).length
-        omitted_for_budget += 1
+        omitted["pack_bytes"] += 1
       end
 
       problem = pack_problem(pack, required_fields)
@@ -321,22 +301,57 @@ module OMOS
     # （否則 `decision_scope_covers_selected` 這條不變式無法被檢查），再補到
     # 上限，並另外給 `permission_decision_covered_count` 說出真正的總數。
     # 這是刻意的表示法選擇，不是漏掉——截斷時會出 notice。
-    def assemble_pack(request_ref:, decision:, covered:, selected:, notices:, budget:,
-                      used:, omitted_for_budget:, not_applicable:)
+    def assemble_pack(request_ref:, decision:, covered:, selected:, budget:, used:,
+                      omitted:, not_applicable:, now:)
       selected_refs = selected.map { |m| m["memory_ref"] }
       emitted_covered = (selected_refs + (covered - selected_refs)).first(MAX_COVERED_REFS_EMITTED)
       covered_truncated = covered.size > emitted_covered.size
 
-      all_notices = notices.dup
-      if omitted_for_budget.positive? && all_notices.none? { |n| n["reason"] == BUDGET_OMITTED }
-        all_notices << { "reason" => BUDGET_OMITTED,
-                         "detail" => "#{omitted_for_budget} 筆因為 context budget 或筆數／" \
-                                     "大小上限沒放進來，不是不存在" }
+      # review 第 3 輪 P2：**notice 一律依最終的 `selected` 重算。**
+      #
+      # 上一版 `stale_seen` 是在裁切之前算的，所以位元組上限把 stale 那筆丟掉
+      # 之後，pack 仍然宣稱「選中的記憶裡有已過複查期限的」——實測
+      # selected_stale=0 卻出 STALE_PRESENT。這支每一輪重組都會被呼叫，
+      # 所以在這裡算就自然跟著最終結果。
+      notices = []
+      if selected.any? { |m| m["stale"] }
+        notices << { "reason" => STALE_PRESENT,
+                     "detail" => "選中的記憶裡有已過複查期限的，每一筆都帶 freshness 可自行判斷" }
+      end
+      if not_applicable.positive?
+        notices << { "reason" => NOT_APPLICABLE_FILTERED,
+                     "detail" => "#{not_applicable} 筆在權限範圍內但與這次的 intent 不相關" }
+      end
+      # 三種原因分開講——呼叫端才知道該調哪個旋鈕，或者根本調不動
+      # （筆數與位元組上限由產品定，呼叫端無法放寬）。
+      if omitted["context_budget"].positive?
+        notices << { "reason" => BUDGET_OMITTED,
+                     "detail" => "#{omitted["context_budget"]} 筆超出你給的 context_budget" \
+                                 "（#{budget} 字元）沒放進來，不是不存在" }
+      end
+      if omitted["selected_limit"].positive?
+        notices << { "reason" => BUDGET_OMITTED,
+                     "detail" => "#{omitted["selected_limit"]} 筆超出單次筆數上限 " \
+                                 "#{MAX_SELECTED_MEMORIES}（產品定，無法放寬）沒放進來" }
+      end
+      if omitted["pack_bytes"].positive?
+        notices << { "reason" => BUDGET_OMITTED,
+                     "detail" => "#{omitted["pack_bytes"]} 筆因為整包超過 " \
+                                 "#{MAX_PACK_BYTES} bytes 被裁掉（產品定，無法放寬）" }
+      end
+      # 零結果也要有 gap notice（卡片 A6）。靜默的空結果與「真的查過但沒有」
+      # 分不出來——那正是 gap notice 存在的理由。放在這裡是因為只有組裝時
+      # 才知道最終 selected 是不是空的。
+      if selected.empty? && notices.empty?
+        notices << { "reason" => NOT_APPLICABLE_FILTERED,
+                     "detail" => covered.empty? ? "這個範圍內還沒有任何記憶可以召回" :
+                                 "權限範圍內有 #{covered.size} 筆，但沒有一筆與這次的 intent 相關" }
       end
       if covered_truncated
-        all_notices << { "reason" => BUDGET_OMITTED,
-                         "detail" => "權限範圍共 #{covered.size} 筆，覆蓋清單只列出 " \
-                                     "#{emitted_covered.size} 筆（含全部被選中的）" }
+        notices << { "reason" => BUDGET_OMITTED,
+                     "detail" => "權限範圍共 #{covered.size} 筆，覆蓋清單只列出 " \
+                                 "#{emitted_covered.size} 筆（上限 #{MAX_COVERED_REFS_EMITTED}，" \
+                                 "含全部被選中的）" }
       end
 
       { "pack_id" => "urn:omos:personal-memory:context-pack:" \
@@ -348,6 +363,11 @@ module OMOS
         "permission_decision_covered_memory_refs" => emitted_covered,
         "permission_decision_covered_count" => covered.size,
         "permission_decision_covered_truncated" => covered_truncated,
+        # review 第 3 輪 Q2：`permission_decision_ref` 是**完整** covered 集合
+        # 的雜湊，所以覆蓋清單被截斷之後**無法只從 pack 重算它**。
+        # 舊的「內容位址可重算驗證」那句宣稱因此不成立，這裡把實際情況寫明：
+        # 要重算需要完整的 covered 集合（未截斷時 pack 裡就有，截斷時沒有）。
+        "permission_decision_ref_recomputable_from_pack" => !covered_truncated,
         "selected_memories" => selected,
         "source_refs" => selected.flat_map { |m| m["source_refs"] }.uniq,
         "applicability" => selected.map { |m| { "memory_ref" => m["memory_ref"],
@@ -358,13 +378,18 @@ module OMOS
         "permission_intersection_refs" => selected.map { |m|
           { "memory_ref" => m["memory_ref"], "intersection_ref" => decision["ref"] } },
         "not_applicable_filtered_count" => not_applicable,
-        "omitted_or_gap_notice" => all_notices,
-        # **三個上限都報出來**，否則呼叫端無從知道自己被擋在哪一道。
+        "omitted_or_gap_notice" => notices,
+        # **四道上限與各自的實際筆數都報出來。** 上一版只報了兩道，
+        # 卻在交付包裡寫「三道都報出來」——那是過度宣稱。
         "budget_usage" => { "limit" => budget, "used" => used,
-                            "omitted_for_budget" => omitted_for_budget,
                             "selected_count" => selected.size,
                             "selected_limit" => MAX_SELECTED_MEMORIES,
-                            "pack_byte_limit" => MAX_PACK_BYTES } }
+                            "pack_byte_limit" => MAX_PACK_BYTES,
+                            "covered_ref_limit" => MAX_COVERED_REFS_EMITTED,
+                            # pack_bytes 由呼叫端在量完之後填回（組裝時還不知道）。
+                            "pack_bytes" => nil,
+                            "omitted_by_reason" => omitted.dup,
+                            "omitted_for_budget" => omitted.values.sum } }
     end
 
     def content_of_entry(entry)

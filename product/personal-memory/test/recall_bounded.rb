@@ -380,6 +380,110 @@ class RecallBoundedTest < Minitest::Test
     end
   end
 
+  # --- review 第 3 輪 Q4 指出的三個可能假綠，逐一補反證 -----------------
+
+  # ① 覆蓋清單測試原本沒要求「填滿到 min(total, 50)」，所以退化成
+  #    「只輸出被選中的 ref」仍然會綠。
+  def test_the_covered_list_is_filled_up_to_the_limit_not_just_the_selected
+    with_store do |rt, path, dir|
+      120.times do |i|
+        src = File.join(dir, "n#{i}.md")
+        File.write(src, "# 知識 #{i}\n\n知識\n")
+        OMOS::Inbox.import(rt, path, src, memory_kind: "DECISION",
+                                          owner_ref: OWNER, tenant_id: TENANT, surface: S)
+      end
+      pack = recall(rt, "知識")
+      emitted = pack["permission_decision_covered_memory_refs"]
+      selected = pack["selected_memories"].map { |m| m["memory_ref"] }
+
+      assert_equal [120, OMOS::Recall::MAX_COVERED_REFS_EMITTED].min, emitted.size,
+                   "覆蓋清單必須填滿到 min(總數, 上限)，否則退化成只列被選中的也會過"
+      assert_operator emitted.size, :>, selected.size,
+                      "填滿之後必然多於被選中的筆數"
+    end
+  end
+
+  # ② budget 報告測試原本沒驗 covered_ref_limit。
+  def test_the_budget_report_states_all_four_ceilings_and_the_actual_bytes
+    with_store do |rt, path, dir|
+      seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份。\n")
+      usage = recall(rt, "WAL")["budget_usage"]
+
+      assert_equal OMOS::Recall::MAX_SELECTED_MEMORIES, usage["selected_limit"]
+      assert_equal OMOS::Recall::MAX_PACK_BYTES, usage["pack_byte_limit"]
+      assert_equal OMOS::Recall::MAX_COVERED_REFS_EMITTED, usage["covered_ref_limit"]
+      refute_nil usage["limit"]
+      refute_nil usage["pack_bytes"], "實際位元組要報出來，不然上限無從對照"
+      # 分原因計數：三個 key 都要存在，否則「原因分開講」是空話。
+      assert_equal %w[context_budget pack_bytes selected_limit],
+                   usage["omitted_by_reason"].keys.sort
+    end
+  end
+
+  # ③ stale notice 原本沒有「byte trimming 之後只依最終 selected 判定」的反證。
+  def test_the_stale_notice_is_recomputed_after_byte_trimming
+    with_store do |rt, path, dir|
+      20.times do |i|
+        src = File.join(dir, "m#{i}.md")
+        File.write(src, "# 知識 #{i}\n\n#{"知識" * 500}\n")
+        OMOS::Inbox.import(rt, path, src, memory_kind: "DECISION",
+                                          owner_ref: OWNER, tenant_id: TENANT, surface: S)
+      end
+      pack = recall(rt, "知識", "context_budget" => OMOS::Recall::MAX_CONTEXT_BUDGET)
+
+      # 前置條件：這個案例必須真的有被裁掉，否則它證明不了「裁切後重算」。
+      assert_operator pack["budget_usage"]["omitted_by_reason"]["pack_bytes"], :>, 0,
+                      "這個案例必須觸發位元組裁切"
+
+      stale_in_selected = pack["selected_memories"].count { |m| m["stale"] }
+      has_notice = pack["omitted_or_gap_notice"].any? { |n| n["reason"] == OMOS::Recall::STALE_PRESENT }
+      assert_equal stale_in_selected.positive?, has_notice,
+                   "STALE_PRESENT 必須與最終 selected 一致——裁切前算的會說錯"
+    end
+  end
+
+  # 筆數上限擋下的，不得被寫成「超出你給的 context_budget」。
+  def test_the_count_limit_is_not_reported_as_a_context_budget_problem
+    with_store do |rt, path, dir|
+      40.times do |i|
+        src = File.join(dir, "n#{i}.md")
+        File.write(src, "# 知識 #{i}\n\n知識\n")
+        OMOS::Inbox.import(rt, path, src, memory_kind: "DECISION",
+                                          owner_ref: OWNER, tenant_id: TENANT, surface: S)
+      end
+      pack = recall(rt, "知識", "context_budget" => OMOS::Recall::MAX_CONTEXT_BUDGET)
+      reasons = pack["budget_usage"]["omitted_by_reason"]
+
+      assert_operator reasons["selected_limit"], :>, 0, "這個案例必須觸發筆數上限"
+      assert_equal 0, reasons["context_budget"],
+                   "字元數明明夠，不得算成 context_budget 的問題"
+      details = pack["omitted_or_gap_notice"].map { |n| n["detail"] }.join(" ")
+      assert_includes details, "筆數上限"
+      refute_includes details, "超出你給的 context_budget"
+    end
+  end
+
+  # Q2：覆蓋清單截斷後，decision ref 無法只從 pack 重算——pack 要說出這件事。
+  def test_the_pack_states_whether_the_decision_ref_can_be_recomputed_from_it
+    with_store do |rt, path, dir|
+      seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份。\n")
+      small = recall(rt, "WAL")
+      assert_equal true, small["permission_decision_ref_recomputable_from_pack"],
+                   "沒截斷時 pack 裡有完整的 covered 集合"
+
+      120.times do |i|
+        src = File.join(dir, "n#{i}.md")
+        File.write(src, "# 知識 #{i}\n\n知識\n")
+        OMOS::Inbox.import(rt, path, src, memory_kind: "DECISION",
+                                          owner_ref: OWNER, tenant_id: TENANT, surface: S)
+      end
+      big = recall(rt, "知識")
+      assert_equal true, big["permission_decision_covered_truncated"]
+      assert_equal false, big["permission_decision_ref_recomputable_from_pack"],
+                   "截斷之後就不能再宣稱「內容位址可從 pack 重算驗證」"
+    end
+  end
+
   # --- 請求的完整性 ---------------------------------------------------
 
   def test_a_request_without_an_intent_is_refused

@@ -57,34 +57,38 @@ class SurfaceCoverageTest < Minitest::Test
   # 實測確認這幾支在 3a／3c 裡真的被執行（Open3 叫 exe），只是觀測不到。
   CLI_COVERED_ELSEWHERE = %w[status review install setup doctor].freeze
 
-  # 執行紀錄從哪來——**兩條路，結果形狀相同**：
+  # 執行紀錄只有一條來源：**這支斷言自己 spawn、自己收**。
   #
-  #   ① 外部已經給了紀錄（`OMOS_SURFACE_LOG` 指向一個非空檔案）→ 直接讀。
-  #      完整跑一輪測試時設一次這個環境變數，各 suite 會自己把呼叫記進去，
-  #      這支就變成幾乎免費。這也是 reviewer 建議的「測試結果 manifest」。
-  #   ② 沒有 → 自己 spawn SUITES。正確但慢（約八分鐘，因為要整個跑 3b／3c）。
+  # ## 為什麼不接受外部紀錄（repair-02 的做法，已撤銷）
   #
-  # 刻意不提供第三條「找不到就當成全部覆蓋」的路——那會讓這支在 CI 沒設環境
-  # 變數時靜默變成空檢查，正是它要防的那件事。
+  # repair-02 我加了一條「外部已給非空紀錄檔就直接讀」的快路徑，理由是省時間。
+  # reviewer 手寫 15 行 TSV、一個測試都沒跑，這支仍然 5/5 全綠——
+  # 因為它不驗本輪的 run identity、不驗 commit SHA、不驗 suite 有沒有真的啟動
+  # 並正常結束，也不知道那是不是上一輪的舊檔。
+  #
+  # **那條快路徑是我自己發明的，而且沒有人要我省那八分鐘。** 它把這支從
+  # 「執行證明」降級成「願意相信的快取」，正是這支存在的理由的反面。
+  #
+  # 要讓外部紀錄可信，需要 run-scoped receipt：本輪隨機 run ID ＋ target SHA ＋
+  # 每支 suite 的 START/COMPLETED_SUCCESS ＋ 開始前截空。但那個 run ID 必須由
+  # **本輪的 gate** 產生，外部 runner 無法預知——所以它終究得由 gate 啟動，
+  # 繞回同一件事。於是最小且誠實的做法就是：**永遠自己 spawn。**
+  #
+  # 代價是這支要跑約八分鐘（整個跑 3b／3c）。那是真實執行證明的價格。
   def executed_surfaces
-    @executed_surfaces ||= begin
-      external = ENV["OMOS_SURFACE_LOG"]
-      if !external.to_s.empty? && File.file?(external) && File.size(external).positive?
-        parse_log(File.readlines(external))
-      else
-        Dir.mktmpdir do |dir|
-          log = File.join(dir, "surfaces.tsv")
-          File.write(log, "")
-          SUITES.each do |suite|
-            path = File.expand_path(suite, __dir__)
-            env = { "OMOS_SURFACE_LOG" => log,
-                    "BUNDLE_GEMFILE" => File.expand_path("../Gemfile", __dir__) }
-            out, st = Open3.capture2e(env, RbConfig.ruby, path)
-            raise "#{suite} 沒有通過，無法據以判斷覆蓋：\n#{out[-1200..] || out}" unless st.success?
-          end
-          parse_log(File.readlines(log))
-        end
+    @executed_surfaces ||= Dir.mktmpdir do |dir|
+      log = File.join(dir, "surfaces.tsv")
+      # 每一輪都從空白開始，所以舊檔不可能造成假綠。
+      File.write(log, "")
+      SUITES.each do |suite|
+        path = File.expand_path(suite, __dir__)
+        env = { "OMOS_SURFACE_LOG" => log,
+                "BUNDLE_GEMFILE" => File.expand_path("../Gemfile", __dir__) }
+        out, st = Open3.capture2e(env, RbConfig.ruby, path)
+        # suite 沒有正常結束就不得據以判斷覆蓋——半套的紀錄比沒有更糟。
+        raise "#{suite} 沒有通過，無法據以判斷覆蓋：\n#{out[-1200..] || out}" unless st.success?
       end
+      parse_log(File.readlines(log))
     end
   end
 
@@ -143,6 +147,18 @@ class SurfaceCoverageTest < Minitest::Test
     stale = (CLI_COVERAGE_DEBT + CLI_COVERED_ELSEWHERE) & executed
     assert_empty stale,
                  "這些已經被這個機制觀測到了，請從清單移除：#{stale.inspect}"
+  end
+
+  # **外部紀錄不得影響結果。** repair-02 的快路徑就是這樣被偽造的：
+  # 手寫 15 行 TSV、一個測試都沒跑，全綠。
+  def test_an_external_log_cannot_influence_the_verdict
+    src = File.read(__FILE__)
+    # 整支裡只有 spawn 時會寫這個環境變數，不得有任何「讀外部值」的路徑。
+    reads = src.scan(/ENV\["OMOS_SURFACE_LOG"\]/).size
+    assert_equal 0, reads,
+                 "這支不得讀 OMOS_SURFACE_LOG 的外部值——那條路可被手寫 TSV 偽造"
+    assert_includes src, "File.write(log, \"\")",
+                    "每一輪必須從空白紀錄開始，否則舊檔會造成假綠"
   end
 
   def test_the_enumeration_itself_is_load_bearing
