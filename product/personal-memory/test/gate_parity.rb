@@ -520,8 +520,16 @@ class GateParityTest < Minitest::Test
     end
   end
 
-  # tenant／owner 錯但 checks 一致的情形也要擋——否則 Gate 9 只測到 checks。
-  def test_gate_identity_binding_is_checked_separately_from_checks
+  # Gate 10：tenant／owner 錯但 checks 一致的情形也要擋。
+  #
+  # review 第 4 輪 P2：我第一版只直接呼叫 parser，所以把
+  # `correction_verification!` 傳給 parser 的 tenant／owner 改成**從 receipt
+  # 自己取**（identity gate 實質失效）之後，整套 gate_parity 仍然 12/79 全綠。
+  # 交付包說「Gate 10 已鎖住整合」比實際覆蓋強。
+  #
+  # 現在走產品路徑：把一張**只有 identity 錯**的 receipt 寫進 store，
+  # 再分別呼叫 `correction_question` 與 `apply_correction!`。
+  def test_gate_identity_binding_is_enforced_on_the_correction_product_path
     with_store do |rt, path, dir|
       cand = seed_candidate(rt, path, dir)
       record, = promote(rt, cand)
@@ -532,17 +540,64 @@ class GateParityTest < Minitest::Test
       real = rt.verify_correction!(proposal_ref: pr["proposal_id"], surface: S)
       assert_equal "PASS", real["verification_status"], "前置條件：真的那張要 PASS"
 
-      # 只改 identity，checks 與 status 仍然一致。
-      bad = real.merge("tenant_id" => "t-WRONG")
-      subject = { "candidate_id" => pr["proposal_id"], "tenant_id" => pr["tenant_id"],
-                  "employee_owner_ref" => pr["employee_owner_ref"] }
-      problem = OMOS::Verification.receipt_problem(bad, candidate: subject)
-      refute_nil problem, "tenant 不符必須被擋，即使 checks 一致"
-      assert_match(/tenant/, problem)
+      # **只動 identity**：checks 與 status 仍然一致、subject 仍然對。
+      bad = real.merge(
+        "receipt_id" => "urn:omos:personal-memory:verification-receipt:" \
+                        "0190ffff-0000-7000-8000-0000000000bb",
+        "tenant_id" => "t-WRONG",
+        "employee_owner_ref" => "urn:omos:employee:someone-else"
+      )
+      # 前置條件：它與「真的那張」只差 identity，否則這條測到的是別的東西。
+      assert_equal real["checks"], bad["checks"]
+      assert_equal real["verification_status"], bad["verification_status"]
+      assert_equal real["subject_candidate_ref"], bad["subject_candidate_ref"]
+
+      db = SQLite3::Database.new(path)
+      begin
+        db.execute(
+          "INSERT INTO memory_rows (row_id,kind,idempotency_key,supersedes_ref," \
+          "canonical,resource_json,created_at) VALUES (?,?,?,?,?,?,?)",
+          [bad["receipt_id"], "VerificationReceipt", "identity-only", nil,
+           JSON.generate(bad), JSON.generate(bad), "2026-01-01T00:00:00Z"]
+        )
+      ensure
+        db.close
+      end
+
+      fresh = OMOS::Runtime.open(path)
+      begin
+        acc_before = count(path, "AcceptanceReceipt")
+        req_before = fresh.operation_log.fetch("operations")
+                          .count { |o| o["kind"] == OMOS::Runtime::ACCEPTANCE_REQUESTED }
+
+        err = assert_raises(OMOS::Runtime::Rejected, "question 必須擋 identity 不符") do
+          fresh.correction_question(proposal_ref: pr["proposal_id"],
+                                    verification_receipt_ref: bad["receipt_id"], surface: S)
+        end
+        assert_includes err.message, "PMR_VERIFICATION_RECEIPT_NOT_FOR_SUBJECT"
+
+        err2 = assert_raises(OMOS::Runtime::Rejected, "apply 也必須擋") do
+          fresh.apply_correction!(
+            proposal_ref: pr["proposal_id"], verification_receipt_ref: bad["receipt_id"],
+            consent: { "decision" => "ACCEPTED", "decided_by" => "USER",
+                       "question" => "要作廢嗎？［#{pr["proposal_id"]}］", "answer" => "好" },
+            surface: S
+          )
+        end
+        assert_includes err2.message, "PMR_VERIFICATION_RECEIPT_NOT_FOR_SUBJECT"
+
+        # 三種副作用都維持 0。
+        req_after = fresh.operation_log.fetch("operations")
+                         .count { |o| o["kind"] == OMOS::Runtime::ACCEPTANCE_REQUESTED }
+        assert_equal req_before, req_after, "不得增加 ACCEPTANCE_REQUESTED"
+        assert_equal acc_before, count(path, "AcceptanceReceipt"), "不得增加 AcceptanceReceipt"
+        assert_equal 0, count(path, "MemorySupersessionReceipt"),
+                     "不得增加 MemorySupersessionReceipt"
+      ensure
+        fresh.store.close
+      end
     end
   end
-
-  # --- 清單本身要承重 ---------------------------------------------------
 
   # ## 這張清單**不能**宣稱 gate inventory 完整
   #

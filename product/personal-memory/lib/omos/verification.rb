@@ -162,6 +162,20 @@ module OMOS
 
     # receipt 的形狀問題。回 nil 代表沒問題。
     #
+    # ## 這支能證明什麼、不能證明什麼（review 第 4 輪 Q3）
+    #
+    # 能：receipt 自我一致（status 與 checks 相符）、綁對 subject 與
+    #     tenant／owner、欄位齊全。所以**畸形或張冠李戴的 receipt 擋得住**，
+    #     即使它已經被持久化（舊版本或直接存取寫進去的列都算）。
+    #
+    # **不能：證明它是 runtime 簽發的。** 直接寫一張「subject、identity、
+    # checks、status 全部自洽」的假 receipt 進 store，這支無從判斷。
+    # 那是既有的「結構驗證不等於不可偽造」限制——與 interview／acceptance
+    # 的定位一致：**可稽核，不是不可偽造**。
+    #
+    # 所以任何文件都不得宣稱持久化的 receipt 不可偽造。要做到那件事需要
+    # 簽章或一個模型寫不進去的通道，都不在目前範圍。
+    #
     # 這支是**消費端要用的解析**，不是 present?——A3 明定
     # 「receipt 要存在、subject == candidate、owner／tenant 相符、未被重放」。
     def receipt_problem(receipt, candidate: nil)
