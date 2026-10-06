@@ -158,3 +158,46 @@ Q2  §3 的「比 scope_mode 而非比配對」有沒有讓三欄實際變鬆？
 Q3  §4 改契約自己的 fixture，有沒有動到某個負例原本要測的東西？
 Q4  §7.1 的兩條未走過的映射，需要在本輪補 fixture 嗎？
 ```
+
+---
+
+# 附：交付包已重打（2026-10-07）
+
+```
+~/OMOS-Personal-Memory-41f87d1.zip
+SHA-256  8dc988bda232dd0107c0e8fb2d69a2943ef9a483a7d371fd047e6e2c71900263
+大小      10 MB／1933 檔
+```
+
+**從這個 ZIP 裝到全新沙箱，整條鏈空手走過一次**：
+
+```
+安裝               doctor: 25 OK / 5 WARN / 0 FAIL
+1 存進去           candidate …7316f4e4
+2 查核             PASS
+3 你同意           已升格成記憶：urn:omos:…record:af85ab7b…
+4 叫出來           已查核並經你同意的記憶（DECISION）
+5 改掉記錯的       已生效：INVALIDATED／舊的紀錄仍然保留：…af85ab7b…
+6 作廢後            沒有相關的記憶（不再召回）
+7 governance       scope_mode=EMPLOYEE_PRIVATE
+                   ownership_mode=EMPLOYEE_CONTROLLED
+                   visibility_scope=SELF_ONLY   ← 正規值
+8 舊紀錄仍在        Candidate 1／Record 1／SupersessionReceipt 1／
+                   CorrectionProposal 1／VerificationReceipt 2／
+                   AcceptanceReceipt 2／SupportLink 2
+```
+
+包裡不殘留舊詞彙（`lib/omos/*.rb` 的 `"EMPLOYEE_OWNED"` 計數 = 0）。
+
+**正式環境零接觸**：`~/.omos` 的殘留空 DB mtime／size 未變（依 Owner 指示保留）、
+`~/.claude/skills` 仍只有 `pptskill`／`synced`、launchd 的 omos job = 0。
+
+## 家目錄現在有兩包
+
+```
+~/OMOS-Personal-Memory-41f87d1.zip   本輪，完整
+~/OMOS-Personal-Memory-a8ba07d.zip   10/5，**缺升格／召回／更正／詞彙對齊**
+```
+
+舊那包只有「存入 ＋ 每週回顧 ＋ 關帳」。**要不要刪掉由 Owner 決定**
+（上一次的同類情形是刪掉舊包，只留帶 commit 戳的新包）。
