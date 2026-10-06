@@ -921,10 +921,7 @@ module OMOS
       authorize!(surface, binding)
       rows = read_rows(surface: surface, binding: binding)
       proposal = correction_proposal!(rows, proposal_ref)
-      # **承重入口重新確認**：question 與 apply 之間可能已經有別的更正生效
-      # （並行競爭），所以不能只靠 question 那次檢查。
       correction_verification!(rows, verification_receipt_ref, proposal)
-      assert_target_effective!(rows, proposal["target_record_ref"])
 
       # 確認走同一套 `Acceptance`，但 subject 是提案本身。
       problem = Acceptance.problem(consent,
@@ -935,11 +932,19 @@ module OMOS
                           verification: { "receipt_id" => verification_receipt_ref },
                           question: consent["question"])
 
-      acceptance = correction_acceptance!(proposal: proposal, consent: consent,
-                                          verification_receipt_ref: verification_receipt_ref,
-                                          surface: surface, binding: binding)
-      # 拒絕也留痕，但不生效——與升格同一條原則。
-      return { acceptance: acceptance, receipt: nil } unless Acceptance.accepted?(consent)
+      acceptance = build_correction_acceptance(
+        proposal: proposal, consent: consent,
+        verification_receipt_ref: verification_receipt_ref, surface: surface, rows: rows
+      )
+
+      # 拒絕只留痕，不生效——與升格同一條原則。這條路沒有第二列要落地，
+      # 所以不需要跨列的原子性。
+      unless Acceptance.accepted?(consent)
+        commit_prepared!([prepare_row!(kind: Acceptance::KIND, resource: acceptance,
+                                       idempotency_key: "accept:#{acceptance["acceptance_ref"]}")],
+                         surface: surface, binding: binding)
+        return { acceptance: acceptance, receipt: nil }
+      end
 
       receipt = build_supersession(proposal: proposal, acceptance: acceptance,
                                    verification_receipt_ref: verification_receipt_ref,
@@ -947,16 +952,56 @@ module OMOS
       self_check = Correction.receipt_problem(receipt, proposal: proposal)
       raise Rejected.new("PMR_SUPERSESSION_RECEIPT_SELF_INCONSISTENT", self_check) unless self_check.nil?
 
-      # **結構性保證「一個 target 只能有一張生效 receipt」。**
+      # **精確重放要在「target 還有效嗎」之前判。**
       #
-      # idempotency key 綁 **target record**，不綁 receipt id。於是第二張
-      # 內容不同的 receipt 會被 store 自己擋成
-      # `PMR_IDEMPOTENT_REPLAY_CREATED_SECOND_ROW`——不需要靠時間精度，
-      # 也涵蓋並行競爭（兩個 process 同時 apply 時只有一個能落地）。
+      # review 第 3 輪 P1：原本先檢查 target effective，所以**第一次其實成功
+      # 的請求，在網路逾時後原封不動重試會收到
+      # PMR_CORRECTION_TARGET_NOT_EFFECTIVE** ——它已經不 effective，正是因為
+      # 那次請求成功了。既有的 idempotent replay 語意是「逐欄相同的重放是
+      # 合法 no-op」，這裡要先認出那個情形。
       #
-      # reviewer 明確指出「修法不能只提高時間精度」，這就是那個結構性保證。
-      prepared = [prepare_row!(kind: Correction::RECEIPT_KIND, resource: receipt,
-                               idempotency_key: "supersede-target:#{proposal["target_record_ref"]}")]
+      # 內容**不同**的第二次更正仍然被擋（下面的 effective 檢查 ＋ store 綁
+      # target 的 idempotency key 兩道）。
+      # **比對 id 並回傳既存那張**，不是比對整個 receipt。
+      #
+      # 我第一版比對整個 hash，但 receipt 帶 `chronology.created_at`——
+      # 隔一秒重試內容就不同，於是認不出重放，reviewer 報的那個 bug 會回來。
+      # 自己用變異測出來的：同秒內測試會綠，隔 1.2 秒就
+      # `PMR_CORRECTION_TARGET_NOT_EFFECTIVE`。**與 verification／acceptance
+      # 兩種 receipt 被抓過的是同一個坑**（repair-01 的 P1-4a）。
+      #
+      # 比 id 是安全的：`receipt_id` 是 (proposal, acceptance, new_record_ref)
+      # 的內容位址，所以 id 相同代表有意義的欄位都相同，差的只有時刻——
+      # 而時刻應該保留第一次的，那才是事實。
+      existing = rows.find do |r|
+        r[:row_id] == receipt["receipt_id"] && r[:kind] == Correction::RECEIPT_KIND
+      end
+      unless existing.nil?
+        return { acceptance: acceptance, receipt: existing[:resource], replayed: true }
+      end
+
+      assert_target_effective!(rows, proposal["target_record_ref"])
+
+      # **acceptance 與 supersession 一起落地或一起不落地。**
+      #
+      # review 第 3 輪 P1 的第二個反例：原本 acceptance 先自己寫入、再驗
+      # supersession 並另開交易——於是 SUPERSEDE 少帶 new_record_ref 時，
+      # 系統留下「使用者已接受這次更正」的 receipt，而更正根本沒生效
+      # （acceptance 1 → 2、supersession 0）。
+      #
+      # 升格那條路早就有這個保護（acceptance ＋ links ＋ Record 同一交易），
+      # **我做了卻沒套到更正** ——這已經是第三個同形狀的遺漏，所以本輪另立
+      # 一支 gate 對照表（test/gate_parity.rb）把升格有的逐條鎖住。
+      # **順序與 pending 都重要**：supersession 的 `personal_acceptance_ref`
+      # 必須解析得到，而 acceptance 這時還沒落地，所以要把它當成
+      # 「即將一起落地的那批」餵進判定——與升格的 Record／links 同一做法。
+      prepared = [prepare_row!(kind: Acceptance::KIND, resource: acceptance,
+                               idempotency_key: "accept:#{acceptance["acceptance_ref"]}")]
+      prepared << prepare_row!(
+        kind: Correction::RECEIPT_KIND, resource: receipt,
+        idempotency_key: "supersede-target:#{proposal["target_record_ref"]}",
+        pending: prepared
+      )
       commit_prepared!(prepared, surface: surface, binding: binding)
       { acceptance: acceptance, receipt: receipt }
     end
@@ -1013,20 +1058,21 @@ module OMOS
     end
 
     # 更正的確認紀錄：重用 AcceptanceReceipt，subject 是提案。
-    private def correction_acceptance!(proposal:, consent:, verification_receipt_ref:,
-                                       surface:, binding:)
+    #
+    # **只建構，不落地** ——落地由呼叫端與 supersession 一起 commit，
+    # 否則會留下「已接受但沒生效」的半套狀態。
+    private def build_correction_acceptance(proposal:, consent:, verification_receipt_ref:,
+                                            surface:, rows:)
       ref = EvidenceSnapshot.acceptance_receipt_ref(
         EvidenceSnapshot.digest_of(JSON.generate(
           [proposal["proposal_id"], verification_receipt_ref,
            consent["decision"], consent["answer"]]
         ))
       )
-      rows = read_rows(surface: surface, binding: binding)
       prior = rows.find { |r| r[:row_id] == ref && r[:kind] == Acceptance::KIND }
       return prior[:resource] unless prior.nil?
 
-      acceptance = {
-        "acceptance_ref" => ref,
+      { "acceptance_ref" => ref,
         "tenant_id" => proposal["tenant_id"],
         "employee_owner_ref" => proposal["employee_owner_ref"],
         "subject_candidate_ref" => proposal["proposal_id"],
@@ -1036,11 +1082,7 @@ module OMOS
         "decided_by" => Acceptance::DECIDED_BY,
         "decision" => consent["decision"],
         "issued_by" => SURFACES.fetch(surface, surface.to_s),
-        "issued_at" => now
-      }
-      insert_row!(kind: Acceptance::KIND, resource: acceptance,
-                  idempotency_key: "accept:#{ref}", surface: surface, binding: binding)
-      acceptance
+        "issued_at" => now }
     end
 
     private def build_supersession(proposal:, acceptance:, verification_receipt_ref:,

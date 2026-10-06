@@ -173,11 +173,16 @@ class CorrectionTest < Minitest::Test
 
   def test_supersede_without_a_new_record_ref_is_refused
     with_memory do |rt, path, record, evidence|
+      before = raw(path, "AcceptanceReceipt").size
       err = assert_raises(OMOS::Runtime::Rejected) do
         correct!(rt, record["record_id"], evidence, kind: "SUPERSEDE", new_record_ref: nil)
       end
       assert_match(/new_record_ref/, err.message)
       assert_empty raw(path, "MemorySupersessionReceipt")
+      # review 第 3 輪 Q3：原本只驗 supersession=0，沒驗 acceptance——
+      # 於是「留下已接受但沒生效」會通過。
+      assert_equal before, raw(path, "AcceptanceReceipt").size,
+                   "失敗的 apply 不得留下 acceptance"
     end
   end
 
@@ -506,17 +511,91 @@ class CorrectionTest < Minitest::Test
     end
   end
 
-  # 結構性保證：idempotency key 綁 target，所以第二張 receipt 連落地都不行。
-  # **這條刻意繞過前面的檢查**，直接證明 store 那一層也擋——否則
-  # 「結構性」只是說說。
-  def test_the_store_itself_allows_only_one_receipt_per_target
-    with_memory do |rt, _path, record, evidence|
-      src = File.read(File.expand_path("../lib/omos/runtime.rb", __dir__))
-      assert_includes src, 'idempotency_key: "supersede-target:#{proposal["target_record_ref"]}"',
-                      "receipt 的 idempotency key 必須綁 target record，" \
-                      "否則同一筆可以有多張生效 receipt"
-      # 並且不得退回綁 receipt_id（那是修前的寫法）。
-      refute_includes src, 'idempotency_key: "supersede:#{receipt["receipt_id"]}"'
+  # 結構性保證：一個 target 只能有一張生效 receipt。
+  #
+  # review 第 3 輪指出：原本這條**名稱宣稱測 store，實際只搜尋原始碼字串**，
+  # 既沒有真的製造競爭，也抓不到半套 acceptance。改成行為測試。
+  #
+  # 做法：用**兩個獨立的 Runtime 連到同一個 store**，各自在 target 還有效時
+  # 走完到 question，然後都 apply。第二個必須被擋，而且不得留下半套。
+  def test_two_runtimes_racing_on_the_same_target_produce_only_one_receipt
+    with_memory do |rt, path, record, evidence|
+      other = OMOS::Runtime.open(path)
+      begin
+        a = rt.propose_correction!(target_record_ref: record["record_id"],
+                                   correction_kind: "INVALIDATE",
+                                   evidence_refs: [evidence], surface: S)
+        a_v = rt.verify_correction!(proposal_ref: a["proposal_id"], surface: S)
+        a_q = rt.correction_question(proposal_ref: a["proposal_id"],
+                                     verification_receipt_ref: a_v["receipt_id"], surface: S)
+
+        # 第二個 Runtime 的提案，同樣在 target 還有效時備好。
+        b = other.propose_correction!(target_record_ref: record["record_id"],
+                                      correction_kind: "AMEND",
+                                      evidence_refs: [evidence], surface: S)
+        b_v = other.verify_correction!(proposal_ref: b["proposal_id"], surface: S)
+        b_q = other.correction_question(proposal_ref: b["proposal_id"],
+                                        verification_receipt_ref: b_v["receipt_id"], surface: S)
+        # 前置條件：兩邊都真的走到可以 apply 的狀態，否則這條沒製造出競爭。
+        refute_nil a_q["question"]
+        refute_nil b_q["question"]
+
+        before = raw(path, "AcceptanceReceipt").size
+        rt.apply_correction!(
+          proposal_ref: a["proposal_id"], verification_receipt_ref: a_v["receipt_id"],
+          consent: { "decision" => "ACCEPTED", "decided_by" => "USER",
+                     "question" => a_q["question"], "answer" => "作廢" }, surface: S
+        )
+
+        err = assert_raises(OMOS::Runtime::Rejected) do
+          other.apply_correction!(
+            proposal_ref: b["proposal_id"], verification_receipt_ref: b_v["receipt_id"],
+            consent: { "decision" => "ACCEPTED", "decided_by" => "USER",
+                       "question" => b_q["question"], "answer" => "再改" }, surface: S
+          )
+        end
+        assert_includes err.message, OMOS::Runtime::CORRECTION_TARGET_NOT_EFFECTIVE
+
+        # 一張 receipt，而且失敗那次不得留下 acceptance。
+        assert_equal 1, raw(path, "MemorySupersessionReceipt").size
+        assert_equal before + 1, raw(path, "AcceptanceReceipt").size,
+                     "只有成功那一次該留下 acceptance"
+      ensure
+        other.store.close
+      end
+    end
+  end
+
+  # 完全相同的成功請求必須可以重試（網路逾時後的重送）。
+  def test_an_identical_successful_request_can_be_retried
+    with_memory do |rt, path, record, evidence|
+      pr = rt.propose_correction!(target_record_ref: record["record_id"],
+                                  correction_kind: "INVALIDATE",
+                                  evidence_refs: [evidence], surface: S)
+      v = rt.verify_correction!(proposal_ref: pr["proposal_id"], surface: S)
+      q = rt.correction_question(proposal_ref: pr["proposal_id"],
+                                 verification_receipt_ref: v["receipt_id"], surface: S)
+      args = { proposal_ref: pr["proposal_id"], verification_receipt_ref: v["receipt_id"],
+               consent: { "decision" => "ACCEPTED", "decided_by" => "USER",
+                          "question" => q["question"], "answer" => "作廢" }, surface: S }
+
+      first = rt.apply_correction!(**args)
+      assert_equal 1, raw(path, "MemorySupersessionReceipt").size, "前置條件：第一次要成功"
+
+      # **隔一秒再重試** ——不是同秒。
+      #
+      # 我第一版的重放判定比對整個 receipt，但它帶 chronology.created_at，
+      # 所以同秒內測會綠、隔一秒就壞（我用變異測出來的）。這與
+      # verification／acceptance 兩種 receipt 在 repair-01 P1-4a 被抓到的是
+      # 同一個坑，所以這條刻意等過一秒。
+      sleep 1.1
+      second = rt.apply_correction!(**args)
+      assert_equal first[:receipt]["receipt_id"], second[:receipt]["receipt_id"]
+      assert_equal true, second[:replayed], "要標明這是重放，不是第二次生效"
+      assert_equal first[:receipt].dig("chronology", "created_at"),
+                   second[:receipt].dig("chronology", "created_at"),
+                   "重放要回第一次那張，時刻保留原值"
+      assert_equal 1, raw(path, "MemorySupersessionReceipt").size, "重放不得多一列"
     end
   end
 
