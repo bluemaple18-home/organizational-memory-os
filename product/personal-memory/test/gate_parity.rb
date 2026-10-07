@@ -624,8 +624,12 @@ class GateParityTest < Minitest::Test
   # 它擋得住「有人又去寫第二份判定」，擋不住「共用的那份本身不夠」。
   # 後者只能靠上面那些行為斷言。
   def test_the_correction_path_reuses_the_shared_receipt_parser
-    src = File.read(File.expand_path("../lib/omos/runtime.rb", __dir__))
-    body = src[/private def correction_verification!.*?\n    end\n/m]
+    # 用反射找方法**現在**定義在哪個檔案，不寫死 runtime.rb——重構把更正搬到
+    # runtime/correction_slice.rb 時，寫死路徑與縮排讓這條在搬動當下直接斷掉。
+    # 結束的 `end` 用定義行自己的縮排去配，才不會被內層的 `end` 提早截斷。
+    file, = OMOS::Runtime.instance_method(:correction_verification!).source_location
+    src = File.read(file)
+    body = src[/^( *)private def correction_verification!.*?\n\1end\n/m]
     refute_nil body, "找不到 correction_verification!——枚舉本身壞了"
     assert_includes body, "Verification.receipt_problem",
                     "更正那側必須呼叫共用的 parser，不得自己寫第二份判定"
