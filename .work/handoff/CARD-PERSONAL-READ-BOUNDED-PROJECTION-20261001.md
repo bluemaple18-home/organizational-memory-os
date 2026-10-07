@@ -1,7 +1,37 @@
 # CARD｜Personal 讀取 — bounded projection（最小範圍）
 
 ```
-status                 OWNER_SIGNED（2026-10-01，可實作 R1～R6；不得順帶實作 D1～D5）
+status                 DONE（2026-10-07；R1～R6 逐條實證，D1～D5 未動）
+
+## 結案實證 2026-10-07
+
+這張卡在 `OWNER_SIGNED` 擺了六天，實作其實在召回那輪（10/06）就做掉了，
+但我沒回來標 —— **所以我這次不憑印象，逐條跑過真 runtime 才標 DONE。**
+
+```
+R1 同 owner ＋同 tenant         → 取得內容          ✅
+R2 不同 owner                   → 不回              ✅
+R3 同 owner、不同 tenant        → 不回              ✅
+R4 請求宣稱的配對不符           → 不回              ✅
+   scope_mode 推導不出配對      → 不回              ✅
+R5 MCP schema 不暴露身分欄位    → owner_ref／tenant_id／employee_owner_ref／
+                                   decided_by 四個全部不出現   ✅
+R6 非法 surface／binding        → 由既有 authorize! 拒絕，**且在碰 store 之前**
+   非法 surface                 → PMR_SURFACE_NOT_IN_CLOSED_ENUM
+   禁用 surface（HTTP_TUNNEL）  → PMR_SURFACE_FORBIDDEN
+   MCP 缺 binding               → PMR_MCP_OPERATION_MISSING_HOST_BINDING
+   CLI 謊稱有 binding           → PMR_CLI_OPERATION_CLAIMS_HOST_BINDING
+   MCP ＋ 非法 binding          → PMR_HOST_BINDING_NOT_MAP
+```
+
+實作在 `runtime.rb#read_rows_projected`，權限判定在 `Recall.permission_decision`
+／`Recall.owned_by?`。測試 `test/recall_bounded.rb` 36 個案例。
+
+**仍然只宣稱做得到的事**：這是「取出後 bounded projection」，不是
+database-level row authorization。`store.rows` 會把所有列的 `resource_json`
+取出並 parse，之後才在 Ruby 過濾——不可讀的列的內容**確實被取出過**，只是
+沒有回傳。metadata-first Store seam 在 `CARD-PERSONAL-READ-AUTHORITY-DEFERRED`
+的 D4，有觸發條件，本卡沒碰。
 opened                 2026-10-01
 owner                  A 線
 blocks                 B1（personal_memory_read 回內容）

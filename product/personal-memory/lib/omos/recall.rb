@@ -188,8 +188,18 @@ module OMOS
       # 只因為我改了寫入端。而「讀取端同時接受兩套詞彙」是把漂移永久化。
       #
       # 正解是比**從來沒漂移過的那一個欄位**：`scope_mode` 在舊列與新列都是
-      # EMPLOYEE_PRIVATE。請求宣稱的配對則在 `request_problem` 以契約映射驗過，
-      # 所以三欄仍然承重，只是驗在對的地方。
+      # EMPLOYEE_PRIVATE。
+      #
+      # 準確地說清楚誰承重（review 2026-10-07 更正過我原本的說法）：
+      #
+      #   請求宣稱的配對      **仍然承重** — 下面拿它跟 scope_mode 推導出的
+      #                       `pair` 比對，不符就不給
+      #   列上的配對          **讀取時完全不看** — 一個欄位都沒讀
+      #   列上的 scope_mode   讀取時的唯一依據
+      #
+      # 我原本寫「三欄仍然承重，只是驗在對的地方」——**那是錯的**。列上的
+      # ownership／visibility 不只是換地方承重，而是不再承重；它們是
+      # scope_mode 的衍生投影（Owner 2026-10-07 裁決），沒有獨立權威。
       pair = Contract.governance_pair_for(resource.dig("applicability", "scope_mode"))
       resource["employee_owner_ref"] == tuple["employee_owner_ref"] &&
         resource["tenant_id"] == tuple["tenant_id"] &&
