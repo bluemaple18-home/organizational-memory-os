@@ -1,7 +1,27 @@
 # CARD｜`visibility_scope` 欄位語意不一致 — 清理
 
 ```
-status   DONE（2026-10-07；待 review）
+status   DONE（2026-10-07，repair-02 取得 GO）
+
+## 五輪歷程
+
+```
+10/05  卡開出，列三個選項等 Owner
+10/07  實作：配對改由 scope_mode 推導
+       第 1 輪 NO_GO — 契約同時宣告兩個相反的 authority 方向
+                      （舊的 derived_from vs 新的 row_governance_derivation）
+       → 升級 Owner。裁決：**以 scope_mode 為準**，配對只是衍生投影
+       第 2 輪 NO_GO — canonical_source 只驗非空；說明可靜默消失
+       repair-02 → **GO**
+```
+
+**我在第 1 輪的交付包說「這不是選擇題」——只對一半。** 合法配對不是選擇題，
+但哪一側 canonical 確實未裁決，而那決定權限欄位實際承重在哪裡。
+
+**途中自己抓到 8 處從未執行的斷言**：`assert(condition, message, failures)` 的
+第三個參數是收集失敗的容器，我傳了「值」進去，於是失敗被 push 到不會被檢查的
+物件上。其中 1 處是前幾輪加的 `requested_path`，一直都沒在跑。
+詳見 `EMEM-AUTHORITY-DIRECTION-REVIEW-20261007.md` §2。
 
 ## 裁決與做法（2026-10-07，Mainline 自行裁決）
 
