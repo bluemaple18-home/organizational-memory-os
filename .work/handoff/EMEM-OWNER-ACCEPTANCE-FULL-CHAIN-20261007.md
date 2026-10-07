@@ -5,8 +5,8 @@
 涵蓋     存進去 → 查核 → 你同意 → 叫出來 → 改掉記錯的 → 作廢後不再叫出
 環境     沙箱 HOME，不碰正式家目錄、不改正式排程
 耗時     約三分鐘
-包       ~/OMOS-Personal-Memory-8883e98.zip
-         SHA-256 03cd9607d76e7907da2940946137b6c8746d0d5e4d9ee395c2287fd995525a03
+包       ~/OMOS-Personal-Memory-728d657.zip
+         SHA-256 7831362c448f4015582a163d3bf29bf2b7b6122c1b1e12522acb9254593cda44
 ```
 
 ## 這一步要證明什麼
@@ -24,7 +24,7 @@
 ```bash
 export D=/tmp/omos-acceptance && rm -rf $D && mkdir -p $D
 cd $D
-unzip -q ~/OMOS-Personal-Memory-8883e98.zip
+unzip -q ~/OMOS-Personal-Memory-728d657.zip
 export T=$D/OMOS-Personal-Memory HOME=$D/home ST=$D/home/.omos/personal-memory/personal.db
 mkdir -p $HOME
 B() { BUNDLE_GEMFILE=$T/Gemfile $T/exe/omos-personal-memory "$@"; }
