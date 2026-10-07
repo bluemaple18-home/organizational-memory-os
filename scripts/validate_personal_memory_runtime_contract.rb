@@ -217,8 +217,9 @@ assert(read_path == %w[RUNTIME_POLICY_CHECK STORE_READ],
 rejected_path = pmr.fetch("rejected_path", [])
 requested_path = pmr.fetch("requested_path", [])
 assert(requested_path == %w[RUNTIME_POLICY_CHECK],
-       "requested_path 必須只有 policy check（提出問題不得宣稱 transaction／落地）",
-       requested_path)
+       "requested_path 必須只有 policy check（提出問題不得宣稱 transaction／落地）：" \
+       "#{requested_path.inspect}",
+       failures)
 assert(rejected_path == %w[RUNTIME_POLICY_CHECK],
        "rejected_path 必須只有 policy check（拒絕不得宣稱 transaction／store write）",
        failures)
@@ -298,6 +299,60 @@ assert(id_patterns.key?("PersonalMemoryRecord") && id_patterns.key?("PersonalMem
        "id_templates 必須至少涵蓋 Candidate／Record", failures)
 
 # repair-01 P1-3：落地列必須是一筆真的 Personal Memory 資源。
+# --- 契約的 authority 方向必須只有一個宣告（Owner ruling 2026-10-07）-------
+#
+# review 抓到的 P1：`employee_memory_scope_modes.derived_from` 說 scope mode 由
+# 配對推導，而 `ownership_visibility_contract.row_governance_derivation` 說配對
+# 由 scope mode 推導——**同一份契約宣告了兩個相反的方向**，而
+# `minimal_evidence_package_shape` 只能證明三者必須相符、不能決定誰是 authority。
+#
+# 方向決定「權限欄位實際承重在哪裡」，所以它是 Owner 裁決。裁決之後，這裡的
+# 工作是讓契約不可能再同時宣告兩個方向。
+scope_modes = spec.fetch("employee_memory_scope_modes", {})
+assert(scope_modes["canonical_source"].is_a?(String) && !scope_modes["canonical_source"].empty?,
+       "employee_memory_scope_modes 必須明寫 canonical_source（哪一個欄位是真憑據）：" \
+       "#{scope_modes["canonical_source"].inspect}",
+       failures)
+assert(scope_modes["derived_fields"].is_a?(Array) && !scope_modes["derived_fields"].empty?,
+       "employee_memory_scope_modes 必須明列 derived_fields：" \
+       "#{scope_modes["derived_fields"].inspect}",
+       failures)
+
+# **不得重新引入相反的宣告。** 這一條是為了讓那個錯誤無法靜默回來。
+assert(!scope_modes.key?("derived_from"),
+       "employee_memory_scope_modes 不得再有 derived_from——那與 canonical_source " \
+       "是相反方向，兩者並存正是 review 抓到的 P1：" \
+       "#{scope_modes["derived_from"].inspect}",
+       failures)
+
+# canonical_source 不得同時出現在 derived_fields 裡（自我推導）。
+assert(!scope_modes["derived_fields"].to_a.include?(scope_modes["canonical_source"]),
+       "canonical_source 不得同時是 derived_field：" \
+       "#{scope_modes["canonical_source"].inspect}",
+       failures)
+
+# 推導規則必須**引用**那個唯一宣告，而不是自己再講一次方向。
+rgd = spec.dig("ownership_visibility_contract", "row_governance_derivation") || {}
+assert(rgd["direction_ref"] == "employee_memory_scope_modes",
+       "row_governance_derivation 必須以 direction_ref 指向唯一的方向宣告，" \
+       "不得自行重述——重述就是上次兩個方向並存的成因：" \
+       "#{rgd["direction_ref"].inspect}",
+       failures)
+
+# derived_fields 必須正好是 mode_definitions 每個 mode 宣告的那兩個欄位，
+# 不多不少——否則「配對」與「derived_fields」會各自漂移。
+mode_defs = spec.dig("ownership_visibility_contract", "mode_definitions") || {}
+pair_keys = mode_defs.values.map { |m| m.keys.grep(/\A(ownership_mode|visibility_scope)\z/) }.uniq
+assert(pair_keys.size == 1 && pair_keys.first.sort == %w[ownership_mode visibility_scope],
+       "每個 mode_definition 都必須宣告 ownership_mode 與 visibility_scope 兩者：" \
+       "#{pair_keys.inspect}",
+       failures)
+assert(scope_modes["derived_fields"].to_a.sort ==
+         %w[governance.ownership_mode governance.visibility_scope],
+       "derived_fields 必須正好是 mode_definitions 宣告的那兩個欄位（加 governance. 前綴）：" \
+       "#{scope_modes["derived_fields"].inspect}",
+       failures)
+
 resources = spec.dig("personal_memory_resource_contracts", "resources") || {}
 row_contract = pmr.fetch("row_contract", {})
 assert(row_contract["resource_contract_ref"] == "personal_memory_resource_contracts.resources",

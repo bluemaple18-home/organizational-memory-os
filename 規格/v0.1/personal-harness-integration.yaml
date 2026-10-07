@@ -52,9 +52,35 @@ employee_memory_scope_modes:
     - EMPLOYEE_PRIVATE
     - COMPANY_MANAGED_PERSONAL
     - SHARED_WORK_CONTEXT
-  derived_from:
-    - ownership_mode
-    - visibility_scope
+  # Owner ruling 2026-10-07: the scope mode is the canonical source on a stored
+  # row, and the ownership/visibility pair is its derived projection.
+  #
+  # This block previously said the opposite (`derived_from: [ownership_mode,
+  # visibility_scope]`), while ownership_visibility_contract.row_governance_derivation
+  # said the pair derives from the mode. Two opposite authority directions in one
+  # contract, and minimal_evidence_package_shape could only prove the three must
+  # agree -- never which side is authoritative. The direction decides where a
+  # permission field actually load-bears, so it was escalated rather than guessed.
+  #
+  # Declared as fields, not prose, so a validator can check the contract against
+  # itself instead of a reader having to reconcile two paragraphs.
+  canonical_source: applicability.scope_mode
+  derived_fields:
+    - governance.ownership_mode
+    - governance.visibility_scope
+  authority_direction_rule: >-
+    A stored row carries its scope mode in applicability.scope_mode, and that
+    field alone is authoritative. governance.ownership_mode and
+    governance.visibility_scope are projections of it through
+    ownership_visibility_contract.mode_definitions and carry no independent
+    authority. A consumer that gates on ownership therefore reads
+    canonical_source; reading a derived field instead would make the gate depend
+    on a projection, and on rows written before the derivation rule existed that
+    projection holds values from a vocabulary this contract never declared.
+  derived_from_removed_rule: >-
+    The former `derived_from: [ownership_mode, visibility_scope]` is removed
+    rather than reworded. Keeping it alongside the opposite rule is what let two
+    directions coexist unnoticed; a validator now rejects its reintroduction.
   rule: >-
     Scope mode, visibility, retention, export, deletion, and offboarding behavior
     must be explicit; PERSONAL never implies company-wide search authority.
@@ -512,12 +538,16 @@ ownership_visibility_contract:
       COMPANY_MANAGED_PERSONAL: employee_export_requires_company_policy_and_notice
       SHARED_WORK_CONTEXT: export_only_own_contribution_or_redacted_context
   row_governance_derivation:
+    direction_ref: employee_memory_scope_modes
     rule: >-
       A stored row never chooses governance.ownership_mode and
-      governance.visibility_scope independently. Both are derived from that
-      row's applicability.scope_mode through mode_definitions, which is the
-      only place the pairing is declared. A row whose pair disagrees with the
-      mapping for its own scope_mode is rejected.
+      governance.visibility_scope independently. The authority direction is
+      declared once, in employee_memory_scope_modes (canonical_source plus
+      derived_fields); this block only states how the derivation is computed:
+      through mode_definitions, which is the only place the pairing is declared.
+      A row whose pair disagrees with the mapping for its own scope_mode is
+      rejected. Restating the direction here instead of referencing it is what
+      produced the earlier contradiction.
     why: >-
       Before this rule the product wrote ownership_mode EMPLOYEE_OWNED and
       visibility_scope EMPLOYEE_PRIVATE. EMPLOYEE_OWNED is in no declared
