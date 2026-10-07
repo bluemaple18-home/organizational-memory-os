@@ -94,7 +94,12 @@ Dir.mktmpdir("omos-3a") do |dir|
 
   # **結構性斷言**：不是逐一列舉我記得的入口，而是從程式碼枚舉。
   # 第四個收 kind: 的 public method 出現時，這條會自動轉紅。
-  kind_entries = OMOS::Runtime.public_instance_methods(false).select do |m|
+  #
+  # `(true)` 而不是 `(false)`：重構把方法搬進 module 再 include 時，`(false)`
+  # 只看直接定義在 Runtime 上的方法，會漏掉搬走的——枚舉歸零、leaked 變空、
+  # 檢查照樣 PASS，而防護已經不覆蓋任何東西。`(true)` 會多掃進 Object 的方法，
+  # 但它們沒有 `kind:` 參數，被下面的 select 濾掉（見重構卡 S0 的實測）。
+  kind_entries = OMOS::Runtime.public_instance_methods(true).select do |m|
     OMOS::Runtime.instance_method(m).parameters
                  .any? { |t, name| %i[key keyreq].include?(t) && name == :kind }
   end.sort
@@ -112,6 +117,12 @@ Dir.mktmpdir("omos-3a") do |dir|
   C.check("Runtime 每個收 kind: 的 public method 都拒絕 Record（枚舉，非列舉）",
           "入口=#{kind_entries.inspect} 漏的=#{leaked.inspect}",
           !kind_entries.empty? && leaked.empty?)
+
+  # 下限：目前有 write_row／write_row_unchecked 兩個。**只擋靜默歸零或少一個**，
+  # 不證明清單完整（固定數量只證明沒少）。入口多了不會紅；少了才紅。
+  C.check("收 kind: 的入口至少 2 個（防搬走後枚舉靜默歸零）",
+          kind_entries.inspect,
+          kind_entries.size >= 2)
 
   C.check("Record 整個寫不進去：資料表裡沒有任何 PersonalMemoryRecord",
           store.db.get_first_value(
