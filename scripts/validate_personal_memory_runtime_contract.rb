@@ -309,9 +309,27 @@ assert(id_patterns.key?("PersonalMemoryRecord") && id_patterns.key?("PersonalMem
 # 方向決定「權限欄位實際承重在哪裡」，所以它是 Owner 裁決。裁決之後，這裡的
 # 工作是讓契約不可能再同時宣告兩個方向。
 scope_modes = spec.fetch("employee_memory_scope_modes", {})
-assert(scope_modes["canonical_source"].is_a?(String) && !scope_modes["canonical_source"].empty?,
-       "employee_memory_scope_modes 必須明寫 canonical_source（哪一個欄位是真憑據）：" \
+# **精確鎖定，不是只驗非空。**
+#
+# review 第 2 輪 P1：上一版只檢查 canonical_source 是非空字串，於是把它改成
+# `applicability.other_scope_mode`（一個不存在的欄位）validator 仍報 PASS
+# ——權威來源可以靜默漂移到錯的地方，而「方向已鎖死」那句宣稱就不成立。
+#
+# Owner 2026-10-07 裁決的是**那一個特定欄位**，所以這裡寫死它。要改方向就得
+# 同時改這條斷言，而那正是我們想要的摩擦：方向是 Owner 裁決，不是實作細節。
+CANONICAL_SCOPE_SOURCE = "applicability.scope_mode"
+assert(scope_modes["canonical_source"] == CANONICAL_SCOPE_SOURCE,
+       "canonical_source 必須正好是 #{CANONICAL_SCOPE_SOURCE}（Owner 2026-10-07 裁決）：" \
        "#{scope_modes["canonical_source"].inspect}",
+       failures)
+
+# review 第 2 輪 P2：`authority_direction_rule` 整段移除時 validator 仍 PASS
+# ——機器判定的方向不受影響，但本輪承諾「用欄位明訂方向」的那段說明會靜默
+# 消失。只驗非空字串即可，不驗措辭（措辭是人讀的，鎖死它只會擋住日後的澄清）。
+assert(scope_modes["authority_direction_rule"].is_a?(String) &&
+         !scope_modes["authority_direction_rule"].to_s.strip.empty?,
+       "employee_memory_scope_modes 必須保留 authority_direction_rule——" \
+       "本輪承諾用欄位明訂方向，說明不得靜默消失",
        failures)
 assert(scope_modes["derived_fields"].is_a?(Array) && !scope_modes["derived_fields"].empty?,
        "employee_memory_scope_modes 必須明列 derived_fields：" \
