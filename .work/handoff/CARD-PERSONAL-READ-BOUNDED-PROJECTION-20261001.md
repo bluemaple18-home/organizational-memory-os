@@ -8,24 +8,42 @@ status                 DONE（2026-10-07；R1～R6 逐條實證，D1～D5 未動
 這張卡在 `OWNER_SIGNED` 擺了六天，實作其實在召回那輪（10/06）就做掉了，
 但我沒回來標 —— **所以我這次不憑印象，逐條跑過真 runtime 才標 DONE。**
 
+**主要證據是 `test/conformance_3a.rb`（164/164 PASS），R1～R6 在裡面各自具名覆蓋。**
+
+| | 驗收條文 | 自動證據 |
+|---|---|---|
+| R1 | 同 owner ＋同 tenant → 取得內容 | `conformance_3a.rb:286`（含 resource，不只 kind／row_id）＋ `:434`／`:438` MCP 端觀測點 |
+| R2 | 不同 owner → 不回 | `conformance_3a.rb:297` |
+| R3 | 同 owner、不同 tenant → 不回 | `conformance_3a.rb:310`（tuple 不可拆） |
+| R4 | **receipt／install identity 任一欄缺漏 → 拒絕** | `conformance_3a.rb:360`（缺 owner／缺 tenant 各一）、`:365`（identity 不是 Hash）、`:369`（空白字串當身分） |
+| R5 | MCP schema 不暴露 owner／tenant | `conformance_3a.rb:379`（ReadTool）、`:387`（所有 tool）、`:425`（mcp_server 不得再過濾一次） |
+| R6 | 非法 surface／binding → 由既有授權拒絕 | `conformance_3a.rb:474`（surface 不在閉集）、`:477`（缺 binding） |
+
+**額外驗證**（不是卡片條文，是本次補跑的）：
+
 ```
-R1 同 owner ＋同 tenant         → 取得內容          ✅
-R2 不同 owner                   → 不回              ✅
-R3 同 owner、不同 tenant        → 不回              ✅
-R4 請求宣稱的配對不符           → 不回              ✅
-   scope_mode 推導不出配對      → 不回              ✅
-R5 MCP schema 不暴露身分欄位    → owner_ref／tenant_id／employee_owner_ref／
-                                   decided_by 四個全部不出現   ✅
-R6 非法 surface／binding        → 由既有 authorize! 拒絕，**且在碰 store 之前**
-   非法 surface                 → PMR_SURFACE_NOT_IN_CLOSED_ENUM
-   禁用 surface（HTTP_TUNNEL）  → PMR_SURFACE_FORBIDDEN
-   MCP 缺 binding               → PMR_MCP_OPERATION_MISSING_HOST_BINDING
-   CLI 謊稱有 binding           → PMR_CLI_OPERATION_CLAIMS_HOST_BINDING
-   MCP ＋ 非法 binding          → PMR_HOST_BINDING_NOT_MAP
+請求宣稱的配對不符              → 不回
+scope_mode 推導不出配對（BOGUS） → 不回
+禁用 surface（HTTP_TUNNEL）     → PMR_SURFACE_FORBIDDEN
+CLI 謊稱有 binding              → PMR_CLI_OPERATION_CLAIMS_HOST_BINDING
+MCP ＋ 非法 binding             → PMR_HOST_BINDING_NOT_MAP
 ```
 
 實作在 `runtime.rb#read_rows_projected`，權限判定在 `Recall.permission_decision`
-／`Recall.owned_by?`。測試 `test/recall_bounded.rb` 36 個案例。
+／`Recall.owned_by?`。另有 `test/recall_bounded.rb` 36 個案例（召回路徑），
+但 **R4、R5、R6 的主要證據在 `conformance_3a.rb`，不在 recall_bounded**。
+
+### ⚠️ 我在結案時把 R4 對錯了條文
+
+我第一版寫「R4 請求宣稱的配對不符 → 不回」。**卡片原文的 R4 是
+`receipt identity 任一欄缺漏 → 拒絕`**（第 99 行），講的是 install identity
+少了 `employee_owner_ref` 或 `tenant_id` 時必須拒絕，不是請求配對。
+
+而且我當時跑的那個「實證」是**我自己在 -e 裡重寫了一遍判斷邏輯**，根本沒呼叫
+產品程式——那不是證據。真正的證據一直都在 `conformance_3a.rb:356-373`。
+
+review 2026-10-07 抓到並更正。**結案證據不能是未保存的一次性 runtime 輸出**；
+真 runtime 實證只能當補充。
 
 **仍然只宣稱做得到的事**：這是「取出後 bounded projection」，不是
 database-level row authorization。`store.rows` 會把所有列的 `resource_json`

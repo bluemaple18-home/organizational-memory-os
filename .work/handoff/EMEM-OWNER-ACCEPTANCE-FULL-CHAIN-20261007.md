@@ -19,18 +19,34 @@
 
 我自己整套跑過一遍，所以照著打一定會成功。
 
-## 0. 準備（從交付包解出來，不裝到正式環境）
+## 0. 準備
+
+**整套在 subshell 裡做**，所以它改的 `HOME` 不會影響你目前這個 terminal
+——離開 subshell 就自動恢復，不需要收尾清環境變數。
+
+先開 subshell（往後每一段都在這個 subshell 裡打）：
 
 ```bash
-export D=/tmp/omos-acceptance && rm -rf $D && mkdir -p $D
-cd $D
-unzip -q ~/OMOS-Personal-Memory-728d657.zip
-export T=$D/OMOS-Personal-Memory HOME=$D/home ST=$D/home/.omos/personal-memory/personal.db
-mkdir -p $HOME
-B() { BUNDLE_GEMFILE=$T/Gemfile $T/exe/omos-personal-memory "$@"; }
-
-B setup --home $HOME --owner urn:omos:employee:matt --tenant t-clickforce --no-schedule
+bash
 ```
+
+然後：
+
+```bash
+D="$HOME/omos-acceptance"          # 固定路徑，不用 /tmp
+rm -rf "$D" && mkdir -p "$D/home"
+unzip -q ~/OMOS-Personal-Memory-728d657.zip -d "$D"
+
+T="$D/OMOS-Personal-Memory"
+ST="$D/home/.omos/personal-memory/personal.db"
+export HOME="$D/home"              # 只在這個 subshell 裡成立
+B() { BUNDLE_GEMFILE="$T/Gemfile" "$T/exe/omos-personal-memory" "$@"; }
+
+B setup --home "$D/home" --owner urn:omos:employee:matt --tenant t-clickforce --no-schedule
+```
+
+> `D` 先設好才 `export HOME`，所以 `$D` 指的是你**真正的**家目錄底下，
+> 不是沙箱裡面。路徑全部加引號。
 
 **預期**：`doctor: 25 OK / 5 WARN / 0 FAIL`
 （5 個 WARN 是 Host trigger／trust 等在這台機器上無法觀測的項目，與本次無關。）
@@ -38,14 +54,14 @@ B setup --home $HOME --owner urn:omos:employee:matt --tenant t-clickforce --no-s
 ## 1. 存進去
 
 ```bash
-cat > $D/決定-WAL.md <<'TXT'
+cat > "$D/決定-WAL.md" <<'TXT'
 # 改用 WAL 模式
 
 備份只要帶走 .db 就好。
 TXT
 
-B import $D/決定-WAL.md --store $ST --memory-kind DECISION
-export C=$(B read --store $ST | awk '$1=="PersonalMemoryCandidate"{print $2}')
+B import "$D/決定-WAL.md" --store "$ST" --memory-kind DECISION
+C=$(B read --store "$ST" | awk '$1=="PersonalMemoryCandidate"{print $2}')
 ```
 
 此時它只是**提案**，還不是記憶。
@@ -53,8 +69,8 @@ export C=$(B read --store $ST | awk '$1=="PersonalMemoryCandidate"{print $2}')
 ## 2. 查核
 
 ```bash
-B promote verify --store $ST --candidate $C
-export R=$(B promote verify --store $ST --candidate $C | awk '$1=="receipt"{print $2}')
+B promote verify --store "$ST" --candidate "$C"
+R=$(B promote verify --store "$ST" --candidate "$C" | awk '$1=="receipt"{print $2}')
 ```
 
 **預期**：`查核 PASS`，底下六條 `PASS`。
@@ -63,7 +79,7 @@ export R=$(B promote verify --store $ST --candidate $C | awk '$1=="receipt"{prin
 ## 3. 展示並問你
 
 ```bash
-B promote ask --store $ST --candidate $C --receipt $R
+B promote ask --store "$ST" --candidate "$C" --receipt "$R"
 ```
 
 **預期**：先印出要採納的內容全文，然後問
@@ -75,7 +91,7 @@ B promote ask --store $ST --candidate $C --receipt $R
 ## 4. ★ 你回答
 
 ```bash
-B promote accept --store $ST --candidate $C --receipt $R --answer "好，收進來"
+B promote accept --store "$ST" --candidate "$C" --receipt "$R" --answer "好，收進來"
 ```
 
 **預期**：`已升格成記憶：urn:omos:personal-memory:record:...`
@@ -86,7 +102,7 @@ B promote accept --store $ST --candidate $C --receipt $R --answer "好，收進�
 ## 5. 叫出來
 
 ```bash
-B recall --store $ST --intent "WAL 備份"
+B recall --store "$ST" --intent "WAL 備份"
 ```
 
 **預期**
@@ -102,31 +118,31 @@ B recall --store $ST --intent "WAL 備份"
 換個不相關的問法試試，應該什麼都不給、並說明為什麼：
 
 ```bash
-B recall --store $ST --intent "量子編織"
+B recall --store "$ST" --intent "量子編織"
 ```
 
 ## 6. 改掉記錯的
 
 ```bash
-export REC=$(B read --store $ST | awk '$1=="PersonalMemoryRecord"{print $2}')
-export EV=$(BUNDLE_GEMFILE=$T/Gemfile /opt/homebrew/opt/ruby@3.4/bin/ruby -rbundler/setup \
+REC=$(B read --store "$ST" | awk '$1=="PersonalMemoryRecord"{print $2}')
+EV=$(BUNDLE_GEMFILE="$T/Gemfile" /opt/homebrew/opt/ruby@3.4/bin/ruby -rbundler/setup \
   -rsqlite3 -rjson -e '
   db=SQLite3::Database.new(ARGV[0],readonly:true)
   puts JSON.parse(db.execute("select resource_json from memory_rows where kind=? limit 1",
-    ["MemorySupportLink"])[0][0])["evidence_ref"]' $ST)
+    ["MemorySupportLink"])[0][0])["evidence_ref"]' "$ST")
 
-B correct propose --store $ST --record $REC --kind INVALIDATE --evidence $EV
-export P=$(B correct propose --store $ST --record $REC --kind INVALIDATE --evidence $EV \
+B correct propose --store "$ST" --record "$REC" --kind INVALIDATE --evidence "$EV"
+P=$(B correct propose --store "$ST" --record "$REC" --kind INVALIDATE --evidence "$EV" \
   | awk '$1=="提案"{print $2}')
-B correct verify --store $ST --proposal $P
-export CR=$(B correct verify --store $ST --proposal $P | awk '$1=="receipt"{print $2}')
-B correct ask --store $ST --proposal $P --receipt $CR
+B correct verify --store "$ST" --proposal "$P"
+CR=$(B correct verify --store "$ST" --proposal "$P" | awk '$1=="receipt"{print $2}')
+B correct ask --store "$ST" --proposal "$P" --receipt "$CR"
 ```
 
 **預期**：`要作廢這筆記憶嗎？（改用 WAL 模式）［...］`
 
 ```bash
-B correct apply --store $ST --proposal $P --receipt $CR --answer "對，這筆記錯了"
+B correct apply --store "$ST" --proposal "$P" --receipt "$CR" --answer "對，這筆記錯了"
 ```
 
 **預期**
@@ -139,16 +155,16 @@ B correct apply --store $ST --proposal $P --receipt $CR --answer "對，這筆�
 ## 7. 作廢後不再叫出來，但紀錄還在
 
 ```bash
-B recall --store $ST --intent "WAL 備份"
+B recall --store "$ST" --intent "WAL 備份"
 ```
 
 **預期**：`沒有相關的記憶。`
 
 ```bash
-BUNDLE_GEMFILE=$T/Gemfile /opt/homebrew/opt/ruby@3.4/bin/ruby -rbundler/setup -rsqlite3 -e '
+BUNDLE_GEMFILE="$T/Gemfile" /opt/homebrew/opt/ruby@3.4/bin/ruby -rbundler/setup -rsqlite3 -e '
 db=SQLite3::Database.new(ARGV[0],readonly:true)
 db.execute("select kind,count(*) from memory_rows group by kind order by kind")
-  .each { |k,n| puts "  #{k} = #{n}" }' $ST
+  .each { |k,n| puts "  #{k} = #{n}" }' "$ST"
 ```
 
 **預期**
@@ -168,7 +184,7 @@ db.execute("select kind,count(*) from memory_rows group by kind order by kind")
 ## 8. 從資料庫讀回三樣東西（Owner 裁決的驗收條文）
 
 ```bash
-BUNDLE_GEMFILE=$T/Gemfile /opt/homebrew/opt/ruby@3.4/bin/ruby -rbundler/setup \
+BUNDLE_GEMFILE="$T/Gemfile" /opt/homebrew/opt/ruby@3.4/bin/ruby -rbundler/setup \
   -rsqlite3 -rjson -e '
 db=SQLite3::Database.new(ARGV[0],readonly:true)
 g=->(k){ db.execute("select resource_json from memory_rows where kind=?",[k])
@@ -186,7 +202,7 @@ puts "③ 你的同意 #{a["decision"]} / #{a["decided_by"]}"
 puts "   你說的話 #{a["answer"]}"
 s=g.("MemorySupersessionReceipt").first
 puts "④ 更正 #{s["correction_kind"]} → #{s["resulting_record_status"]}"
-puts "   舊的 ref 仍保留 #{s["old_record_ref"]==rec["record_id"]}"' $ST
+puts "   舊的 ref 仍保留 #{s["old_record_ref"]==rec["record_id"]}"' "$ST"
 ```
 
 **預期**
@@ -209,7 +225,7 @@ receipt 表達。資料庫不可就地改寫，那是契約明文禁止的。）
 ## ⚠️ 有一格以前是錯的，現在對了
 
 ```bash
-B inbox list --store $ST
+B inbox list --store "$ST"
 ```
 
 以前這裡會把已升格的那筆標成 `PROPOSED`。現在顯示現況。
@@ -225,9 +241,22 @@ B inbox list --store $ST
 
 ## 收尾
 
+**離開 subshell 就好** —— `HOME` 與所有變數自動恢復，不需要 `unset` 任何東西：
+
 ```bash
-rm -rf /tmp/omos-acceptance
-unset D T HOME ST C R REC EV P CR   # 或直接關掉這個 terminal
+exit
 ```
 
-正式家目錄全程不會被碰；那個殘留的空資料庫依你的指示保留，未動。
+回到原本的 shell 後，確認 `HOME` 正常、再刪掉沙箱：
+
+```bash
+echo "$HOME"                       # 應該是 /Users/matt
+rm -rf "$HOME/omos-acceptance"
+```
+
+正式家目錄全程不會被碰（`setup` 只寫進 `$D/home`）；那個殘留的空資料庫依你的
+指示保留，未動。
+
+> **為什麼不用 `unset HOME`**：review 2026-10-07 抓到我第一版在收尾直接
+> `unset HOME`。你如果繼續用同一個 terminal，`HOME` 就消失了，之後很多指令
+> 會壞掉。改成 subshell 之後這個風險從根本不存在。
