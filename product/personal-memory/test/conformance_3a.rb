@@ -37,6 +37,18 @@ R2 = F.record_id("02")
 R3 = F.record_id("03")
 CLI = OMOS::Runtime::SURFACES[:cli]
 
+# Runtime 的原始碼 = runtime.rb **加上** runtime/ 底下所有切片。
+#
+# 重構把方法搬進 runtime/*_slice.rb 之後，只讀 runtime.rb 的原始碼斷言會對搬走的
+# 程式碼**變盲**：否定式的（「舊錯碼不得出現」「不得引用 oracle」）照樣 PASS，
+# 而違規的程式碼其實躲在切片裡。用 glob 讀，新增切片自動納入、不必記得改清單。
+RUNTIME_FILES = ["lib/omos/runtime.rb",
+                 *Dir[File.join(OMOS::Contract::ARTIFACT_ROOT, "lib/omos/runtime/*.rb")]
+                    .sort.map { |f| f.sub("#{OMOS::Contract::ARTIFACT_ROOT}/", "") }].freeze
+RUNTIME_SRC = lambda do
+  RUNTIME_FILES.map { |f| File.read(File.join(OMOS::Contract::ARTIFACT_ROOT, f)) }.join("\n")
+end
+
 
 Dir.mktmpdir("omos-3a") do |dir|
   path = File.join(dir, "personal.db")
@@ -123,6 +135,14 @@ Dir.mktmpdir("omos-3a") do |dir|
   C.check("收 kind: 的入口至少 2 個（防搬走後枚舉靜默歸零）",
           kind_entries.inspect,
           kind_entries.size >= 2)
+
+  # 同一個病的另一個樣子：原始碼斷言只讀 runtime.rb，搬走的程式碼就看不見。
+  # 這條只擋「helper 退化成只讀 runtime.rb」，不證明切片清單完整（glob 負責完整）。
+  C.check("runtime 原始碼斷言涵蓋所有切片檔（防只讀 runtime.rb 而變盲）",
+          RUNTIME_FILES.inspect,
+          RUNTIME_FILES.size >= 3 &&
+            RUNTIME_FILES.include?("lib/omos/runtime/correction_slice.rb") &&
+            RUNTIME_FILES.include?("lib/omos/runtime/acceptance_slice.rb"))
 
   C.check("Record 整個寫不進去：資料表裡沒有任何 PersonalMemoryRecord",
           store.db.get_first_value(
@@ -226,14 +246,14 @@ Dir.mktmpdir("omos-3a") do |dir|
           OMOS::Runtime::RECORD_UNAVAILABLE == "PMR_RECORD_MATERIALIZATION_UNAVAILABLE")
 
   C.check("Record 的拒絕錯碼不得被改掉（對外契約）",
-          File.read(File.join(lib_root, "omos/runtime.rb"))
+          RUNTIME_SRC.call
               .include?(OMOS::Runtime::RECORD_UNAVAILABLE).to_s,
-          File.read(File.join(lib_root, "omos/runtime.rb"))
+          RUNTIME_SRC.call
               .include?(OMOS::Runtime::RECORD_UNAVAILABLE))
   C.check("舊錯碼 PMR_RECORD_REQUIRES_MATERIALIZER 已不再使用（不留兩套語彙）",
-          File.read(File.join(lib_root, "omos/runtime.rb"))
+          RUNTIME_SRC.call
               .include?("PMR_RECORD_REQUIRES_MATERIALIZER").to_s,
-          !File.read(File.join(lib_root, "omos/runtime.rb"))
+          !RUNTIME_SRC.call
                .include?("PMR_RECORD_REQUIRES_MATERIALIZER"))
 
   # 偽造 receipt 這條路現在走不通——**但不是因為 receipt 被解析了**。
@@ -988,7 +1008,7 @@ Dir.mktmpdir("omos-3a") do |dir|
           .reject { |l| l.strip.start_with?("#") }.join
     end
     presence_code = code_only.call("lib/omos/presence.rb")
-    runtime_code = code_only.call("lib/omos/runtime.rb")
+    runtime_code = RUNTIME_FILES.map { |f| code_only.call(f) }.join
     C.check("C7 presence 不得寫入 personal_acceptance_ref（Owner 明訂）",
             [presence_code, runtime_code].join.scan(/personal_acceptance_ref/).uniq.inspect,
             !presence_code.include?("personal_acceptance_ref") &&
@@ -1416,7 +1436,7 @@ Dir.mktmpdir("omos-3a") do |dir|
 
   # 邊界（Owner 明示）：oracle 不得進入寫入治理路徑。這裡做成機器檢查，
   # 而不是只寫在註解裡——runtime.rb 一旦引用 oracle，這條就會紅。
-  runtime_src = File.read(File.expand_path("../lib/omos/runtime.rb", __dir__))
+  runtime_src = RUNTIME_SRC.call
   C.check("寫入路徑未引用 journal oracle",
         runtime_src.include?("LogOracle") || runtime_src.include?("RuntimeLogOracle") ? "有引用" : "無引用",
         !runtime_src.include?("LogOracle") && !runtime_src.include?("RuntimeLogOracle"))

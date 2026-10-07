@@ -305,7 +305,13 @@ class PromotionToRecordTest < Minitest::Test
 
   # 只有一條路徑建立 Record——原始碼斷言，不用執行反證。
   def test_only_one_call_site_creates_a_record_row
-    src = File.read(File.expand_path("../lib/omos/runtime.rb", __dir__))
+    # 讀 runtime.rb **加上** runtime/ 底下所有切片。重構把升格搬進
+    # runtime/acceptance_slice.rb 之後，只讀 runtime.rb 會得到 0 個呼叫點，
+    # 而底下的 refute 也變成空轉——第二條建立 Record 的路徑躲進切片就看不見。
+    files = [File.expand_path("../lib/omos/runtime.rb", __dir__),
+             *Dir[File.expand_path("../lib/omos/runtime/*.rb", __dir__)].sort]
+    assert_operator files.size, :>=, 3, "切片檔沒被涵蓋到：#{files.inspect}"
+    src = files.map { |f| File.read(f) }.join("\n")
     # repair-01 之後落地改走 prepare_row! ＋ commit_prepared!，所以形狀變了。
     # 斷言的意圖不變：**整支 runtime 裡提到 RECORD_KIND 的寫入點只能有一個**。
     sites = src.scan(/prepare_row!\(kind: RECORD_KIND/).size
