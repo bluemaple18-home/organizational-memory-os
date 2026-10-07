@@ -26,7 +26,7 @@ line() { printf '\n%s\n' "──────────────────
 
 line; echo "第 1 步　安裝到沙箱：$D"
 B setup --home "$D/home" --owner urn:omos:employee:matt \
-        --tenant t-clickforce --no-schedule | grep -o "doctor:.*"
+        --tenant t-clickforce --no-schedule | grep -o "doctor: .*" | head -1
 echo "（要看到 0 FAIL。那 5 個 WARN 是這台機器上測不到的項目，與驗收無關。）"
 
 line; echo "第 2 步　存一筆決定進去"

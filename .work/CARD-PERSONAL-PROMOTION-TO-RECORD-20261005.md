@@ -1,6 +1,12 @@
 ---
 id: PERSONAL-PROMOTION-TO-RECORD-20261005
 status: DONE（repair-01 取得 GO 2026-10-05；A10 真人驗收待 Owner）
+
+**真人驗收 2026-10-07 PASS**（Owner 本人執行）。四樣東西全部從 SQLite 讀回：
+內容、查核 PASS 6 條、`ACCEPTED / 由 USER 決定`、更正 `INVALIDATE → INVALIDATED`。
+答案存成 `好，收進`——Owner 按 Enter 早了一個字，它原樣存了他實際打的字，
+證明那句同意不是罐頭字串。詳見 `EMEM-OWNER-ACCEPTANCE-RESULT-20261007.md`。
+
 type: implementation
 lane: A
 mainline: CC
