@@ -33,8 +33,9 @@ bash
 然後：
 
 ```bash
-D="$HOME/omos-acceptance"          # 固定路徑，不用 /tmp
-rm -rf "$D" && mkdir -p "$D/home"
+D="$(mktemp -d /private/tmp/omos-acceptance.XXXXXX)"   # 每次都是新目錄
+echo "沙箱： $D"
+mkdir -p "$D/home"
 unzip -q ~/OMOS-Personal-Memory-728d657.zip -d "$D"
 
 T="$D/OMOS-Personal-Memory"
@@ -45,8 +46,14 @@ B() { BUNDLE_GEMFILE="$T/Gemfile" "$T/exe/omos-personal-memory" "$@"; }
 B setup --home "$D/home" --owner urn:omos:employee:matt --tenant t-clickforce --no-schedule
 ```
 
-> `D` 先設好才 `export HOME`，所以 `$D` 指的是你**真正的**家目錄底下，
-> 不是沙箱裡面。路徑全部加引號。
+> **為什麼用 `mktemp`**：review 2026-10-07 抓到我上一版把沙箱寫成固定的
+> `$HOME/omos-acceptance`，下一行就 `rm -rf`。你如果剛好已經有同名資料夾，
+> 裡面的東西會被無條件刪掉——**而那就在你真正的家目錄裡**，和本文件
+> 「正式家目錄全程不會被碰」的說法直接矛盾。我已重現過：放一個
+> `keep.txt` 進去，跑完就消失了。
+>
+> `mktemp -d` 每次產生一個新的唯一目錄，不可能撞到你已有的東西，收尾也只刪
+> 它回傳的那一個路徑。路徑全部加引號。
 
 **預期**：`doctor: 25 OK / 5 WARN / 0 FAIL`
 （5 個 WARN 是 Host trigger／trust 等在這台機器上無法觀測的項目，與本次無關。）
@@ -241,21 +248,31 @@ B inbox list --store "$ST"
 
 ## 收尾
 
-**離開 subshell 就好** —— `HOME` 與所有變數自動恢復，不需要 `unset` 任何東西：
+**先在 subshell 裡刪掉這次的沙箱**（離開之後 `$D` 就沒了，刪不到）：
+
+```bash
+echo "$D"                 # 確認是 /private/tmp/omos-acceptance.XXXXXX 這種路徑
+rm -rf "$D"
+```
+
+然後離開 —— `HOME` 與所有變數自動恢復，不需要 `unset` 任何東西：
 
 ```bash
 exit
 ```
 
-回到原本的 shell 後，確認 `HOME` 正常、再刪掉沙箱：
+回到原本的 shell，確認 `HOME` 正常：
 
 ```bash
-echo "$HOME"                       # 應該是 /Users/matt
-rm -rf "$HOME/omos-acceptance"
+echo "$HOME"              # 應該是 /Users/matt
 ```
 
-正式家目錄全程不會被碰（`setup` 只寫進 `$D/home`）；那個殘留的空資料庫依你的
-指示保留，未動。
+**你的家目錄全程不會被碰**：沙箱由 `mktemp -d` 開在 `/private/tmp` 底下，
+`setup` 只寫進 `$D/home`，收尾只刪 `mktemp` 回傳的那一個路徑。
+那個殘留的空資料庫依你的指示保留，未動。
+
+> 忘記在 subshell 裡刪也沒關係——它在 `/private/tmp`，重開機就不見了。
+> 想手動清：`ls -d /private/tmp/omos-acceptance.*` 看一下再刪。
 
 > **為什麼不用 `unset HOME`**：review 2026-10-07 抓到我第一版在收尾直接
 > `unset HOME`。你如果繼續用同一個 terminal，`HOME` 就消失了，之後很多指令
