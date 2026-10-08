@@ -62,3 +62,16 @@ mcp_tool_calls 16；correction 22（124 assertions）；gate_parity 12；governa
 沒有新增掃描框架或共用靜態 gate（你上一輪說過：第二次再出現才值得）。這已經是
 「原始碼斷言對切片變盲」的第二輪，但兩輪的修法都是各自改掃描範圍，沒有新制度；
 若下一片（查核）又出現第三次，我會提議一個共用 helper，而不是擅自做。
+
+## 裁決（2026-10-08，Owner 指示收尾）
+
+**GO，S2 收尾。** 外部 review 對 `f197a4c` 的結論：先前 P1、P2 都已關閉，沒有新的阻塞問題。
+
+- P1（correction.rb 掃描漏切片）已修：Ruby 3.4.10／Bundler 實跑 22 runs／124 assertions／0 failures。
+- P2（C6 掃描範圍）已修：改為 `lib/omos/**/*.rb`，有切片涵蓋下限；conformance_3a 167/167。
+- 額外：gate_parity 12/88、promotion_to_record 15/74、`git diff --check` PASS。
+- `bfbc86a` 相對 `f197a4c` 只補交付包的 review SHA，沒有改程式。
+
+**不阻塞的 P3（不為 S2 開 Repair 02，下一張相關卡碰到時一起收）：**
+1. `conformance_3a.rb:1008` 的 `rt_src` 直接 `File.read(runtime.rb)`，目前沒被使用，可清掉。
+2. `governance_derivation.rb:86` 測試名稱寫「anywhere」，實際是 5 個固定檔＋`runtime/*.rb`；之後改成遞迴掃 `lib/omos/**/*.rb` 讓名稱與保證一致。
