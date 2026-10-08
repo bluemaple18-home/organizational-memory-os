@@ -80,8 +80,13 @@ class GovernanceDerivationTest < Minitest::Test
   end
 
   def test_the_product_does_not_hardcode_the_pair_anywhere
-    %w[inbox.rb recall.rb cli.rb mcp_server.rb].each do |file|
-      code = File.read(File.expand_path("../lib/omos/#{file}", __dir__))
+    lib = File.expand_path("../lib/omos", __dir__)
+    # runtime 本體與切片也要掃：升格時 build_record 會寫 governance 配對，
+    # 那段程式碼在 runtime/acceptance_slice.rb。
+    files = %w[inbox.rb recall.rb cli.rb mcp_server.rb runtime.rb] +
+            Dir[File.join(lib, "runtime/*.rb")].sort.map { |f| f.sub("#{lib}/", "") }
+    files.each do |file|
+      code = File.read(File.join(lib, file))
                  .lines.reject { |l| l.strip.start_with?("#") }.join
       refute_match(/"EMPLOYEE_OWNED"/, code,
                    "#{file} 不得寫死 EMPLOYEE_OWNED——那個值不在任何宣告的詞彙裡")

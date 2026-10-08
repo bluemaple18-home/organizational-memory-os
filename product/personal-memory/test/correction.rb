@@ -607,11 +607,18 @@ class CorrectionTest < Minitest::Test
   # --- A9：沒有任何刪除路徑（原始碼斷言）-------------------------------
 
   def test_nothing_in_the_correction_path_deletes_a_row
-    %w[correction.rb runtime.rb effective_state.rb].each do |file|
-      code = File.read(File.expand_path("../lib/omos/#{file}", __dir__))
-                 .lines.reject { |l| l.strip.start_with?("#") }.join
+    # 更正的實作搬進 runtime/correction_slice.rb 之後，只讀 runtime.rb 對它是盲的：
+    # 在切片裡加一行 DELETE，這條照樣 PASS（review 2026-10-08 實測重現）。
+    # 所以 runtime 部分用 glob 讀本體＋所有切片。
+    lib = File.expand_path("../lib/omos", __dir__)
+    files = [File.join(lib, "correction.rb"), File.join(lib, "effective_state.rb"),
+             File.join(lib, "runtime.rb"), *Dir[File.join(lib, "runtime/*.rb")].sort]
+    assert_operator files.count { |f| f.include?("/runtime/") }, :>=, 2,
+                    "切片檔沒被涵蓋到：#{files.inspect}"
+    files.each do |file|
+      code = File.read(file).lines.reject { |l| l.strip.start_with?("#") }.join
       refute_match(/DELETE\s+FROM\s+memory_rows/i, code,
-                   "#{file} 不得有刪除記憶列的路徑（history_erasure 是 forbidden）")
+                   "#{file.sub("#{lib}/", "")} 不得有刪除記憶列的路徑（history_erasure 是 forbidden）")
     end
   end
 

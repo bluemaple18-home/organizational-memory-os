@@ -991,11 +991,18 @@ Dir.mktmpdir("omos-3a") do |dir|
                         "mcp_server.rb#call"].sort)
 
     # C6 產品碼不得注入 presence double
-    product_src = Dir.glob(File.join(OMOS::Contract::ARTIFACT_ROOT, "lib/omos/*.rb"))
-                     .map { |f| [File.basename(f), File.read(f)] }
+    # `**/*.rb` 遞迴：原本只掃 `lib/omos/*.rb`，runtime/ 底下的切片不在內
+    # （review 2026-10-08：在 acceptance_slice 加 `self.presence = double`，166/166 照樣 PASS）。
+    # 保留相對路徑，失敗訊息才分得出是哪個檔。
+    omos_root = File.join(OMOS::Contract::ARTIFACT_ROOT, "lib/omos")
+    product_src = Dir.glob(File.join(omos_root, "**/*.rb"))
+                     .map { |f| [f.sub("#{omos_root}/", ""), File.read(f)] }
     injectors = product_src.select { |_, src| src.include?(".presence =") }.map(&:first)
     C.check("C6 產品碼不得注入 presence double（只有測試能注入）",
             injectors.inspect, injectors.empty?)
+    C.check("C6 掃描涵蓋 runtime/ 底下的切片（防只掃 lib/omos/*.rb 而變盲）",
+            product_src.map(&:first).grep(%r{\Aruntime/}).inspect,
+            product_src.map(&:first).grep(%r{\Aruntime/}).size >= 2)
 
     # C7 證據欄位名鎖定，且不得碰 personal_acceptance_ref
     rt_src = File.read(File.join(OMOS::Contract::ARTIFACT_ROOT, "lib/omos/runtime.rb"))

@@ -8,6 +8,7 @@ write_row_unchecked 直接呼叫也一律拒絕（最深入口）
 Runtime 每個收 kind: 的 public method 都拒絕 Record（枚舉，非列舉）
 收 kind: 的入口至少 2 個（防搬走後枚舉靜默歸零）
 runtime 原始碼斷言涵蓋所有切片檔（防只讀 runtime.rb 而變盲）
+C6 掃描涵蓋 runtime/ 底下的切片（防只掃 lib/omos/*.rb 而變盲）
 Record 整個寫不進去：資料表裡沒有任何 PersonalMemoryRecord
 write_row_via／MATERIALIZER_VIA 已從產品碼移除（不是留著沒接）
 只有已知的入口能呼叫 write_row_unchecked／write_row_via（Ripper AST，非正規式）
