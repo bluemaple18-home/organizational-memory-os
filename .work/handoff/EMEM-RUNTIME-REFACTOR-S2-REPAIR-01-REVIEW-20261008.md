@@ -2,7 +2,7 @@
 
 ```
 base     1cb9895（S2，NO_GO：P1×1、P2×1）
-review   （見 git log 最新一筆）
+review   f197a4c
 ```
 
 ## 結論
