@@ -1,6 +1,6 @@
 ---
 id: PERSONAL-RUNTIME-REFACTOR-20261005
-status: OPEN
+status: CLOSED
 type: refactor
 lane: single（實作可用 Sonnet，Mainline＋GPT review）
 model: Sonnet 可做 §可以動 的範圍；§不可動 不得交給任何模型自行判斷
@@ -210,3 +210,15 @@ S2（確認＋升格＋更正）、S3（查核）、S4（closeout）均已 GO。
 **本卡停在這裡**：剩下是授權／讀取／核心寫入（不可動），以及 `operation_log`（已參與 acceptance gate，不是獨立 seam）與薄 wrapper 的 recall。
 `<400` 若為硬性驗收，需 Owner 裁決並另開窄卡重新定義 journal／operation_log／acceptance gate 邊界；不直接開 S5。
 詳見 `.work/handoff/EMEM-RUNTIME-REFACTOR-S4-REVIEW-20261012.md`。
+
+## 結案裁決（2026-10-12，Owner／Mainline）
+
+**正式結案。493 行接受，不開 S5。** 400 行是 Refactor-Mode **觸發門檻**，不是本卡硬性驗收；919 → 493，剩餘部分無乾淨 seam。
+400 保留為警示：之後 `runtime.rb` 要新增東西，先判斷是否形成新的真 seam，不得直接繼續塞。
+
+測試債排序（均不屬本卡）：
+1. 重放既有查核憑證（`verify_candidate!` 的 replay）：獨立開卡，優先處理——較接近實際治理行為缺口。
+2. closeout 非 Hash 的拒絕：低優先，不阻塞產品。
+3. 重複的 `authorize!`：defense-in-depth，不為了讓變異變紅硬造工作。
+
+下一步：不再碰 runtime 拆檔，回產品能力主線。
