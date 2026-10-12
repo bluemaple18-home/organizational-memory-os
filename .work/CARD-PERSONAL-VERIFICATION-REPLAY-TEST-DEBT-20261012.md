@@ -1,6 +1,6 @@
 ---
 id: PERSONAL-VERIFICATION-REPLAY-TEST-DEBT-20261012
-status: OPEN
+status: DONE_PENDING_REVIEW
 type: test-debt
 lane: single（實作可用 Sonnet，Mainline＋GPT review）
 model: Sonnet
@@ -66,3 +66,14 @@ return existing[:resource] unless existing.nil?
 用 Ruby 3.4.10（`/opt/homebrew/opt/ruby@3.4/bin`），系統 Ruby 2.6 跑不起來：
 `BUNDLE_GEMFILE=$PWD/Gemfile ruby -rbundler/setup test/verification_seam.rb`
 （在 `product/personal-memory` 下）。
+
+## 完成回報（2026-10-12）
+
+只改 `test/verification_seam.rb`：新增 `test_reverifying_in_a_later_second_replays_the_first_receipt`，沒動任何產品碼。
+時鐘用 `define_singleton_method(:now)` 搭配明確設定的 `clock`（不能用「第 N 次呼叫回第 N 個時間」，因為 journal 寫入也會呼叫 `now`）。
+
+- ① 現況 GREEN：verification_seam 11 runs／38 assertions／0 failures。
+- ② 變異（`return existing[:resource] unless existing.nil?` → `nil`，改前 diff 確認，驗完還原且 `git diff` 乾淨）：
+  新測試 **RED**，錯誤 `PMR_IN_PLACE_ROW_OVERWRITE`；**舊的同一秒測試仍綠**——證明新測試才是承重的那條。
+- ③ 回歸：3a 167／3b 87／3c 508／upstream 5；mcp_tool_calls 16；correction 22；gate_parity 12；governance_derivation 6；
+  `git diff --check` PASS。基線的 3 項既有失敗（promotion_to_record 2、recall_bounded 1、resource_contract validator）沒變。

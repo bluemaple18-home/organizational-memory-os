@@ -151,6 +151,33 @@ class VerificationSeamTest < Minitest::Test
     end
   end
 
+  # review NO_GO P1-4a：receipt_id 的 digest 不含 issued_at，但列的 canonical 含它。
+  # 上一條測試兩次呼叫在同一秒內，issued_at 相同，所以拿掉「重放既有那張」那行也會過。
+  # 這條把第二次查核的時鐘撥到不同秒，才真的讓那行承重。
+  def test_reverifying_in_a_later_second_replays_the_first_receipt
+    with_store do |rt, dir|
+      seed(rt, dir)
+      cand = candidate_of(rt)
+      t0 = Time.utc(2026, 10, 12, 0, 0, 0)
+      # journal 寫入也會呼叫 now，所以不能用「第 N 次呼叫回第 N 個時間」；
+      # 改成呼叫前明確設定「現在」。
+      clock = t0
+      rt.define_singleton_method(:now) { clock.iso8601 }
+
+      first = rt.verify_candidate!(candidate_ref: cand[:row_id], surface: S)
+      before = rt.read_rows(surface: S).count { |r| r[:kind] == "VerificationReceipt" }
+      clock = t0 + 2
+      second = rt.verify_candidate!(candidate_ref: cand[:row_id], surface: S)
+      after = rt.read_rows(surface: S).count { |r| r[:kind] == "VerificationReceipt" }
+
+      assert_equal t0.iso8601, first["issued_at"], "時鐘注入沒有生效，這條測試就沒有意義"
+      assert_equal first["receipt_id"], second["receipt_id"]
+      assert_equal first["issued_at"], second["issued_at"],
+                   "重放要回第一次查核的 issued_at（那才是事實），不是第二次的時刻"
+      assert_equal before, after, "跨秒的重複查核不得多出一列"
+    end
+  end
+
   def test_unknown_candidate_fails_closed
     with_store do |rt, _dir|
       err = assert_raises(OMOS::Runtime::Rejected) do
