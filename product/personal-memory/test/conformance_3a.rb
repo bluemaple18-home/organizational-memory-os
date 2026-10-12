@@ -142,7 +142,8 @@ Dir.mktmpdir("omos-3a") do |dir|
           RUNTIME_FILES.inspect,
           RUNTIME_FILES.size >= 3 &&
             RUNTIME_FILES.include?("lib/omos/runtime/correction_slice.rb") &&
-            RUNTIME_FILES.include?("lib/omos/runtime/acceptance_slice.rb"))
+            RUNTIME_FILES.include?("lib/omos/runtime/acceptance_slice.rb") &&
+            RUNTIME_FILES.include?("lib/omos/runtime/verification_slice.rb"))
 
   C.check("Record 整個寫不進去：資料表裡沒有任何 PersonalMemoryRecord",
           store.db.get_first_value(
@@ -1005,7 +1006,6 @@ Dir.mktmpdir("omos-3a") do |dir|
             product_src.map(&:first).grep(%r{\Aruntime/}).size >= 2)
 
     # C7 證據欄位名鎖定，且不得碰 personal_acceptance_ref
-    rt_src = File.read(File.join(OMOS::Contract::ARTIFACT_ROOT, "lib/omos/runtime.rb"))
     C.check("C7 證據欄位名鎖定 user_presence_at",
             c1.keys.sort.inspect, c1.key?(:user_presence_at))
     # **排除註解行**：presence.rb 的註解本來就寫著「不得寫進

@@ -81,10 +81,8 @@ class GovernanceDerivationTest < Minitest::Test
 
   def test_the_product_does_not_hardcode_the_pair_anywhere
     lib = File.expand_path("../lib/omos", __dir__)
-    # runtime 本體與切片也要掃：升格時 build_record 會寫 governance 配對，
-    # 那段程式碼在 runtime/acceptance_slice.rb。
-    files = %w[inbox.rb recall.rb cli.rb mcp_server.rb runtime.rb] +
-            Dir[File.join(lib, "runtime/*.rb")].sort.map { |f| f.sub("#{lib}/", "") }
+    # 遞迴掃 lib/omos 底下所有 .rb：之後新增的檔案（含 runtime/ 切片）也不會躲過。
+    files = Dir[File.join(lib, "**/*.rb")].sort.map { |f| f.sub("#{lib}/", "") }
     files.each do |file|
       code = File.read(File.join(lib, file))
                  .lines.reject { |l| l.strip.start_with?("#") }.join
