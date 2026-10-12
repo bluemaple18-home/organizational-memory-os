@@ -143,7 +143,8 @@ Dir.mktmpdir("omos-3a") do |dir|
           RUNTIME_FILES.size >= 3 &&
             RUNTIME_FILES.include?("lib/omos/runtime/correction_slice.rb") &&
             RUNTIME_FILES.include?("lib/omos/runtime/acceptance_slice.rb") &&
-            RUNTIME_FILES.include?("lib/omos/runtime/verification_slice.rb"))
+            RUNTIME_FILES.include?("lib/omos/runtime/verification_slice.rb") &&
+            RUNTIME_FILES.include?("lib/omos/runtime/closeout_slice.rb"))
 
   C.check("Record 整個寫不進去：資料表裡沒有任何 PersonalMemoryRecord",
           store.db.get_first_value(

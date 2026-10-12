@@ -46,3 +46,11 @@
 
 `runtime.rb` 仍 573 行。剩下的是母卡列為「不可動」的授權 seam 與寫入入口，以及召回／關帳；
 是否還要再切、切哪一塊，需要 Owner 裁決，我沒有擅自開。
+
+## 裁決（2026-10-12，外部 review）
+
+**GO，S3 收尾。** 無新的 P0／P1／P2。reviewer 獨立確認：查核區段去掉包裝後 0 diff；公開／private 性與三個常數維持；
+自行拿掉「候選不存在就拒絕」那行，`verification_seam` 立即 RED；`promotion_to_record` 2、`recall_bounded` 1、
+兩個 validator 的失敗在父版 `821d419` 重現相同，非 S3 引入。
+三個存活變異不併回本卡；**「重放既有 receipt」那條值得另記一張測試債**（可能打壞 retry／idempotency）。
+下一片裁決：S4 closeout；授權／寫入先不碰；recall 不單獨搬（核心早在 `Recall` 模組，只是薄 wrapper）。
