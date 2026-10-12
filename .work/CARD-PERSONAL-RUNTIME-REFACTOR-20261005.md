@@ -203,3 +203,10 @@ puts R.public_instance_methods(false).count { |m|
 
 **從 S0 開始。** S0 的反驗（故意搬 `write_row`，conformance_3a 必須紅）
 沒看到紅色之前，不要動 S1。
+
+## 進度（2026-10-12）
+
+S2（確認＋升格＋更正）、S3（查核）、S4（closeout）均已 GO。`runtime.rb` 919 → 493 行。
+**本卡停在這裡**：剩下是授權／讀取／核心寫入（不可動），以及 `operation_log`（已參與 acceptance gate，不是獨立 seam）與薄 wrapper 的 recall。
+`<400` 若為硬性驗收，需 Owner 裁決並另開窄卡重新定義 journal／operation_log／acceptance gate 邊界；不直接開 S5。
+詳見 `.work/handoff/EMEM-RUNTIME-REFACTOR-S4-REVIEW-20261012.md`。

@@ -36,3 +36,14 @@ C：拿掉 `commit_closeout` 開頭的 `raise Rejected, "PMR_CLOSEOUT_NOT_MAP" u
 
 `runtime.rb` 仍 493 行（門檻 400）。按 S3 裁決：本片 GO 後重新量測，再判斷 `operation_log`
 是否已形成真正的「證據投影」seam；授權／讀取／核心寫入維持原位，不為行數硬拆。
+
+## 裁決（2026-10-12，外部 review）
+
+**GO，S4 收尾。** 無新的 P0／P1／P2。`e953bbd..0c7eebf` `git diff --check` PASS；`commit_closeout`／`presence` 逐字等價，
+仍是 Runtime public method（owner 變 `CloseoutSlice`）；3a 167/167；`runtime.rb` 573 → 493。
+「拿掉 closeout 必須是 Hash」抓不到＝既有覆蓋缺口，不阻擋。
+
+**不做 S5（拆 operation_log）。** `operation_log` 不只是證據顯示：`AcceptanceSlice#acceptance_request!`
+（`acceptance_slice.rb` 約 64 行）直接讀它來確認問句真的送出過，已參與 acceptance gate，當獨立 evidence projection 搬走邊界是假的。
+且只約 30 行，搬完仍約 460 行；recall wrapper 約 20 行。為湊 <400 硬拆違反母卡「依真 seam 拆」。
+**這張等價搬移重構卡停在 493 行。** 若 <400 是硬性驗收，另開一張窄卡先重新定義 journal／operation_log／acceptance gate 的邊界，再決定怎麼拆。
