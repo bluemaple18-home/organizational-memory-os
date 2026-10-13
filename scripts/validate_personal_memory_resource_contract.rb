@@ -52,11 +52,21 @@ common_vocab = read_yaml(COMMON_VOCAB_PATH)
 
 resource_contracts = spec.fetch("personal_memory_resource_contracts", {})
 assert(resource_contracts["version"] == "0.1.0", "personal_memory_resource_contracts.version 必須是 0.1.0", failures)
+# 必要的四個一定要在；之後的卡合法新增的 resource（VerificationReceipt、AcceptanceReceipt、
+# MemoryCorrectionProposal、MemorySupersessionReceipt…）不會讓這條變紅。
+# 以前用「集合相等」，spec 一長大這支 validator 就永遠紅（自 2026-10-05 起）。
+missing_personal_memory_resources =
+  sorted_set(EXPECTED_PERSONAL_MEMORY_RESOURCES) - sorted_set(resource_contracts.dig("resources")&.keys.to_a)
 assert(
-  sorted_set(resource_contracts.dig("resources")&.keys.to_a) == sorted_set(EXPECTED_PERSONAL_MEMORY_RESOURCES),
-  "personal_memory_resource_contracts 必須定義四個 PMCORE-02 resources",
+  missing_personal_memory_resources.empty?,
+  "personal_memory_resource_contracts 必須包含四個 PMCORE-02 resources；缺：#{missing_personal_memory_resources.to_a.join(", ")}",
   failures
 )
+# 缺必要 resource 時後面的 evaluator 會以 KeyError 崩潰、訊息被吞掉，所以這裡直接 fail closed。
+unless missing_personal_memory_resources.empty?
+  failures.each { |failure| warn "FAIL #{failure}" }
+  exit 1
+end
 assert(resource_contracts.dig("shared_constraints", "model_summary_as_support") == "forbidden", "model summary 不得作為 support", failures)
 assert(resource_contracts.dig("shared_constraints", "cross_employee_reference_rule").to_s.include?("permission_intersection_ref"), "跨 employee reference 必須要求 permission_intersection_ref", failures)
 assert(PMRE.enum_from(spec, "personal_memory_resource_contracts", "enums", "candidate_status") == PMRE::EXPECTED_CANDIDATE_STATUSES, "candidate_status enum 不符合 PMCORE-02", failures)
