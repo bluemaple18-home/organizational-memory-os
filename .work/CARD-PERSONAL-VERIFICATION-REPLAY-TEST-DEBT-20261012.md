@@ -1,6 +1,6 @@
 ---
 id: PERSONAL-VERIFICATION-REPLAY-TEST-DEBT-20261012
-status: DONE_PENDING_REVIEW
+status: CLOSED
 type: test-debt
 lane: single（實作可用 Sonnet，Mainline＋GPT review）
 model: Sonnet
@@ -77,3 +77,10 @@ return existing[:resource] unless existing.nil?
   新測試 **RED**，錯誤 `PMR_IN_PLACE_ROW_OVERWRITE`；**舊的同一秒測試仍綠**——證明新測試才是承重的那條。
 - ③ 回歸：3a 167／3b 87／3c 508／upstream 5；mcp_tool_calls 16；correction 22；gate_parity 12；governance_derivation 6；
   `git diff --check` PASS。基線的 3 項既有失敗（promotion_to_record 2、recall_bounded 1、resource_contract validator）沒變。
+
+## 裁決（2026-10-13，外部 review）
+
+**GO，測試債關閉。** 無 P0／P1／P2。`ad735de` 只有卡片＋測試、無產品碼變更；`git diff --check` PASS；verification_seam 11 runs／38 assertions 全綠。
+reviewer 在 `/private/tmp` 隔離變異拿掉 `return existing[:resource] unless existing.nil?`：新跨秒測試 RED（`PMR_IN_PLACE_ROW_OVERWRITE`），
+11 個測試中**只有這一條**出錯，證明舊的同秒測試抓不到、新測試才承重。不改 `verify_candidate!`，不再延伸 repair。
+另外兩個低優先債（closeout 非 Hash、重複 `authorize!`）維持原裁決，不處理。
