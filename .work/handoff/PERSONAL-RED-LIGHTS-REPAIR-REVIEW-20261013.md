@@ -51,3 +51,7 @@ gate_parity 12；governance_derivation 6；`git diff --check` PASS。
 
 `surface_coverage` 不是紅燈（6 runs／21 assertions／0 failures，約 502 秒），沒動。
 B4、D1～D3、visibility_scope、PM-INTRO、taskref、其他舊卡狀態：都沒碰。
+
+## 第三張：scope validator（CARD-PERSONAL-SCOPE-VALIDATOR-STALE-20261013）
+只改 scripts/validate_personal_memory_scope_contract.rb 一行：必須有 derived_from → 不得有 derived_from。
+scope PASS、聚合 PASS；反證（spec 副本加回 derived_from）→ RED。產品碼、spec 未動。

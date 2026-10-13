@@ -93,7 +93,9 @@ assert(
 scope_modes = spec.fetch("employee_memory_scope_modes", {})
 assert(scope_modes.is_a?(Hash), "employee_memory_scope_modes 必須是 mapping，不可混用 list 與 rule", failures)
 assert(sorted_set(scope_modes.fetch("modes", [])) == sorted_set(EXPECTED_MODES), "scope modes 必須剛好是三種 PERSONAL 模式", failures)
-assert(sorted_set(scope_modes.fetch("derived_from", [])) == sorted_set(%w[ownership_mode visibility_scope]), "scope modes 必須由 ownership_mode 與 visibility_scope 分軸組成", failures)
+# Owner 裁決 2026-10-07（6481d7a）：scope_mode 是 canonical，ownership_mode／visibility_scope 是衍生欄位；
+# 舊的 derived_from 方向相反，刪除後不得重新出現。canonical_source／derived_fields 的內容由 runtime validator 承重，這裡不重複。
+assert(!scope_modes.key?("derived_from"), "employee_memory_scope_modes 不得出現 derived_from（方向已由 Owner 裁決反轉，見 derived_from_removed_rule）", failures)
 
 contract = spec.fetch("ownership_visibility_contract", {})
 mode_definitions = contract.fetch("mode_definitions", {})
