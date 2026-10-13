@@ -1,6 +1,6 @@
 ---
 id: PERSONAL-RESOURCE-CONTRACT-VALIDATOR-STALE-20261013
-status: DONE_PENDING_REVIEW
+status: CLOSED（GPT targeted review GO，2026-10-13）
 type: validator-debt
 lane: single（Sonnet 實作，GPT targeted review）
 traces: 盤點紅燈根因查證（2026-10-13）；Owner 指示開窄卡

@@ -1,6 +1,6 @@
 # CARD-PERSONAL-SCOPE-VALIDATOR-STALE-20261013
 
-狀態：DONE_PENDING_REVIEW
+狀態：CLOSED（GPT targeted review GO，2026-10-13）
 
 ## 目標
 `validate_personal_memory_scope_contract.rb` 第 96 行仍要求 `derived_from == [ownership_mode, visibility_scope]`，
