@@ -14,6 +14,7 @@ require "tmpdir"
 require "json"
 require "sqlite3"
 require "fileutils"
+require "time"
 require "omos/runtime"
 require "omos/inbox"
 require "omos/review_queue"
@@ -24,6 +25,13 @@ class PromotionToRecordTest < Minitest::Test
   OWNER = "urn:omos:employee:matt"
   TENANT = "t-x"
 
+  # **同一個固定時鐘**：資料建立時間與回顧時間都從這裡來，不依賴真實時鐘。
+  # 以前資料用真實時鐘建立、回顧時間卻寫死 2026-10-10，真實時間一過該期 anchor
+  # （2026-10-09 16:00+08:00），候選就被判成「尚未到期」，測試隨日期變紅。
+  # REVIEW_AT 所屬期的 anchor 必須不早於 SEED_AT（見 test_the_test_clock_…）。
+  SEED_AT = Time.utc(2026, 10, 5, 9)
+  REVIEW_AT = Time.utc(2026, 10, 10, 9)
+
   def with_seeded
     Dir.mktmpdir do |dir|
       path = File.join(dir, "personal.db")
@@ -31,7 +39,8 @@ class PromotionToRecordTest < Minitest::Test
       src = File.join(dir, "note.md")
       File.write(src, "# 改用 WAL\n\n要支援一邊寫一邊讀。\n")
       OMOS::Inbox.import(rt, path, src, memory_kind: "DECISION",
-                                        owner_ref: OWNER, tenant_id: TENANT, surface: S)
+                                        owner_ref: OWNER, tenant_id: TENANT, surface: S,
+                                        now: SEED_AT)
       cand = rt.read_rows(surface: S).find { |r| r[:kind] == "PersonalMemoryCandidate" }
       yield rt, path, cand[:row_id]
     end
@@ -151,6 +160,14 @@ class PromotionToRecordTest < Minitest::Test
     end
   end
 
+  # 前置條件寫成斷言：資料建立時間不得晚於回顧時間所屬期的 anchor，
+  # 否則 ReviewQueue.due 會把它判成「尚未到期」，後面的「待回顧清單」斷言就沒有意義。
+  def test_the_test_clock_puts_the_seed_before_the_review_anchor
+    anchor = Time.parse(OMOS::ReviewQueue.period_for(REVIEW_AT)[:scheduled_anchor_at])
+    assert_operator SEED_AT, :<=, anchor
+    assert_operator anchor, :<=, REVIEW_AT
+  end
+
   # --- A7：三件事都不等於同意 -------------------------------------------
 
   def test_neither_starting_a_review_nor_saving_an_interview_nor_closing_out_creates_a_record
@@ -158,7 +175,7 @@ class PromotionToRecordTest < Minitest::Test
       verified(rt, cand_ref)
 
       # 1. 開始回顧：產生待回顧清單
-      due = OMOS::ReviewQueue.due(rt, now: Time.utc(2026, 10, 10, 9), surface: S)
+      due = OMOS::ReviewQueue.due(rt, now: REVIEW_AT, surface: S)
       refute_empty due[:items], "前置條件：這筆應該出現在待回顧清單裡"
 
       # 2＋3. 保存問答並完成關帳（G1 的既有路徑）
@@ -167,7 +184,7 @@ class PromotionToRecordTest < Minitest::Test
                     "decided_by" => { cand_ref => "USER" } }
       # now 要與上面算 due 的時刻一致，否則 period 還沒開始會被擋下來。
       closeout = OMOS::ReviewLedger.build_done(
-        rt, due, { cand_ref => "UNSEEN" }, now: Time.utc(2026, 10, 10, 9),
+        rt, due, { cand_ref => "UNSEEN" }, now: REVIEW_AT,
         interview: interview, surface: S
       )
       rt.commit_closeout(closeout: closeout, surface: S)
@@ -292,12 +309,12 @@ class PromotionToRecordTest < Minitest::Test
 
   def test_a_promoted_candidate_is_no_longer_proposed_for_review
     with_seeded do |rt, _path, cand_ref|
-      before = OMOS::ReviewQueue.due(rt, now: Time.utc(2026, 10, 10, 9), surface: S)[:items]
+      before = OMOS::ReviewQueue.due(rt, now: REVIEW_AT, surface: S)[:items]
       assert(before.any? { |i| i["candidate_id"] == cand_ref })
 
       agree(rt, cand_ref, verified(rt, cand_ref))
 
-      after = OMOS::ReviewQueue.due(rt, now: Time.utc(2026, 10, 10, 9), surface: S)[:items]
+      after = OMOS::ReviewQueue.due(rt, now: REVIEW_AT, surface: S)[:items]
       refute(after.any? { |i| i["candidate_id"] == cand_ref },
              "已升格的 candidate 不得再被提案，否則同意過也會每週被重複問")
     end

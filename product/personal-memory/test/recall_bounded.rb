@@ -10,6 +10,7 @@ require "minitest/autorun"
 require "tmpdir"
 require "json"
 require "sqlite3"
+require "time"
 require "omos/runtime"
 require "omos/inbox"
 require "omos/review_queue"
@@ -18,6 +19,12 @@ class RecallBoundedTest < Minitest::Test
   S = "LOCAL_CLI"
   OWNER = "urn:omos:employee:matt"
   TENANT = "t-x"
+
+  # **同一個固定時鐘**：週回顧佇列的測試，資料建立時間與回顧時間都從這裡來。
+  # 以前資料用真實時鐘建立、回顧時間卻寫死 2026-10-10，真實時間一過該期 anchor
+  # （2026-10-09 16:00+08:00）就變紅。前置條件見 test_the_test_clock_…。
+  SEED_AT = Time.utc(2026, 10, 5, 9)
+  REVIEW_AT = Time.utc(2026, 10, 10, 9)
 
   BASE = { "requester_identity" => { "employee_owner_ref" => OWNER, "tenant_id" => TENANT },
            "requester_scope" => "EMPLOYEE_PRIVATE",
@@ -32,11 +39,14 @@ class RecallBoundedTest < Minitest::Test
     end
   end
 
-  def seed(rt, path, dir, name, body, kind: "DECISION")
+  # 週回顧佇列相關的測試要傳 `at: SEED_AT`，讓資料建立時間與 REVIEW_AT 來自同一個固定時鐘。
+  # 其他測試不傳，維持原本的真實時鐘（它們的排序斷言不依賴固定時間）。
+  def seed(rt, path, dir, name, body, kind: "DECISION", at: nil)
     src = File.join(dir, name)
     File.write(src, body)
     OMOS::Inbox.import(rt, path, src, memory_kind: kind,
-                                      owner_ref: OWNER, tenant_id: TENANT, surface: S)
+                                      owner_ref: OWNER, tenant_id: TENANT, surface: S,
+                                      **(at ? { now: at } : {}))
     rt.read_rows(surface: S).select { |r| r[:kind] == "PersonalMemoryCandidate" }
       .map { |r| r[:row_id] }
   end
@@ -689,14 +699,20 @@ class RecallBoundedTest < Minitest::Test
     end
   end
 
+  def test_the_test_clock_puts_the_seed_before_the_review_anchor
+    anchor = Time.parse(OMOS::ReviewQueue.period_for(REVIEW_AT)[:scheduled_anchor_at])
+    assert_operator SEED_AT, :<=, anchor
+    assert_operator anchor, :<=, REVIEW_AT
+  end
+
   def test_a_promoted_candidate_drops_out_of_the_weekly_queue
     with_store do |rt, path, dir|
-      cand = seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份。\n").first
-      due = OMOS::ReviewQueue.due(rt, now: Time.utc(2026, 10, 10, 9), surface: S)[:items]
+      cand = seed(rt, path, dir, "wal.md", "# 改用 WAL\n\n備份。\n", at: SEED_AT).first
+      due = OMOS::ReviewQueue.due(rt, now: REVIEW_AT, surface: S)[:items]
       assert(due.any? { |i| i["candidate_id"] == cand })
 
       promote(rt, cand)
-      after = OMOS::ReviewQueue.due(rt, now: Time.utc(2026, 10, 10, 9), surface: S)[:items]
+      after = OMOS::ReviewQueue.due(rt, now: REVIEW_AT, surface: S)[:items]
       refute(after.any? { |i| i["candidate_id"] == cand })
     end
   end
