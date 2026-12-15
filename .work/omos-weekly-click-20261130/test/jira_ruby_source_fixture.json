@@ -1,0 +1,204 @@
+{
+  "parent_evidence_ref": "urn:omos:evidence:c2e798cb-cdc1-7504-8776-6153c69f65d8",
+  "operation_request": {
+    "operation": "CREATE",
+    "outcome": "SUCCEEDED",
+    "source_evidence_ref": "urn:omos:evidence:c2e798cb-cdc1-7504-8776-6153c69f65d8",
+    "tool_call_ref": "synthetic-call",
+    "cloud_id": "synthetic-cloud",
+    "result": {
+      "key": "SSP-334",
+      "id": "12345"
+    }
+  },
+  "operation_source": {
+    "bytes": "# 原生 Jira 操作回執\n\n```json\n{\"cloud_id\":\"synthetic-cloud\",\"issue_identity\":{\"cloud_id\":\"synthetic-cloud\",\"id\":\"12345\",\"key\":\"SSP-334\"},\"native_error_reported\":false,\"operation\":\"CREATE\",\"outcome\":\"SUCCEEDED\",\"recorded_outcome\":\"SUCCEEDED\",\"source_evidence_ref\":\"urn:omos:evidence:c2e798cb-cdc1-7504-8776-6153c69f65d8\",\"tool_call_ref\":\"synthetic-call\"}\n```\n",
+    "profile": "MARKDOWN_TEXT_V1",
+    "origin": {
+      "kind": "JIRA_OPERATION_RESULT",
+      "original_filename": "jira-operation-result.md",
+      "source_evidence_ref": "urn:omos:evidence:c2e798cb-cdc1-7504-8776-6153c69f65d8",
+      "tool_call_ref": "synthetic-call",
+      "operation": "CREATE",
+      "outcome": "SUCCEEDED",
+      "issue_identity": {
+        "cloud_id": "synthetic-cloud",
+        "id": "12345",
+        "key": "SSP-334"
+      }
+    },
+    "source_identity": null,
+    "source_aliases": null,
+    "source_version": null,
+    "profile_details": null,
+    "anchors": null,
+    "admission": null
+  },
+  "jira_source": {
+    "bytes": "{\"appliedContentFormat\":\"html\",\"fields\":{\"comment\":{\"comments\":[],\"isLast\":true,\"maxResults\":100,\"startAt\":0,\"total\":0},\"description\":\"<p>合成內容</p>\",\"summary\":\"合成票\",\"updated\":\"2026-11-16T10:00:00Z\"},\"id\":\"456\",\"key\":\"SSP-336\"}",
+    "profile": "JIRA_CLOUD_ENTITY_SEGMENT_V1",
+    "origin": {
+      "kind": "JIRA_CLOUD",
+      "cloud_id": "00000000-0000-4000-8000-000000000001",
+      "issue_id": "456",
+      "issue_key": "SSP-336",
+      "permission_decision_ref": "urn:omos:personal-memory:permission-decision:00000000-0000-4000-8000-000000000001",
+      "issue_content_format": "html",
+      "comment_pagination": [
+        {
+          "startAt": 0,
+          "maxResults": 100,
+          "total": 0,
+          "isLast": true,
+          "appliedContentFormat": "html"
+        }
+      ]
+    },
+    "source_identity": {
+      "source_system": "jira-cloud",
+      "source_instance_id": "00000000-0000-4000-8000-000000000001",
+      "entity_type": "issue",
+      "native_id": "456",
+      "parent_native_id": null
+    },
+    "source_aliases": [
+      {
+        "kind": "MUTABLE_KEY",
+        "value": "SSP-336",
+        "status": "ACTIVE"
+      }
+    ],
+    "source_version": {
+      "basis": "COMPOUND_OBSERVED",
+      "kind": "UPDATED_AT_DIGEST",
+      "value": "2026-11-16T10:00:00.000000Z",
+      "secondary_digest": "sha256:e0124c2c7b19135cff611f83bd592e351b4bab0acd043e6dfe9c4948b3a8c7ac"
+    },
+    "profile_details": {
+      "deployment_type": "CLOUD",
+      "cloud_id": "00000000-0000-4000-8000-000000000001",
+      "entity_type": "issue",
+      "issue_id": "456",
+      "issue_key_alias": "SSP-336",
+      "field_id": "summary",
+      "json_pointer": "/fields/summary",
+      "renderer_profile": "ATLASSIAN_NATIVE_HTML",
+      "renderer_version": "UNVERSIONED_HOST_RENDERER",
+      "text_selector": {
+        "representation_ref": "urn:omos:representation:5f0a6cf6-caf0-7bc1-8228-10eed18be2c2",
+        "representation_digest": "sha256:4a068b2c7dffded4938ede4979f2139ee4e8f752d9f102b1908c053885de0b21",
+        "start": 0,
+        "end": 3,
+        "unit": "UNICODE_CODE_POINT",
+        "range_semantics": "START_INCLUSIVE_END_EXCLUSIVE",
+        "exact": "合成票",
+        "prefix": "",
+        "suffix": ""
+      }
+    },
+    "anchors": [
+      {
+        "source_anchor_ref": "urn:omos:source-anchor:7fbf9370-5771-72b8-81e9-3c9f0ec1f9f1",
+        "source_anchor_profile": "JIRA_CLOUD_ENTITY_SEGMENT_V1",
+        "permission_decision_ref": "urn:omos:personal-memory:permission-decision:00000000-0000-4000-8000-000000000001",
+        "profile_details": {
+          "deployment_type": "CLOUD",
+          "cloud_id": "00000000-0000-4000-8000-000000000001",
+          "entity_type": "issue",
+          "issue_id": "456",
+          "issue_key_alias": "SSP-336",
+          "field_id": "summary",
+          "json_pointer": "/fields/summary",
+          "renderer_profile": "ATLASSIAN_NATIVE_HTML",
+          "renderer_version": "UNVERSIONED_HOST_RENDERER",
+          "text_selector": {
+            "representation_ref": "urn:omos:representation:5f0a6cf6-caf0-7bc1-8228-10eed18be2c2",
+            "representation_digest": "sha256:4a068b2c7dffded4938ede4979f2139ee4e8f752d9f102b1908c053885de0b21",
+            "start": 0,
+            "end": 3,
+            "unit": "UNICODE_CODE_POINT",
+            "range_semantics": "START_INCLUSIVE_END_EXCLUSIVE",
+            "exact": "合成票",
+            "prefix": "",
+            "suffix": ""
+          }
+        }
+      },
+      {
+        "source_anchor_ref": "urn:omos:source-anchor:94dc1730-58a1-77e3-8812-f1d64d34e596",
+        "source_anchor_profile": "JIRA_CLOUD_ENTITY_SEGMENT_V1",
+        "permission_decision_ref": "urn:omos:personal-memory:permission-decision:00000000-0000-4000-8000-000000000001",
+        "profile_details": {
+          "deployment_type": "CLOUD",
+          "cloud_id": "00000000-0000-4000-8000-000000000001",
+          "entity_type": "issue",
+          "issue_id": "456",
+          "issue_key_alias": "SSP-336",
+          "field_id": "description",
+          "json_pointer": "/fields/description",
+          "renderer_profile": "ATLASSIAN_NATIVE_HTML",
+          "renderer_version": "UNVERSIONED_HOST_RENDERER",
+          "text_selector": {
+            "representation_ref": "urn:omos:representation:240d200a-8e2c-7a25-8dda-34411fdb3d78",
+            "representation_digest": "sha256:6bfddb0e2e2a90bde48252935a3a18548b03e96fef5e1f06194a009ee3cd32f2",
+            "start": 0,
+            "end": 11,
+            "unit": "UNICODE_CODE_POINT",
+            "range_semantics": "START_INCLUSIVE_END_EXCLUSIVE",
+            "exact": "<p>合成內容</p>",
+            "prefix": "",
+            "suffix": ""
+          }
+        }
+      }
+    ],
+    "admission": {
+      "capture_scope": "EMPLOYEE_PRIVATE",
+      "consent_basis": "EXTERNAL_SYSTEM_AUTHORIZED_READ",
+      "content_encoding": "UTF-8",
+      "source_system": "jira-cloud",
+      "permission_decision_ref": "urn:omos:personal-memory:permission-decision:00000000-0000-4000-8000-000000000001",
+      "access_observation": {
+        "issue": "CALLER_READABLE",
+        "comments": "CALLER_VISIBLE_SET",
+        "restricted_comment_count": 0,
+        "jsm_internal_comment_count": 0
+      }
+    }
+  },
+  "jira_input": {
+    "issue": {
+      "data": {
+        "id": "456",
+        "key": "SSP-336",
+        "fields": {
+          "summary": "合成票",
+          "description": "<p>合成內容</p>",
+          "updated": "2026-11-16T10:00:00Z"
+        },
+        "appliedContentFormat": "html"
+      }
+    },
+    "comment_pages": [
+      {
+        "data": {
+          "startAt": 0,
+          "maxResults": 100,
+          "total": 0,
+          "isLast": true,
+          "appliedContentFormat": "html",
+          "comments": []
+        }
+      }
+    ],
+    "cloud_id": "00000000-0000-4000-8000-000000000001",
+    "authorization": {
+      "source_system": "jira-cloud",
+      "cloud_id": "00000000-0000-4000-8000-000000000001",
+      "issue_locator": "SSP-336",
+      "access_mode": "READ_ONLY",
+      "permission_ref": "urn:omos:personal-memory:permission-decision:00000000-0000-4000-8000-000000000001",
+      "authorized_at": "2026-11-16T10:00:00Z"
+    }
+  }
+}

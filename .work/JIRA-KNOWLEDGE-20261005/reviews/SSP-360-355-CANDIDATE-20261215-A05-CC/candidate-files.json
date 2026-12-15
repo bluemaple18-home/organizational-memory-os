@@ -1,0 +1,137 @@
+[
+  {
+    "bytes": 81367,
+    "path": "product/company-knowledge/python/company_store.py",
+    "sha256": "16f369d963ad2bedfb999ee015eb67f928a4420a587e18ac8ba922d75b6e9896"
+  },
+  {
+    "bytes": 1967,
+    "path": "product/company-knowledge/python/knowledge_classification.py",
+    "sha256": "7d4427a0138074a9c28bd68a81be430ab8a2476e267c62ee3b1011c72141dc2a"
+  },
+  {
+    "bytes": 7961,
+    "path": "product/company-knowledge/python/jira_source_mapping.py",
+    "sha256": "e6a533318747094654ce5feb0774892cfac9039a571970be86cf52bdc7bcf5a4"
+  },
+  {
+    "bytes": 5161,
+    "path": "product/company-knowledge/python/knowledge_read.py",
+    "sha256": "eaf3a014cbfd28082340b4c1581fd47c9705a8e90b5fec59b944a874d2c80c35"
+  },
+  {
+    "bytes": 50266,
+    "path": "product/company-knowledge/python/test_company_store.py",
+    "sha256": "104ef834fb37d4da20b382dc4c1297ee56d77771b78d2f0bf38dc84d0a052416"
+  },
+  {
+    "bytes": 11676,
+    "path": "product/company-knowledge/python/test_review_classification.py",
+    "sha256": "7cc7e19c610db15faa977a924b87ec3ffe854d0fef8b13140482f839dce1590a"
+  },
+  {
+    "bytes": 16331,
+    "path": "product/company-knowledge/python/test_review_workflow.py",
+    "sha256": "9794be7f26b3e0ca983201313734844f190a1d843be11f81b5c91f5140108284"
+  },
+  {
+    "bytes": 17181,
+    "path": "product/company-knowledge/python/test_jira_source_mapping.py",
+    "sha256": "7561fa46663472d80739b793371e7bb63179c21ad96d55efc8981ad81f016cd4"
+  },
+  {
+    "bytes": 42926,
+    "path": "product/company-knowledge/python/test_knowledge_test_server.py",
+    "sha256": "3166ac2c4ab68439371e32f5b99a634ea7e8a13ea05e610a516e47369f466a50"
+  },
+  {
+    "bytes": 10795,
+    "path": "product/company-knowledge/bin/knowledge.py",
+    "sha256": "9a08b86dbf1be43ce3e82ef856d2d319ef7c2c1af675118dca5c59fda39ef55c"
+  },
+  {
+    "bytes": 37113,
+    "path": "product/company-knowledge/bin/knowledge_test_server.py",
+    "sha256": "ad0287cdd1c7f17465e68c67a7b9de9f9fe552feca303a4d0e53b308a6f61ba8"
+  },
+  {
+    "bytes": 47342,
+    "path": "product/company-knowledge/preview/console-integration.js",
+    "sha256": "5ac78f2f47f18890aabc445461e090bb15592f483298461c3f3a793f3096c1e5"
+  },
+  {
+    "bytes": 65333,
+    "path": ".work/JIRA-KNOWLEDGE-20261005/console-preview.html",
+    "sha256": "729dceab9691013a9e486bd958141d2a59280b2409e44391ce6df35708d3eb6a"
+  },
+  {
+    "bytes": 1738,
+    "path": "規格/v0.1/source-anchor-pdf-region-v1.schema.json",
+    "sha256": "4df5f3d7a8577a4fb6d7a775f434efc67460c09ea3e4dd74bd0cf90c41cf43c1"
+  },
+  {
+    "bytes": 4605,
+    "path": "規格/v0.1/source-anchor.schema.json",
+    "sha256": "8826ef524f1e6167a34134cfb32ca4468581e8919ca7e0c4c3e112434f999f2e"
+  },
+  {
+    "bytes": 1298,
+    "path": "規格/v0.1/source-anchor-markdown-text-v1.schema.json",
+    "sha256": "08a297f6ba571e1ff1aeda32a122e953453c7e61eb47b827f5768431b09468ce"
+  },
+  {
+    "bytes": 1790,
+    "path": "規格/v0.1/source-anchor-jira-cloud-entity-segment-v1.schema.json",
+    "sha256": "6acb5c3b597d811188c1a8ad65905ab57aedbea9e7011bafc26de5296269de3a"
+  },
+  {
+    "bytes": 17886,
+    "path": "規格/v0.1/raw-evidence-envelope.schema.json",
+    "sha256": "5b4a85266e479cb31347fd6732b91d849c78a7d5c0065f0938ea3cf6311dd705"
+  },
+  {
+    "bytes": 9575,
+    "path": ".work/omos-weekly-click-20261130/python/omos_jira_source.py",
+    "sha256": "e8dc89d6e59a4c88a8506a33e445b8821b788fc3ed77d4a9ac7fbd61cdea1d91"
+  },
+  {
+    "bytes": 58551,
+    "path": ".work/omos-weekly-click-20261130/python/omos_capture_store.py",
+    "sha256": "bdda15557e77acdba6e66611efbcaddd38b47aaa4358e4b2527ae256cfdb21b6"
+  },
+  {
+    "bytes": 7734,
+    "path": ".work/omos-weekly-click-20261130/test/jira_ruby_source_fixture.json",
+    "sha256": "593d5e37a471eb24267fc8751deafb603233bac0abdf34c52dfab8206aa67d68"
+  },
+  {
+    "bytes": 13483,
+    "path": "規格/v0.1/fixtures/std-01-raw-evidence-positive-fixtures.json",
+    "sha256": "7ce742bb2f7e30a00403bcdd0e13611e00b97659f4e2aedec2960bc686cb0321"
+  },
+  {
+    "bytes": 7678,
+    "path": "規格/v0.1/fixtures/std-02-source-anchor-positive-fixtures.json",
+    "sha256": "242ce525a5d7098c6a691d261714c6e4fe4e9816b7711c1e2596f0705a5af67e"
+  },
+  {
+    "bytes": 541,
+    "path": "product/company-knowledge/bin/knowledge",
+    "sha256": "fff15ce093bdec01f7a960a1eec9fa3ab5bb74f717ca259ad2316233d763edb5"
+  },
+  {
+    "bytes": 22096,
+    "path": "product/company-knowledge/python/test_codex_client.py",
+    "sha256": "442d095fb4a861291e4a7ef5a482340129d7ae128d3a664389e7b1308b3486ea"
+  },
+  {
+    "bytes": 6214,
+    "path": ".work/JIRA-KNOWLEDGE-20261005/reviews/console-live-edit.test.cjs",
+    "sha256": "1c62842a75a801724cbfb381b0bd0ad8859c7904492026e957ddb16578f5af97"
+  },
+  {
+    "bytes": 3615,
+    "path": ".work/JIRA-KNOWLEDGE-20261005/reviews/console-review-version.test.cjs",
+    "sha256": "5ae8ada0a6cca95824fc5f0da89f3abe3d6c59be8b669d34188b9a31ca1f15a0"
+  }
+]

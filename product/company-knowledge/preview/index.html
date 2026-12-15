@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SSP 知識庫 · 本機預覽</title>
+    <link rel="stylesheet" href="/preview.css">
+    <script defer src="/preview.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">KM</span><span>SSP 知識庫</span></div>
+      <span class="environment">本機預覽</span>
+    </header>
+    <main class="workspace">
+      <header class="workspace-header">
+        <h1>知識查詢</h1>
+        <a id="batch-graph" href="/batch?view=overview&amp;dimension=3d" hidden>百票 3D 圖譜</a>
+        <div class="role-control">
+          <label for="role">預覽角色</label>
+          <select id="role" disabled><option value="company">一般同事</option></select>
+        </div>
+      </header>
+      <form class="question" id="question-form">
+        <label for="question">問知識庫</label>
+        <div class="question-input">
+          <input id="question" type="text" maxlength="500" autocomplete="off" placeholder="例如：我提交了網址，但一直沒收到信，該怎麼辦？" required disabled>
+          <button id="ask" type="submit" disabled>查詢</button>
+        </div>
+      </form>
+      <div class="layout">
+        <aside class="sidebar" aria-label="知識主題">
+          <div class="sidebar-heading"><h2>主題</h2><span id="count" aria-live="polite"></span></div>
+          <label class="visually-hidden" for="search">搜尋可見主題</label>
+          <input id="search" type="search" placeholder="搜尋可見主題" autocomplete="off" disabled>
+          <nav id="topics" aria-label="可見主題"></nav>
+        </aside>
+        <article class="detail" id="detail" aria-live="polite" aria-atomic="true"><p class="empty">正在載入知識…</p></article>
+      </div>
+    </main>
+  </body>
+</html>

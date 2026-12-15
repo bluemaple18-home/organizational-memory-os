@@ -1,0 +1,18 @@
+{
+  "CC": {
+    "trace_sha256": "ee18cc7f3542a9035fd4da15dbc5c02e83113db18fb244b093d4d086c5cad5bf",
+    "tools": [
+      "Read"
+    ],
+    "errors": [],
+    "report": "SSP-360-355-CC-A05.report.json"
+  },
+  "AGY": {
+    "trace_sha256": "11c6494cf90a462a2bd282651cb993e9be4c3ddc3b92e5c74657f9107c029507",
+    "tools": [
+      "read_file"
+    ],
+    "errors": [],
+    "report": "SSP-360-355-AGY-A05-B.report.json"
+  }
+}

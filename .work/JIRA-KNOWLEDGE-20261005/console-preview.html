@@ -1,0 +1,650 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>公司 KM · 知識工作台</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --page: #f7f8fa;
+      --paper: #ffffff;
+      --nav: #f1f2f4;
+      --ink: #202833;
+      --muted: #687484;
+      --line: #e5e8ed;
+      --primary: #1262d8;
+      --selected: #f0f5ff;
+      --amber: #92621c;
+      --amber-bg: #fbf3e5;
+      --green: #28705b;
+      --green-bg: #edf6f1;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "PingFang TC", "Microsoft JhengHei", sans-serif;
+      color: var(--ink);
+      background: var(--page);
+      font-size: 14px;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    button, input, select, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: .45; }
+    button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+    :focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+    [hidden] { display: none !important; }
+    button { transition: background .14s, border-color .14s; }
+    svg { width: 19px; height: 19px; flex-shrink: 0; vertical-align: middle; }
+    .app { display: grid; grid-template-columns: 218px minmax(0, 1fr); min-height: 100vh; }
+    .sidebar { background: var(--nav); border-right: 1px solid #e1e5eb; padding: 30px 16px 20px; display: flex; flex-direction: column; height: 100vh; position: sticky; top: 0; }
+    .brand { display: flex; align-items: center; gap: 11px; padding: 0 13px 33px; font-size: 17px; font-weight: 680; letter-spacing: -.6px; }
+    .brand-mark { width: 31px; height: 34px; display: grid; place-items: center; background: #27323f; color: white; border-radius: 7px; }
+    .brand-mark svg { width: 22px; height: 22px; }
+    .nav-label { color: #808a96; font-size: 11px; letter-spacing: 1px; padding: 0 14px; margin: 6px 0 12px; }
+    nav { display: grid; gap: 5px; }
+    .nav-button { width: 100%; border: 1px solid transparent; background: none; padding: 12px 13px; border-radius: 7px; display: flex; align-items: center; gap: 11px; color: #66717e; text-align: left; }
+    .nav-button:hover { background: #e9ecf0; }
+    .nav-button[aria-current="page"] { background: white; border-color: #e2e6eb; color: #243143; font-weight: 650; box-shadow: 0 2px 3px #26364b04; }
+    .nav-number { margin-left: auto; font-size: 11px; background: #e9eef5; padding: 2px 6px; border-radius: 4px; font-variant-numeric: tabular-nums; }
+    .sidebar-bottom { margin-top: auto; padding: 20px 11px 0; }
+    .sample-note { color: var(--muted); font-size: 11px; line-height: 1.7; margin: 0 0 17px; }
+    .profile { display: flex; align-items: center; gap: 10px; border-top: 1px solid #dfe3e9; padding-top: 17px; }
+    .avatar { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #e5ebf2; color: #4b607b; font-size: 11px; font-weight: 650; flex-shrink: 0; }
+    .profile strong { display: block; font-size: 12px; font-weight: 650; }
+    .profile small { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; }
+    .main { min-width: 0; }
+    .topbar { min-height: 72px; padding: 0 38px; background: #ffffffb8; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+    .breadcrumbs { font-size: 12px; color: #858f9d; white-space: nowrap; }
+    .breadcrumbs span { color: #455363; margin-left: 12px; }
+    .top-controls { display: flex; align-items: center; gap: 14px; }
+    .search-box { display: flex; align-items: center; gap: 7px; color: #8a94a1; }
+    .search-box svg { width: 16px; }
+    .search-box input { width: 170px; border: 0; background: transparent; padding: 8px 2px; font-size: 12px; outline-offset: 1px; }
+    select { border: 1px solid var(--line); border-radius: 6px; background: white; padding: 8px 29px 8px 11px; font-size: 12px; }
+    .workspace { padding: 26px 38px 30px; max-width: 1700px; margin: auto; }
+    .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 21px; }
+    h1 { font-size: 27px; font-weight: 650; letter-spacing: -1px; margin: 0 0 9px; line-height: 1.3; }
+    .subtitle { color: var(--muted); font-size: 12px; margin: 0; line-height: 1.6; }
+    .button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid #d9dfe7; background: white; border-radius: 6px; min-height: 36px; padding: 8px 13px; font-size: 12px; font-weight: 550; white-space: nowrap; }
+    .button:hover { background: #f2f5f8; border-color: #bfc8d5; }
+    .button.primary { color: white; background: var(--primary); border-color: var(--primary); }
+    .button.primary:hover { background: #1653b7; }
+    .button svg { width: 15px; height: 15px; }
+    .link-button { border: 0; background: transparent; color: var(--primary); padding: 0; font-size: 12px; }
+    .metrics { display: grid; grid-template-columns: repeat(4, 1fr); background: white; border: 1px solid var(--line); border-radius: 9px; margin-bottom: 20px; padding: 16px 0; }
+    .metric { padding: 0 25px; border-right: 1px solid var(--line); }
+    .metric:last-child { border: 0; }
+    .metric-label { color: var(--muted); font-size: 11px; display: flex; gap: 6px; align-items: center; }
+    .metric-value { display: flex; align-items: baseline; gap: 9px; margin-top: 8px; font-size: 29px; line-height: 1.1; font-weight: 620; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
+    .metric-value small { color: #939ba6; font-size: 11px; font-weight: 400; letter-spacing: 0; }
+    .metric.amber .metric-value { color: var(--amber); }
+    .section-line { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0 0 13px; }
+    .tabs { display: flex; align-items: center; gap: 22px; }
+    .tab { border: 0; background: transparent; padding: 0 0 11px; color: #85909e; font-size: 12px; border-bottom: 2px solid transparent; white-space: nowrap; }
+    .tab[aria-selected="true"] { color: #273546; border-color: #273546; font-weight: 650; }
+    .tab small { font-size: 10px; color: #8e98a5; margin-left: 5px; }
+    .section-aside { font-size: 11px; color: #8993a0; }
+    .review-layout { display: grid; grid-template-columns: minmax(300px, .82fr) minmax(430px, 1.18fr); gap: 22px; align-items: start; }
+    .panel { background: white; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; min-width: 0; }
+    .panel-head { padding: 17px 19px; display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); }
+    .panel-head strong { font-size: 12px; font-weight: 600; }
+    .panel-head small { color: #8d97a4; font-size: 11px; }
+    .queue-item { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid #eef0f3; border-left: 3px solid transparent; padding: 18px 17px 18px 16px; background: white; }
+    .queue-item:hover { background: #f8fafc; }
+    .queue-item[aria-pressed="true"] { border-left-color: var(--primary); background: var(--selected); }
+    .queue-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 9px; }
+    .record-id { font-size: 10px; color: #8c96a4; font-variant-numeric: tabular-nums; letter-spacing: .4px; }
+    .queue-title { font-size: 13px; font-weight: 560; line-height: 1.7; margin-bottom: 10px; }
+    .queue-classification { color: #69778a; font-size: 10px; line-height: 1.7; margin: -3px 0 9px; }
+    .queue-path { display: block; color: #8993a1; overflow-wrap: anywhere; }
+    .change-kind { display: inline-block; color: #536a87; background: #eef2f7; border-radius: 3px; font-size: 10px; padding: 1px 5px; margin-right: 7px; font-weight: 500; vertical-align: 1px; }
+    .queue-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #8993a1; font-size: 10px; }
+    .badge { display: inline-flex; align-items: center; gap: 5px; border-radius: 4px; padding: 3px 7px; font-size: 10px; line-height: 1.4; font-weight: 550; white-space: nowrap; }
+    .badge::before { content: ''; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+    .badge.conflict { color: var(--amber); background: var(--amber-bg); }
+    .badge.pending { color: #5c6b84; background: #eef2f7; }
+    .badge.supplement { color: #7b637d; background: #f3eff4; }
+    .badge.approved, .badge.submitted { color: var(--green); background: var(--green-bg); }
+    .badge.rejected, .badge.missing { color: #92605e; background: #f8efee; }
+    .badge.empty, .badge.none { color: #73818b; background: #f0f3f4; }
+    .badge.late { color: #52748e; background: #edf3f7; }
+    .queue-foot { padding: 14px 19px; color: #8c96a3; font-size: 10px; background: #fcfcfd; display: flex; justify-content: space-between; }
+    .detail-heading { padding: 22px 24px 17px; }
+    .detail-eyebrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
+    h2 { margin: 0; font-size: 21px; line-height: 1.6; letter-spacing: -.6px; font-weight: 600; }
+    .detail-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 14px; color: #738093; font-size: 11px; margin-top: 13px; }
+    .detail-meta b { color: #566273; font-weight: 500; margin-left: 4px; }
+    .detail-tabs { display: flex; gap: 24px; padding: 0 24px; border-bottom: 1px solid var(--line); }
+    .detail-tabs .tab { padding: 12px 0; }
+    .detail-body { padding: 21px 24px 24px; }
+    .notice { display: flex; align-items: flex-start; gap: 10px; padding: 12px 13px; background: #fcf7ee; color: #80633c; font-size: 11px; line-height: 1.8; border-radius: 6px; margin-bottom: 20px; }
+    .notice svg { width: 16px; height: 16px; margin-top: 3px; }
+    .notice strong { display: block; font-weight: 600; }
+    .micro-heading { font-size: 11px; font-weight: 600; color: #667489; margin: 0 0 10px; display: flex; align-items: center; justify-content: space-between; }
+    .sources-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px; }
+    .source { border: 1px solid var(--line); border-radius: 6px; padding: 14px; background: #fafbfd; }
+    .source:nth-child(2) { background: #fffdf8; border-color: #eee7d9; }
+    .source-label { font-size: 10px; color: #7f8996; margin-bottom: 9px; }
+    .source h3 { font-size: 12px; font-weight: 600; margin: 0 0 8px; line-height: 1.7; }
+    .source p { font-size: 12px; line-height: 1.9; color: #576171; margin: 0 0 13px; }
+    .source-link { border: 0; border-top: 1px solid #e7e9ee; padding: 10px 0 0; width: 100%; background: transparent; text-align: left; color: #5b7494; font-size: 10px; }
+    .source-link:hover { color: var(--primary); }
+    .scope-text { color: #738092; font-size: 11px; line-height: 1.8; padding-bottom: 18px; margin: 0 0 18px; border-bottom: 1px solid var(--line); }
+    .classification { background: #f8fafc; border: 1px solid var(--line); border-radius: 6px; padding: 13px 14px; margin-bottom: 19px; }
+    .classification-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 11px; font-weight: 600; margin-bottom: 11px; }
+    .classification-state { color: #788699; font-size: 10px; font-weight: 400; }
+    .classification dl { display: grid; grid-template-columns: 69px minmax(0, 1fr); gap: 7px 9px; margin: 0; font-size: 11px; line-height: 1.8; }
+    .classification dt { color: #7e8b9b; }
+    .classification dd { margin: 0; color: #45576e; overflow-wrap: anywhere; }
+    .classification-input { width: 100%; border: 1px solid #dce2e9; border-radius: 5px; background: white; padding: 9px 10px; font-size: 12px; }
+    fieldset { padding: 0; margin: 0 0 16px; border: 0; }
+    legend { font-size: 11px; font-weight: 600; color: #657387; margin-bottom: 10px; }
+    .choice-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .choice { display: flex; align-items: center; gap: 6px; font-size: 11px; border: 1px solid var(--line); border-radius: 5px; padding: 8px 9px; cursor: pointer; }
+    .choice:has(input:checked) { background: var(--selected); border-color: #95b5e5; color: #285ba3; }
+    input[type="radio"], input[type="checkbox"] { accent-color: var(--primary); margin: 0; }
+    .field-label { display: block; color: #657387; font-size: 11px; font-weight: 600; margin-bottom: 8px; }
+    textarea { width: 100%; min-height: 74px; padding: 11px 12px; border: 1px solid #dce2e9; border-radius: 5px; resize: vertical; font-size: 12px; line-height: 1.8; background: #fff; }
+    textarea::placeholder { color: #a1a8b1; }
+    .decision-bar { padding: 14px 24px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #fdfdfe; }
+    .decision-bar small { color: #9099a4; font-size: 10px; }
+    .actions { display: flex; gap: 8px; }
+    .body-text { font-size: 13px; line-height: 2; color: #526071; margin: 0 0 20px; }
+    .draft-label { color: #7f8b9b; font-size: 10px; margin-bottom: 11px; }
+    .draft-note { padding: 15px; border-left: 2px solid #a4b9d3; background: #f8fafc; margin-bottom: 20px; }
+    .draft-note p { margin: 0; font-size: 12px; line-height: 1.9; color: #536174; }
+    .prior-version { border: 1px solid var(--line); border-radius: 6px; padding: 12px; margin-top: 12px; }
+    .prior-version summary { color: #63748a; font-size: 11px; cursor: pointer; }
+    .prior-version p { font-size: 12px; line-height: 1.9; color: #637081; }
+    .empty-state { padding: 60px 24px; text-align: center; color: #8c97a5; font-size: 12px; line-height: 1.9; }
+    .empty-state strong { display: block; color: #586779; font-size: 14px; margin-bottom: 7px; }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
+    th { font-size: 10px; font-weight: 500; color: #86919f; background: #fafbfd; padding: 14px 20px; white-space: nowrap; border-bottom: 1px solid var(--line); }
+    td { padding: 17px 20px; border-bottom: 1px solid #edf0f3; vertical-align: middle; line-height: 1.6; }
+    tr:last-child td { border-bottom: 0; }
+    tbody tr:hover { background: #fafbfd; }
+    .person { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+    .person .avatar { width: 29px; height: 29px; font-size: 10px; }
+    .person small { display: block; font-size: 10px; color: #9099a6; margin-top: 3px; }
+    .cell-note { display: block; font-size: 10px; color: #919ba8; margin-top: 5px; }
+    .group-name { color: #738093; white-space: nowrap; }
+    .progress-rail { height: 5px; background: #edf0f4; border-radius: 2px; overflow: hidden; width: 115px; margin-top: 8px; }
+    .progress-rail span { display: block; height: 100%; background: #729c8a; }
+    .subheading { font-size: 14px; font-weight: 600; margin: 0; }
+    .week-heading { display: flex; align-items: center; gap: 12px; }
+    .muted { color: var(--muted); }
+    .history-entry { display: flex; align-items: flex-start; gap: 12px; padding: 17px 0; border-bottom: 1px solid var(--line); }
+    .history-dot { background: #8293a8; width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; margin-top: 6px; }
+    .history-entry p { margin: 0; font-size: 12px; line-height: 1.8; }
+    .history-entry small { color: #8e99a7; font-size: 10px; display: block; margin-top: 5px; }
+    .footer-note { font-size: 10px; color: #939ca8; display: flex; justify-content: space-between; gap: 15px; margin-top: 20px; }
+    .footer-note button { font-size: 10px; }
+    dialog { border: 1px solid #dce2ea; border-radius: 10px; box-shadow: 0 24px 90px #1f30412b; width: min(520px, calc(100vw - 32px)); padding: 0; color: var(--ink); }
+    dialog::backdrop { background: #23303c40; backdrop-filter: blur(2px); }
+    .dialog-head { padding: 20px 24px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
+    .dialog-head h2 { font-size: 17px; }
+    .dialog-content { padding: 22px 24px; }
+    .dialog-content p { font-size: 12px; line-height: 1.9; color: #677588; margin: 0 0 16px; }
+    .dialog-content .field-label { margin-top: 16px; }
+    .dialog-content select { width: 100%; }
+    .dialog-content .choice-row { gap: 10px; }
+    .dialog-footer { border-top: 1px solid var(--line); padding: 15px 24px; display: flex; justify-content: flex-end; gap: 8px; }
+    .close { border: 0; background: none; color: #8a94a2; font-size: 22px; line-height: 1; padding: 4px; }
+    .toast { position: fixed; bottom: 23px; left: 50%; transform: translateX(-50%); background: #263444; color: white; padding: 12px 19px; font-size: 12px; border-radius: 7px; box-shadow: 0 6px 22px #18293820; z-index: 10; max-width: calc(100vw - 30px); line-height: 1.7; }
+    @media (min-width: 961px) {
+      .review-layout { height: calc(100vh - 325px); min-height: 365px; }
+      .review-layout > .panel { display: flex; flex-direction: column; height: 100%; }
+      .review-layout .panel-head, .detail-heading, .detail-tabs, .decision-bar, .queue-foot { flex-shrink: 0; }
+      .queue-list, .review-layout .detail-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #d5dce6 transparent; }
+      .detail-heading { padding-top: 17px; padding-bottom: 12px; }
+      .detail-eyebrow { margin-bottom: 7px; }
+      .detail-meta { margin-top: 8px; }
+      .detail-tabs .tab { padding-top: 10px; padding-bottom: 10px; }
+      .review-layout .detail-body { padding-top: 16px; }
+      .queue-item { padding-top: 15px; padding-bottom: 15px; }
+    }
+    @media (min-width: 961px) and (max-height: 800px) {
+      .metrics { padding: 13px 0; }
+      .metric { display: flex; align-items: center; justify-content: space-between; gap: 9px; }
+      .metric-value { margin: 0; font-size: 23px; }
+      .review-layout { height: calc(100vh - 305px); }
+    }
+    @media (min-width: 1500px) { .review-layout { grid-template-columns: minmax(340px, .75fr) minmax(480px, 1.25fr); } }
+    @media (max-width: 1150px) {
+      .app { grid-template-columns: 185px minmax(0, 1fr); }
+      .sidebar { padding-inline: 10px; }
+      .workspace { padding: 27px 24px; }
+      .topbar { padding-inline: 24px; }
+      .review-layout { grid-template-columns: minmax(245px, .8fr) minmax(360px, 1.2fr); gap: 16px; }
+      .detail-heading, .detail-body { padding-left: 19px; padding-right: 19px; }
+      .decision-bar { padding-inline: 19px; flex-wrap: wrap; }
+      .search-box input { width: 125px; }
+    }
+    @media (max-width: 960px) {
+      .review-layout { grid-template-columns: 1fr; }
+      .queue-list { display: grid; grid-template-columns: repeat(2, 1fr); }
+      .queue-item { border-right: 1px solid var(--line); }
+      .queue-title { min-height: 42px; }
+      .queue-foot { display: none; }
+      .metric { padding-inline: 16px; }
+      .metric-value { font-size: 25px; }
+    }
+    @media (max-width: 680px) {
+      .app { display: block; }
+      .sidebar { position: static; height: auto; padding: 15px 16px 0; background: white; }
+      .brand { padding: 0 0 15px; font-size: 16px; }
+      .brand-mark { width: 26px; height: 28px; }
+      .nav-label, .sidebar-bottom { display: none; }
+      nav { display: flex; gap: 5px; overflow-x: auto; }
+      .nav-button { width: auto; flex-shrink: 0; padding: 10px 9px; border-radius: 0; font-size: 11px; gap: 5px; }
+      .nav-button[aria-current="page"] { box-shadow: none; border-color: transparent; border-bottom-color: var(--primary); }
+      .nav-button svg, .nav-number { display: none; }
+      .topbar { padding: 8px 17px; min-height: 53px; }
+      .breadcrumbs { display: none; }
+      .top-controls { justify-content: space-between; width: 100%; gap: 7px; }
+      .search-box input { width: 150px; }
+      .workspace { padding: 23px 16px; }
+      h1 { font-size: 24px; }
+      .page-heading { align-items: flex-start; margin-bottom: 20px; }
+      .page-heading .button { font-size: 10px; padding-inline: 9px; }
+      .subtitle { max-width: 225px; font-size: 10px; }
+      .metrics { grid-template-columns: repeat(2, 1fr); padding: 0; margin-bottom: 23px; }
+      .metric { padding: 16px; border-bottom: 1px solid var(--line); }
+      .metric:nth-child(even) { border-right: 0; }
+      .metric:nth-child(n+3) { border-bottom: 0; }
+      .metric-label { font-size: 10px; }
+      .metric-value { font-size: 25px; margin-top: 8px; }
+      .tabs { gap: 17px; }
+      .section-aside { display: none; }
+      .queue-item { padding: 14px 11px; }
+      .queue-title { font-size: 11px; }
+      .queue-meta { flex-wrap: wrap; gap: 5px; font-size: 9px; }
+      .queue-top { gap: 3px; }
+      .badge { padding: 3px 5px; font-size: 9px; }
+      .detail-heading, .detail-body { padding: 19px 16px; }
+      .detail-tabs { padding-inline: 16px; }
+      h2 { font-size: 19px; }
+      .sources-grid { grid-template-columns: 1fr; }
+      .decision-bar { padding: 14px 16px; }
+      .decision-bar .actions { width: 100%; }
+      .decision-bar .actions .button { flex: 1; }
+      .choice { font-size: 10px; }
+      .footer-note { flex-direction: column; gap: 9px; }
+      th, td { padding-inline: 15px; }
+      .dialog-head, .dialog-content, .dialog-footer { padding-inline: 18px; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; } }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark" id="brand-icon"></span><span>公司 KM</span></div>
+      <div class="nav-label">知識管理</div>
+      <nav aria-label="主要導覽">
+        <button class="nav-button" data-view="review" aria-current="page"><span data-icon="inbox"></span>待處理知識<span class="nav-number" id="nav-pending">6</span></button>
+        <button class="nav-button" data-view="knowledge"><span data-icon="book"></span>公司知識</button>
+        <button class="nav-button" data-view="weekly"><span data-icon="calendar"></span>每週回報</button>
+        <button class="nav-button" data-view="history"><span data-icon="history"></span>處理紀錄</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <p class="sample-note">互動原型 · 示意資料<br>重新整理可還原操作</p>
+        <div class="profile"><span class="avatar">MK</span><div><strong>Matt</strong><small>專案負責人</small></div></div>
+      </div>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <div class="breadcrumbs">公司知識<span>/</span><span id="breadcrumb">審核工作台</span></div>
+        <div class="top-controls">
+          <label class="search-box"><span data-icon="search"></span><input id="search" type="search" aria-label="搜尋知識、票號或人員" placeholder="搜尋知識、票號或人員"></label>
+          <select id="group" aria-label="選擇組別"><option value="all">全部組別</option><option value="PM">產品組 PM</option><option value="RD">研發組 RD</option><option value="MD">媒體組 MD</option></select>
+        </div>
+      </header>
+      <main class="workspace" id="workspace"></main>
+    </div>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script>
+    // 原型僅操作本頁示意資料，正式權限、收件、模型及 KM 寫入由後端承接。
+    const paths = {
+      inbox: '<path d="M4 4h16v15H4zM4 12h5l1.5 3h3L15 12h5"/>',
+      book: '<path d="M4 4h6a3 3 0 0 1 3 3v13a4 4 0 0 0-3-1H4zm16 0h-4a3 3 0 0 0-3 3m0 13a4 4 0 0 1 3-1h4V4"/>',
+      calendar: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4m8-4v4M4 10h16m-11 4h2m3 0h2m-7 3h2"/>',
+      history: '<path d="M4 10a8 8 0 1 1 1 8M4 4v6h6m2-3v5l3 2"/>',
+      search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+      arrow: '<path d="M5 12h14m-5-5 5 5-5 5"/>',
+      check: '<path d="m5 12 4 4L19 6"/>',
+      alert: '<path d="m12 3 10 18H2zM12 9v5m0 3v1"/>',
+      external: '<path d="M14 4h6v6m0-6-9 9M10 5H5v14h14v-5"/>',
+      layers: '<path d="m3 7 9-4 9 4-9 4zm0 5 9 4 9-4M3 17l9 4 9-4"/>'
+    };
+    function icon(name) {
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths[name] + '</svg>';
+    }
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, character => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
+    }
+    const originalRecords = [
+      {id:'K-028', changeKind:'update', category:'產品規則', kmPath:'公司 KM / 產品知識 / 預算與投放', targetId:'KM-012', title:'預算調整何時生效', group:'PM', owner:'陳品妤', author:'林致遠、陳品妤', status:'conflict', wait:'3 天', revision:2, scope:'適用於已啟用的廣告活動，調整每日預算時的生效規則。', aTitle:'調整後即時生效', a:'活動每日預算調整後，系統立即套用新的預算上限。', aRef:'KM-012 · 現行版本 v2', bTitle:'下一個整點生效', b:'每日預算調整會先寫入設定，投放端在下一個整點重新載入。', bRef:'DEMO-118 · RD 回顧', source:'DEMO-118、DEMO-105', missing:false},
+      {id:'K-027', changeKind:'new', category:'操作流程', kmPath:'公司 KM / 產品知識 / 素材審核', targetId:'', title:'素材退件後的重新送審流程', group:'PM', owner:'陳品妤', author:'張書涵', status:'pending', wait:'2 天', revision:1, scope:'適用於素材因內容或連結問題被退件後，再次提交審核。', body:'素材被退件後，由提交人依退件原因修改並重新送出。重新送審會建立新的審核版本，原退件原因與紀錄仍保留，審核者可對照本次修改。', source:'DEMO-122', missing:false},
+      {id:'K-026', changeKind:'update', category:'技術處理', kmPath:'公司 KM / 技術知識 / API 與資料契約', targetId:'KM-021', title:'API 回傳空值的處理方式', group:'RD', owner:'林致遠', author:'許庭安', status:'supplement', wait:'4 天', revision:1, scope:'適用於報表 API 的無資料回應。', body:'提案建議在查無資料時回傳空陣列，並保留請求期間及條件。仍需補上現行 API 的實際回應與呼叫端相容性驗證。', source:'DEMO-126', missing:true},
+      {id:'K-025', changeKind:'update', category:'產品規則', kmPath:'公司 KM / 數據知識 / 報表口徑', targetId:'KM-019', title:'報表每日更新的時間基準', group:'RD', owner:'林致遠', author:'王以恆、許庭安', status:'conflict', wait:'2 天', revision:1, scope:'適用於每日成效報表的日期歸屬及對外說明。', aTitle:'以台北時間切換日期', a:'每日報表的統計日期，以台北時間零時為切換基準。', aRef:'KM-019 · 現行版本 v1', bTitle:'依來源時區歸屬', b:'部分來源報表依供應商帳號時區切日，需要先確認來源與報表類型。', bRef:'DEMO-131 · 媒體組回顧', source:'DEMO-131、DEMO-129', missing:false},
+      {id:'K-024', changeKind:'new', category:'產品規則', kmPath:'公司 KM / 產品知識 / 帳號與權限', targetId:'', title:'帳號停權後的資料保留原則', group:'RD', owner:'林致遠', author:'許庭安', status:'pending', wait:'1 天', revision:1, scope:'適用於暫時停權，歷史資料與重新啟用的處理。', body:'帳號暫時停權後保留歷史報表與操作紀錄，停權期間停止建立新的活動。重新啟用時由原有權限規則判斷可執行的操作。', source:'DEMO-134', missing:false},
+      {id:'K-023', changeKind:'new', category:'決策紀錄', kmPath:'公司 KM / 組織知識 / 跨組協作', targetId:'', title:'跨組需求的主責分派', group:'MD', owner:'王以恆', author:'周映彤', status:'pending', wait:'1 天', revision:1, scope:'適用於同時涉及多個組別的知識提案。', body:'全新知識先由提交人所屬組別的 Owner 確認歸屬。涉及跨組時，協調一位主責 Owner，彙整相關組別佐證並負責後續裁決與核准。', source:'DEMO-139', missing:false}
+    ];
+    const people = [
+      {name:'陳品妤', initials:'PY', group:'PM', past:'submitted', current:'none', at:'12/07 10:20'},
+      {name:'張書涵', initials:'SH', group:'PM', past:'submitted', current:'submitted', at:'12/07 11:35'},
+      {name:'江子寧', initials:'ZN', group:'PM', past:'missing', current:'missing', at:'—'},
+      {name:'林致遠', initials:'ZY', group:'RD', past:'submitted', current:'submitted', at:'12/07 09:40'},
+      {name:'許庭安', initials:'TA', group:'RD', past:'late', current:'missing', at:'—'},
+      {name:'李昀哲', initials:'YC', group:'RD', past:'none', current:'missing', at:'—'},
+      {name:'王以恆', initials:'YH', group:'MD', past:'submitted', current:'missing', at:'—'},
+      {name:'周映彤', initials:'YT', group:'MD', past:'missing', current:'missing', at:'—'}
+    ];
+    let records = structuredClone(originalRecords);
+    const history = [
+      {title:'完成第 49 週知識萃取', text:'6 筆待處理草稿，包含 2 筆衝突與 1 筆待補件。', time:'12/04 19:12 · 批次處理'},
+      {title:'API 回傳空值的處理方式 · 要求補件', text:'請補充現行 API 回應與相容性驗證。', time:'12/04 17:20 · 林致遠', group:'RD'}
+    ];
+    const state = {view:'review', filter:'all', group:'all', search:'', selected:'K-028', detailTab:'content', resolution:'', note:''};
+    const labels = {conflict:'待裁決',pending:'待審核',supplement:'待補件',approved:'已核准',rejected:'未採用',submitted:'已提交',none:'無可提交',missing:'未回報',late:'已補回報'};
+    const workspace = document.getElementById('workspace');
+    const dialog = document.getElementById('dialog');
+    let toastTimer;
+    function badge(status) { return '<span class="badge ' + status + '">' + labels[status] + '</span>'; }
+    function inScope(record) { return state.group === 'all' || record.group === state.group; }
+    function matches(record) { return [record.title,record.owner,record.author,record.source,record.category,record.kmPath,record.targetId,classificationLabel(record),storageLocation(record)].join(' ').toLowerCase().includes(state.search.toLowerCase()); }
+    function pendingRecords() { return records.filter(record => inScope(record) && !['approved','rejected'].includes(record.status)); }
+    function toast(message) {
+      const node = document.getElementById('toast');
+      node.textContent = message;
+      node.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { node.hidden = true; }, 4000);
+    }
+    function heading(title, subtitle, action) {
+      return '<div class="page-heading"><div><h1>' + title + '</h1><p class="subtitle">' + subtitle + '</p></div>' + action + '</div>';
+    }
+    function metrics() {
+      const pending = pendingRecords();
+      const scopedPeople = people.filter(inScope);
+      const completed = scopedPeople.filter(person => person.current !== 'missing').length;
+      return '<div class="metrics">' + [
+        ['待審核',pending.filter(record => record.status === 'pending').length,'筆',''],
+        ['待裁決',pending.filter(record => record.status === 'conflict').length,'筆','amber'],
+        ['待補件',pending.filter(record => record.status === 'supplement').length,'筆',''],
+        ['本週完成回報',completed,'/ ' + scopedPeople.length + ' 人','']
+      ].map(([label, value, unit, tone]) => '<div class="metric ' + tone + '"><div class="metric-label">' + label + '</div><div class="metric-value">' + value + '<small>' + unit + '</small></div></div>').join('') + '</div>';
+    }
+    function queueCard(record) {
+      const kind = record.changeKind === 'update' ? '更新' : '新增';
+      return '<button class="queue-item" data-record="' + record.id + '" aria-pressed="' + (state.selected === record.id) + '"><div class="queue-top"><span class="record-id">' + record.id + ' · ' + record.group + '</span>' + badge(record.status) + '</div><div class="queue-title"><span class="change-kind">' + kind + '</span>' + record.title + '</div><div class="queue-classification">' + escapeHtml(classificationLabel(record)) + '<span class="queue-path">' + escapeHtml(storageLocation(record)) + '</span></div><div class="queue-meta"><span>' + record.owner + ' · ' + record.source.split('、').length + ' 個來源</span><span>已等待 ' + record.wait + '</span></div></button>';
+    }
+    function classificationChoice(record) {
+      return record.classificationDisposition || (record.category && record.kmPath ? 'suggested' : 'unmatched');
+    }
+    function needsClassification(record) {
+      return classificationChoice(record) === 'unmatched' || !record.category || !record.kmPath;
+    }
+    function classificationLabel(record) {
+      return needsClassification(record) ? '待 LLM 整理' : 'LLM 建議：' + record.category;
+    }
+    function storageLocation(record) {
+      if (record.changeKind === 'update' && record.kmPath) return record.kmPath;
+      return needsClassification(record) ? '公司 KM / 待 LLM 整理' : record.kmPath;
+    }
+    function classificationRoute(record) {
+      const pending = needsClassification(record);
+      return '核准後入庫：' + storageLocation(record) + '。' + (pending ? (record.changeKind === 'update' ? '保留原條目與既有位置，分類待 LLM 整理。' : '先留存已核准知識，分類待 LLM 整理。') : '分類由 LLM 持續整理。') + '分類未定不影響內容核准。';
+    }
+    function classificationSummary(record, editable) {
+      const kind = record.changeKind === 'update' ? '更新既有知識' : '新增知識';
+      const stateLabel = needsClassification(record) ? '待 LLM 整理 · 不影響核准' : '由 LLM 持續整理';
+      const action = editable ? '<button class="link-button" data-classification-edit>回饋分類</button>' : '';
+      const target = record.changeKind === 'update' ? '<dt>原知識</dt><dd><button class="link-button" data-target-knowledge="' + record.id + '">' + escapeHtml(record.targetId) + ' · ' + escapeHtml(record.title) + ' ↗</button></dd>' : '';
+      const feedback = record.classificationFeedback ? '<dt>Owner 回饋</dt><dd>' + (classificationChoice(record) === 'unmatched' ? '目前無合適分類' : '沿用 LLM 建議') + (record.classificationFeedback.note ? ' · ' + escapeHtml(record.classificationFeedback.note) : '') + '</dd>' : '';
+      return '<section class="classification" aria-label="分類與入庫位置"><div class="classification-head"><span>分類與入庫位置 <span class="classification-state">' + stateLabel + '</span></span>' + action + '</div><dl><dt>變更方式</dt><dd>' + kind + '</dd><dt>LLM 建議分類</dt><dd>' + escapeHtml(record.category || '尚無建議') + '</dd><dt>LLM 建議位置</dt><dd>' + escapeHtml(record.kmPath || '尚無建議') + '</dd><dt>' + (record.status === 'approved' ? '入庫位置' : '預計入庫') + '</dt><dd>' + escapeHtml(storageLocation(record)) + '</dd>' + feedback + target + '</dl></section>';
+    }
+    function classificationFields(record) {
+      const choice = classificationChoice(record);
+      return classificationSummary(record, false) + '<label class="field-label" for="classification-choice">分類回饋</label><select class="classification-input" id="classification-choice"><option value="suggested"' + (choice === 'suggested' ? ' selected' : '') + '>沿用 LLM 建議</option><option value="unmatched"' + (choice === 'unmatched' ? ' selected' : '') + '>目前無合適分類</option></select><p id="classification-route" style="margin-top:10px">' + escapeHtml(classificationRoute(record)) + '</p><label class="field-label" for="classification-reason">分類補充說明（選填）</label><textarea id="classification-reason" placeholder="可說明建議分類不合適的原因，供 LLM 後續整理參考。">' + escapeHtml(record.classificationFeedback?.note || '') + '</textarea>';
+    }
+    function saveDraftRevision(record, changes, reason) {
+      if (!record.previousVersions) record.previousVersions = [];
+      record.previousVersions.push({revision:record.revision,body:record.body || record.b,category:record.category,kmPath:record.kmPath,classificationDisposition:classificationChoice(record),classificationFeedback:record.classificationFeedback ? structuredClone(record.classificationFeedback) : null});
+      Object.assign(record, changes);
+      record.revision += 1;
+      logDecision(record,'建立新版本',reason);
+    }
+    function applyClassificationFeedback(record, choice, note) {
+      const reason = (note || '').trim();
+      if (classificationChoice(record) === choice && (record.classificationFeedback?.note || '') === reason) return;
+      const feedback = {owner:record.owner,time:new Date().toISOString(),note:reason};
+      saveDraftRevision(record, {classificationDisposition:choice,classificationFeedback:feedback}, 'Owner 分類回饋：' + (choice === 'unmatched' ? '目前無合適分類；交由 LLM 後續整理，不影響內容核准。' : '沿用 LLM 建議。') + (reason ? ' 補充：' + reason : '') + ' 原建議分類：' + (record.category || '尚無建議') + '；原建議位置：' + (record.kmPath || '尚無建議') + '。');
+    }
+    function approvalError(record, values) {
+      if (!['pending','conflict'].includes(record.status) || record.missing) return '請先補齊必要佐證並完成審核。';
+      if (record.a && (!['A','B','both'].includes(values.resolution) || !values.note.trim())) return '請選擇衝突處理方式並填寫裁決理由。';
+      return '';
+    }
+    function approveRecord(record, values) {
+      const error = approvalError(record, values);
+      if (error) return error;
+      applyClassificationFeedback(record, values.classificationChoice || classificationChoice(record), values.classificationReason ?? record.classificationFeedback?.note ?? '');
+      record.knowledgeApproval = {owner:record.owner,revision:record.revision,time:new Date().toISOString(),classificationDisposition:classificationChoice(record),suggestedCategory:record.category || '',suggestedPath:record.kmPath || '',storagePath:storageLocation(record)};
+      record.decisionNote = values.note.trim() || '知識內容與來源已核對。';
+      record.status = 'approved';
+      record.resolution = values.resolution;
+      record.finalBody = record.body || (values.resolution === 'A' ? record.a : values.resolution === 'B' ? record.b : record.a + '\n\n' + record.b + '\n\n適用條件與裁決：' + record.decisionNote);
+      logDecision(record,'核准並入庫',record.decisionNote + ' ' + classificationLabel(record) + '；入庫位置：' + storageLocation(record) + '。內容核准與分類整理分開記錄。');
+      return '';
+    }
+    function historyMarkup(entries) {
+      if (!entries.length) return '<div class="empty-state">目前沒有處理紀錄</div>';
+      return entries.map(entry => '<div class="history-entry"><span class="history-dot"></span><div><p><strong>' + escapeHtml(entry.title) + '</strong><br>' + escapeHtml(entry.text) + '</p><small>' + escapeHtml(entry.time) + '</small></div></div>').join('');
+    }
+    function recordDetail(record) {
+      if (!record) return '<section class="panel"><div class="empty-state"><strong>目前沒有符合的知識</strong>試試調整組別、狀態或搜尋條件。</div></section>';
+      const resolved = ['approved','rejected'].includes(record.status);
+      const conflict = Boolean(record.a) && !resolved;
+      let body;
+      if (state.detailTab === 'history') {
+        const entries = record.events || [{title:'建立待審草稿 v' + record.revision, text:'從原始提交整理內容，保留來源及引文。', time:'12/04 19:12 · 本次批次'}];
+        const versions = (record.previousVersions || []).map(version => '<details class="prior-version"><summary>查看舊草稿 v' + version.revision + '</summary><p>' + escapeHtml(version.body) + '</p><p>當時分類：' + escapeHtml(version.category || '未記錄') + '<br>當時入庫位置：' + escapeHtml(version.kmPath || '未記錄') + '<br>當時歸類狀態：' + (version.classificationDisposition === 'unmatched' ? '目前無合適分類，待 LLM 整理' : '沿用 LLM 建議') + (version.classificationFeedback?.note ? '<br>當時回饋：' + escapeHtml(version.classificationFeedback.note) : '') + '</p></details>').join('');
+        body = historyMarkup(entries) + versions;
+      } else {
+        const notice = conflict ? '<div class="notice">' + icon('alert') + '<div><strong>與公司 KM 現行內容有衝突</strong>請核對兩種說法的適用條件與來源後留下裁決。核准前保留原內容及衝突標記。</div></div>' : '';
+        const content = record.a ? '<div class="micro-heading">來源與說法對照<span>2 份佐證</span></div><div class="sources-grid"><section class="source"><div class="source-label">A · 公司 KM 現行內容</div><h3>' + record.aTitle + '</h3><p>' + record.a + '</p><button class="source-link" data-source="A">' + record.aRef + ' ↗</button></section><section class="source"><div class="source-label">B · 本次提交的新知識</div><h3>' + record.bTitle + '</h3><p>' + record.b + '</p><button class="source-link" data-source="B">' + record.bRef + ' ↗</button></section></div>' : '<div class="draft-label">知識草稿 · v' + record.revision + '</div><div class="draft-note"><p>' + escapeHtml(record.body) + '</p></div><button class="link-button" data-source="draft">查看原始佐證 ' + record.source + ' ↗</button><div style="height:18px"></div>';
+        const choice = conflict ? '<fieldset><legend>這筆知識如何處理？</legend><div class="choice-row">' + [['A','保留說法 A'],['B','採用說法 B'],['both','依條件並存']].map(([value, label]) => '<label class="choice"><input name="resolution" type="radio" value="' + value + '" ' + (state.resolution === value ? 'checked' : '') + '>' + label + '</label>').join('') + '</div></fieldset>' : '';
+        const note = !resolved ? '<label class="field-label" for="decision-note">' + (conflict ? '裁決理由' : '審核備註') + '</label><textarea id="decision-note" placeholder="' + (conflict ? '說明採用的依據或不同適用條件，這段內容會保留在紀錄裡。' : '可留下核對結果；要求補件或不採用時，請填寫原因。') + '">' + escapeHtml(state.note) + '</textarea>' : '<div class="notice"><div><strong>' + (record.status === 'approved' ? '已核准並寫入公司 KM（示意）' : '已記錄不採用決定') + '</strong>' + escapeHtml(record.decisionNote || '') + '</div></div>';
+        body = classificationSummary(record, !resolved) + notice + content + '<p class="scope-text"><strong>適用範圍</strong>　' + record.scope + '</p>' + choice + note;
+      }
+      const disabled = record.missing || (conflict && (!state.resolution || !state.note.trim()));
+      const footer = !resolved && state.detailTab === 'content' ? '<div class="decision-bar"><small>' + (record.missing ? '補齊佐證後才能核准' : '所有修改與決定均保留版本') + '</small><div class="actions"><button class="link-button" data-action="reject">不採用</button><button class="button" data-action="supplement">要求補件</button><button class="button primary" data-action="approve" ' + (disabled ? 'disabled' : '') + '>' + icon('check') + '核准並入庫</button></div></div>' : '';
+      return '<article class="panel detail-panel"><div class="detail-heading"><div class="detail-eyebrow"><span class="record-id">' + record.id + ' / 版本 ' + record.revision + '</span>' + badge(record.status) + '</div><h2>' + record.title + '</h2><div class="detail-meta"><span>主責 Owner<b>' + record.owner + '</b></span><span>提交人<b>' + record.author + '</b></span><span>本批次<b>12/04</b></span></div></div><div class="detail-tabs"><button class="tab" data-detail-tab="content" aria-selected="' + (state.detailTab === 'content') + '">內容與佐證</button><button class="tab" data-detail-tab="history" aria-selected="' + (state.detailTab === 'history') + '">版本與決定</button><button class="tab" data-edit ' + (resolved ? 'disabled' : '') + '>修改草稿</button></div><div class="detail-body">' + body + '</div>' + footer + '</article>';
+    }
+    function renderReview() {
+      const pending = pendingRecords();
+      const filtered = pending.filter(record => {
+        return (state.filter === 'all' || record.status === state.filter) && matches(record);
+      });
+      if (!filtered.some(record => record.id === state.selected)) state.selected = filtered[0]?.id;
+      const tabs = [['all','全部',pending.length],['pending','待審核',pending.filter(record => record.status === 'pending').length],['conflict','待裁決',pending.filter(record => record.status === 'conflict').length],['supplement','待補件',pending.filter(record => record.status === 'supplement').length]];
+      return heading('待處理知識', '已形成草稿，等待 Owner 審核、裁決或補件 · 第 49 週', '<button class="button" data-help>' + icon('layers') + '審核流程</button>') + metrics() + '<div class="section-line"><div class="tabs">' + tabs.map(([value,label,count]) => '<button class="tab" data-filter="' + value + '" aria-selected="' + (state.filter === value) + '">' + label + '<small>' + count + '</small></button>').join('') + '</div><span class="section-aside">各狀態分開計數</span></div><div class="review-layout"><section class="panel"><div class="panel-head"><strong>知識待辦</strong><small>' + filtered.length + ' 筆結果</small></div><div class="queue-list">' + (filtered.map(queueCard).join('') || '<div class="empty-state"><strong>目前沒有符合的待辦</strong>調整篩選，或等待下一批知識。</div>') + '</div><div class="queue-foot"><span>新增與更新均須核准入庫</span><span>12/04 萃取</span></div></section>' + recordDetail(records.find(record => record.id === state.selected)) + '</div>';
+    }
+    function renderWeekly() {
+      const rows = people.filter(person => inScope(person) && (person.name + person.group).includes(state.search));
+      const completed = people.filter(inScope).filter(person => person.current !== 'missing').length;
+      const total = people.filter(inScope).length;
+      return heading('每週回報', '同仁自由安排回顧時間，每週至少完成一次回報。', '<button class="button primary" data-report>示範補回報 ' + icon('arrow') + '</button>') + metrics() + '<div class="section-line"><div class="week-heading"><h2 class="subheading">第 50 週</h2><span class="section-aside">12/07 — 12/13</span></div><span class="section-aside">本週截止 12/11（五）19:00</span></div><section class="panel"><div class="panel-head"><strong>人員回報狀態</strong><small>' + completed + ' / ' + total + ' 人完成本週回報</small></div><div class="table-scroll"><table><thead><tr><th>同仁</th><th>組別</th><th>上週 · 第 49 週</th><th>本週 · 第 50 週</th><th>本週回報時間</th></tr></thead><tbody>' + rows.map(person => '<tr><td><div class="person"><span class="avatar">' + person.initials + '</span><span>' + person.name + '<small>個人知識庫已連線</small></span></div></td><td class="group-name">' + person.group + '</td><td>' + badge(person.past) + (person.past === 'late' ? '<small class="cell-note">保留原逾期紀錄</small>' : '') + '</td><td>' + badge(person.current) + '</td><td class="muted">' + person.at + '</td></tr>').join('') + '</tbody></table>' + (rows.length ? '' : '<div class="empty-state">沒有符合的人員，試試其他搜尋條件。</div>') + '</div></section><p class="scope-text" style="margin-top:18px;border:0">「已回顧，無可提交」也算完成回報。待補件不影響已提交狀態；一次補回報可對應多個週次。</p>';
+    }
+    function renderKnowledge() {
+      const approved = records.filter(record => record.status === 'approved' && inScope(record) && matches(record));
+      return heading('公司知識', '檢視這輪操作核准的知識、版本與來源。', '<button class="button" data-view="review">回到待處理 ' + icon('arrow') + '</button>') + '<section class="panel"><div class="panel-head"><strong>本次核准入庫</strong><small>' + approved.length + ' 筆</small></div>' + (approved.length ? '<div class="table-scroll"><table><thead><tr><th>知識</th><th>Owner</th><th>版本</th><th>狀態</th><th></th></tr></thead><tbody>' + approved.map(record => '<tr><td><strong><span class="change-kind">' + (record.changeKind === 'update' ? '更新' : '新增') + '</span>' + record.title + '</strong><span class="cell-note">' + escapeHtml(classificationLabel(record)) + ' · ' + escapeHtml(storageLocation(record)) + '</span><span class="cell-note">' + record.id + (record.targetId ? ' → ' + record.targetId : '') + ' · ' + record.source + '</span></td><td>' + record.owner + '</td><td>v' + record.revision + '</td><td>' + badge('approved') + '</td><td><button class="link-button" data-read="' + record.id + '">查看留檔 →</button></td></tr>').join('') + '</tbody></table></div>' : '<div class="empty-state"><strong>這輪還沒有核准入庫的知識</strong>回到待處理清單核准一份草稿後，可在這裡查看留檔結果。</div>') + '</section>';
+    }
+    function renderHistory() {
+      const visible = history.filter(entry => inScope(entry) && (!state.search || (entry.title + entry.text).includes(state.search)));
+      return heading('處理紀錄', '提交、修改、補件與核准，都保留當時的內容與決定。', '<button class="button" data-view="review">回到待處理 ' + icon('arrow') + '</button>') + '<section class="panel"><div class="panel-head"><strong>最近處理</strong><small>' + visible.length + ' 筆紀錄</small></div><div class="detail-body">' + historyMarkup(visible) + '</div></section>';
+    }
+    function render() {
+      document.querySelectorAll('.nav-button').forEach(button => {
+        if (button.dataset.view === state.view) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
+      });
+      document.getElementById('nav-pending').textContent = pendingRecords().length;
+      document.getElementById('breadcrumb').textContent = {review:'審核工作台',weekly:'每週回報',knowledge:'公司知識',history:'處理紀錄'}[state.view];
+      const pages = {review:renderReview,weekly:renderWeekly,knowledge:renderKnowledge,history:renderHistory};
+      workspace.innerHTML = pages[state.view]() + '<div class="footer-note"><span>互動原型 · 全部為示意資料，操作只影響此頁</span><button class="link-button" data-help>使用方式與範圍 ↗</button></div>';
+    }
+    function openDialog(title, content, footer) {
+      dialog.innerHTML = '<div class="dialog-head"><h2 id="dialog-title">' + title + '</h2><button class="close" data-close aria-label="關閉視窗">×</button></div><div class="dialog-content">' + content + '</div><div class="dialog-footer">' + (footer || '<button class="button" data-close>關閉</button>') + '</div>';
+      dialog.showModal();
+    }
+    function logDecision(record, title, text) {
+      const entry = {title:record.title + ' · ' + title,text,time:'本次操作 · ' + record.owner + ' · v' + record.revision,group:record.group};
+      history.unshift(entry);
+      if (!record.events) record.events = [{title:'建立待審草稿',text:'保留原始提交與支撐來源。',time:'12/04 19:12 · v1'}];
+      record.events.unshift(entry);
+    }
+    function chooseRecord(id) {
+      state.selected = id;
+      state.detailTab = 'content';
+      state.resolution = '';
+      state.note = '';
+      render();
+      if (matchMedia('(max-width: 960px)').matches) {
+        document.querySelector('.detail-panel').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+      }
+    }
+    function decisionDialog(action) {
+      const record = records.find(item => item.id === state.selected);
+      if (!record) return;
+      if (action === 'approve' && (record.missing || (record.a && (!state.resolution || !state.note.trim())))) return;
+      const approving = action === 'approve';
+      const declining = action === 'reject';
+      const title = approving ? '核准這一版知識' : declining ? '記錄不採用決定' : '要求補充佐證';
+      const explanation = approving ? '核對知識內容與來源後核准入庫。分類由 LLM 持續整理，選「目前無合適分類」也能核准；原始來源、分類建議與歷次紀錄均保留。' : declining ? '說明不採用的原因，原提交與萃取結果會保留。' : '填寫需要補充的內容。這段理由會保存在示意紀錄中。';
+      const field = approving ? '審核紀錄' : declining ? '不採用理由（必填）' : '補件理由（必填）';
+      const actionText = approving ? '確認核准並入庫' : declining ? '確認不採用' : '送出補件要求';
+      openDialog(title, '<p>' + explanation + '</p><p><strong>' + record.title + '</strong> · v' + record.revision + '</p>' + (approving ? classificationFields(record) : '') + '<label class="field-label" for="modal-note">' + field + '</label><textarea id="modal-note" placeholder="請說明需要補充的資料或決定依據。">' + escapeHtml(state.note) + '</textarea><p id="modal-error" role="alert" hidden style="color:#a54c48;margin-top:9px">請填寫決定或補件的原因。</p>', '<button class="button" data-close>取消</button><button class="button primary" data-confirm="' + action + '">' + actionText + '</button>');
+    }
+    function reportDialog() {
+      const available = people.filter(inScope);
+      openDialog('示範多週補回報', '<p>模擬收到個人端的成功回報，更新對應週次，原逾期紀錄仍保留。</p><label class="field-label" for="report-person">回報同仁</label><select id="report-person">' + available.map(person => '<option value="' + person.name + '">' + person.name + ' · ' + person.group + '</option>').join('') + '</select><label class="field-label">回報涵蓋週次</label><div class="choice-row"><label class="choice"><input type="checkbox" name="weeks" value="past" checked>上週 · 第 49 週</label><label class="choice"><input type="checkbox" name="weeks" value="current" checked>這週 · 第 50 週</label></div><label class="field-label" for="report-kind">回報內容</label><select id="report-kind"><option value="submitted">已提交知識</option><option value="none">已回顧，無可提交</option></select><p id="report-error" role="alert" hidden style="color:#a54c48;margin-top:9px">請至少選一個週次。</p>', '<button class="button" data-close>取消</button><button class="button primary" data-report-confirm>套用回報</button>');
+    }
+    document.addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (!button || button.disabled) return;
+      if (button.dataset.view) {
+        state.view = button.dataset.view;
+        state.search = '';
+        document.getElementById('search').value = '';
+        render();
+      } else if (button.dataset.record) chooseRecord(button.dataset.record);
+      else if (button.dataset.filter) { state.filter = button.dataset.filter; state.note = ''; state.resolution = ''; render(); }
+      else if (button.dataset.detailTab) { state.detailTab = button.dataset.detailTab; render(); }
+      else if (button.hasAttribute('data-help')) {
+        openDialog('這一版可以操作什麼', '<p>待審核：草稿已整理好，等 Owner 核對。待裁決：與其他說法或公司 KM 有衝突，等 Owner 決定。待補件：缺少必要佐證，等提交人補充。各筆待辦只歸在一種狀態。</p><p>所有新增及更新都須由 Owner 核准知識內容。分類與位置由 LLM 整理，Owner 可回饋「目前無合適分類」，不需要先確認分類。無合適分類的新知識先留在公司 KM 待整理區；更新保留原條目及既有位置。LLM 後續可依知識累積整理關聯、新分類與合併，相關移動與來源演變須保留紀錄。此原型僅示意分類回饋與入庫狀態，尚未執行模型整理。</p><p>每週回報可用「示範補回報」模擬上週＋這週的回報結果。</p><p>全部使用虛構內容，資料僅留在本頁記憶體中。重新整理會還原示意資料。正式 Jira、公司登入、LLM 與 KM 服務尚待接線。</p>');
+      } else if (button.hasAttribute('data-source')) {
+        const record = records.find(item => item.id === state.selected);
+        const side = button.dataset.source;
+        const text = side === 'A' ? record.a : side === 'B' ? record.b : record.body;
+        openDialog('原始佐證 · 示意資料', '<p><strong>' + escapeHtml(side === 'A' ? record.aRef : side === 'B' ? record.bRef : record.source) + '</strong></p><p>' + escapeHtml(text) + '</p><p>來源版本與本次草稿一同保留，方便對照審核。</p>');
+      } else if (button.hasAttribute('data-target-knowledge')) {
+        const record = records.find(item => item.id === button.dataset.targetKnowledge);
+        const content = record.a || '此原型示意既有條目的識別與歸屬，正式版本會讀取公司 KM 的現行內容及版本。';
+        openDialog('更新的原知識 · ' + record.targetId, '<p><strong>' + escapeHtml(record.title) + '</strong></p><p>' + escapeHtml(content) + '</p><p>原條目識別：' + escapeHtml(record.targetId) + '</p>');
+      } else if (button.hasAttribute('data-classification-edit')) {
+        const record = records.find(item => item.id === state.selected);
+        openDialog('分類建議回饋', '<p>分類交由 LLM 持續整理。若建議不適合，可選「目前無合適分類」；這不影響知識內容核准。</p>' + classificationFields(record), '<button class="button" data-close>取消</button><button class="button primary" data-save-classification>儲存分類回饋</button>');
+      } else if (button.hasAttribute('data-save-classification')) {
+        const record = records.find(item => item.id === state.selected);
+        applyClassificationFeedback(record, document.getElementById('classification-choice').value, document.getElementById('classification-reason').value);
+        dialog.close(); render(); toast('已記錄分類回饋，不影響知識內容核准。');
+      } else if (button.dataset.action) decisionDialog(button.dataset.action);
+      else if (button.hasAttribute('data-close')) dialog.close();
+      else if (button.hasAttribute('data-edit')) {
+        const record = records.find(item => item.id === state.selected);
+        openDialog('修改知識草稿', '<p>儲存後新增版本，先前的內容與決定會保留。</p><label class="field-label" for="draft-content">草稿內容</label><textarea id="draft-content" style="min-height:180px">' + escapeHtml(record.body || record.b) + '</textarea><p id="edit-error" role="alert" hidden style="color:#a54c48;margin-top:9px">請填寫草稿內容。</p>', '<button class="button" data-close>取消</button><button class="button primary" data-save-draft>儲存新版本</button>');
+      } else if (button.hasAttribute('data-save-draft')) {
+        const record = records.find(item => item.id === state.selected);
+        const text = document.getElementById('draft-content').value.trim();
+        if (!text) { document.getElementById('edit-error').hidden = false; return; }
+        const changes = record.a ? {b:text} : {body:text};
+        saveDraftRevision(record, changes, '更新草稿內容，舊版本與當時歸類保留。');
+        dialog.close(); render(); toast('已儲存 v' + record.revision + '，原版本與來源保留。');
+      } else if (button.dataset.confirm) {
+        const record = records.find(item => item.id === state.selected);
+        const action = button.dataset.confirm;
+        const note = document.getElementById('modal-note').value.trim();
+        if (action !== 'approve' && !note) { document.getElementById('modal-error').hidden = false; return; }
+        if (action === 'approve') {
+          const error = approveRecord(record, {classificationChoice:document.getElementById('classification-choice').value,classificationReason:document.getElementById('classification-reason').value,resolution:state.resolution,note});
+          if (error) {
+            const errorNode = document.getElementById('modal-error');
+            errorNode.textContent = error;
+            errorNode.hidden = false;
+            return;
+          }
+        } else if (action === 'reject') {
+          record.decisionNote = note;
+          record.status = 'rejected';
+          logDecision(record,'不採用',record.decisionNote);
+        } else {
+          record.decisionNote = note;
+          record.status = 'supplement';
+          record.missing = true;
+          logDecision(record,'要求補件',record.decisionNote);
+        }
+        dialog.close(); state.note = ''; state.resolution = ''; render();
+        toast(action === 'approve' ? '已核准。可到「公司知識」查看本次留檔。' : action === 'reject' ? '已保留原提交與不採用理由。' : '已記錄補件要求，當週仍維持已提交。');
+      } else if (button.hasAttribute('data-report')) reportDialog();
+      else if (button.hasAttribute('data-report-confirm')) {
+        const weeks = Array.from(dialog.querySelectorAll('input[name="weeks"]:checked'), input => input.value);
+        if (!weeks.length) { document.getElementById('report-error').hidden = false; return; }
+        const person = people.find(item => item.name === document.getElementById('report-person').value);
+        const kind = document.getElementById('report-kind').value;
+        const changedWeeks = weeks.filter(week => person[week] === 'missing');
+        if (!changedWeeks.length) { dialog.close(); toast('選取的週次已完成回報，原始紀錄保留。'); return; }
+        for (const week of changedWeeks) {
+          if (person[week] !== 'missing') continue;
+          person[week] = week === 'past' ? 'late' : kind;
+          if (week === 'current') person.at = '12/07 14:30';
+        }
+        history.unshift({title:person.name + ' · 完成回報',text:'涵蓋' + changedWeeks.map(week => week === 'past' ? '第 49 週' : '第 50 週').join('、') + '，' + (kind === 'none' ? '已回顧，無可提交' : '已提交知識') + '，原始回報及逾期紀錄保留。',time:'本次操作 · 個人端回報示意',group:person.group});
+        dialog.close(); render(); toast('已更新對應週次，未交清單同步調整。');
+      } else if (button.dataset.read) {
+        const record = records.find(item => item.id === button.dataset.read);
+        openDialog('公司 KM 留檔 · ' + record.id, '<p><strong>' + record.title + '</strong></p>' + classificationSummary(record, false) + '<p>' + escapeHtml(record.finalBody) + '</p><p><strong>審核理由</strong><br>' + escapeHtml(record.decisionNote) + '</p><p>知識內容由 ' + record.knowledgeApproval.owner + ' 於 v' + record.knowledgeApproval.revision + ' 核准，分類由 LLM 持續整理。<br>版本 v' + record.revision + ' · Owner ' + record.owner + '<br>來源 ' + record.source + '<br>原始提交、裁決與舊版本均保留。</p>');
+      }
+    });
+    document.addEventListener('input', event => {
+      if (event.target.id === 'decision-note') {
+        state.note = event.target.value;
+        const record = records.find(item => item.id === state.selected);
+        const approve = workspace.querySelector('[data-action="approve"]');
+        if (approve) approve.disabled = record.missing || (Boolean(record.a) && (!state.resolution || !state.note.trim()));
+      }
+    });
+    document.addEventListener('change', event => {
+      if (event.target.id === 'classification-choice') {
+        const record = records.find(item => item.id === state.selected);
+        const route = document.getElementById('classification-route');
+        route.textContent = classificationRoute({...record,classificationDisposition:event.target.value});
+      }
+      if (event.target.name === 'resolution') {
+        state.resolution = event.target.value;
+        const approve = workspace.querySelector('[data-action="approve"]');
+        if (approve) approve.disabled = !state.note.trim();
+      }
+    });
+    document.getElementById('search').addEventListener('input', event => { state.search = event.target.value.trim(); state.note = ''; state.resolution = ''; render(); });
+    document.getElementById('group').addEventListener('change', event => { state.group = event.target.value; state.note = ''; state.resolution = ''; render(); });
+    document.querySelectorAll('[data-icon]').forEach(node => { node.innerHTML = icon(node.dataset.icon); });
+    document.getElementById('brand-icon').innerHTML = icon('layers');
+    render();
+  </script>
+</body>
+</html>

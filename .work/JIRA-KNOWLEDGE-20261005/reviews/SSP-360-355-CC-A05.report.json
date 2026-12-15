@@ -1,0 +1,45 @@
+{
+  "candidate_sha256": {
+    "request_declared_bundle": "d6f31cdea1ec225fcd27a2da4c980a8b8215b6b77808f6fcc282fefe0315bf26",
+    "index_file": "candidate-files.json（27 筆逐檔 sha256；較前輪 25 筆新增 .work/JIRA-KNOWLEDGE-20261005/reviews/console-live-edit.test.cjs、console-review-version.test.cjs）",
+    "verification": "NOT_RECOMPUTED — 本回合工具限 Read；bundle 與逐檔 digest 皆採申報值",
+    "diff_faithfulness": "與 prior-candidate-files.json 逐檔比對：僅 jira_source_mapping.py(7953→7961,+8)、test_jira_source_mapping.py(16875→17181,+306)、console-integration.js(47329→47342,+13) 變動；+8 = 2×(`.get(\"verification_status\")` − `[\"verification_status\"]`)、+13 = len(\"!approved && \")，與 repair.diff 完全相符，未見 diff 外改動。其餘 24 檔 sha256 逐字相同，依指示不重掃。",
+    "binding": "本結論綁定本輪 27 筆索引與 source/ 副本；前輪 6bca87c8… 索引不再作為 GO 依據"
+  },
+  "local_verdict": "GO — 本機產品範圍。F1–F6 維持 CLOSED（未變 SHA，沿前輪有效核驗），N1、N2 之微小修正在 source/ 原件逐字可見且無回歸：console-integration.js:57 的 `!approved` 與 :32 `approved = row.state === \"APPROVED\"` 一致，:35 needsResolution 與 :25 alert 以外的行為未動；jira_source_mapping.py:101 僅 FAIL 拒絕、:121 缺值輸出 null，:123 raw_payload_verified 恆 False，company_store.py:1366-1368 僅轉 StoreRejected、無任何 PASS 比對，故 null 不會被冒充為已核驗。",
+  "release_verdict": "NO_GO — 未變更，與前輪同因（正式可信 Host、來源用途授權、真個人端交付、乾淨發布與 production 皆未驗；python-tests.log:6-7 自身仍回 BLOCKED／company_release: NO_GO／publishing: DISABLED）。",
+  "finding_resolution": [
+    {
+      "id": "N1",
+      "status": "CLOSED",
+      "fix_verified": "console-integration.js:57",
+      "regression_evidence": "console-live-edit.test.cjs:24-25,106（已核准 v5、resolved_revision 4 之列斷言 staleResolution === false，訊息「核准升版不得誤報裁決過期」）；frontend-tests.log:1 對應 PASS。"
+    },
+    {
+      "id": "N2",
+      "status": "CLOSED",
+      "fix_verified": "jira_source_mapping.py:101,121",
+      "regression_evidence": "test_jira_source_mapping.py:43-47（std-01 正例移除選填欄位後仍可綁定、payload_verification_status 為 None、raw_payload_verified 為 False），:48-54 原 FAIL／三種退出狀態拒絕案例保留。"
+    }
+  ],
+  "remaining_findings": [],
+  "coverage": {
+    "model_and_tooling": "claude-opus-5，Claude Code 唯讀 Read；未執行指令／測試／網路／MCP，未寫檔，未讀審查目錄外之父目錄。",
+    "read_this_round": [
+      "review-request.md、prior-review.json、repair.diff、candidate-files.json、prior-candidate-files.json（全讀，逐檔 SHA 比對）",
+      "source/.../jira_source_mapping.py:90-134（兩處修正與例外元組、結果組裝）、company_store.py:1340-1375（唯一 bind_jira_evidence 呼叫點與 null 下游）",
+      "source/.../console-integration.js:1-39（approved／needsResolution／alert sink）、:40-74（投影，含修正行）",
+      "source/.../test_jira_source_mapping.py:30-59、source/.../reviews/console-live-edit.test.cjs（全檔）、console-review-version.test.cjs（全檔）",
+      "python-tests.log、frontend-tests.log、malformed-cli-test.log（全讀）"
+    ],
+    "evidence_gaps_closed_since_prior": "（a）測試計數落差已消解：python-tests.log:3 實測 Ran 266 tests／29.124s OK，與前輪 265＋新增 1 對齊，無 focused 子集替代；（b）前端證據原件缺口部分補齊：frontend-tests.log:9 之 SHA256 5ac78f2f… 等同索引宣告之 console-integration.js digest，兩支 VM 測試原件已入索引可核對；（c）F6 之 KeyError 路徑由 malformed-cli-test.log 補上執行紀錄（前輪為靜態核對）。",
+    "carried_over_unchanged": "未變 SHA 的 24 檔（含 company_store.py、knowledge.py/bin、knowledge_test_server.py、console-preview.html、schema 與 fixtures）沿用前輪已完成之有效閱讀與 F1–F6 結論，未整包重掃。"
+  },
+  "limitations": [
+    "仍未執行任何程式：266 PASS、前端 VM 輸出、CLI 退出碼與全部 sha256（含 d6f31cde… bundle）皆未由本回合重現，均採申報。",
+    "malformed-cli-test.log 僅一行彙總 PASS，未含原始 exit code／stderr 全文／前後 bytes 對照，故 F6 執行證據為摘要級而非原始擷取。",
+    "console-preview.html:1-329（CSS 與靜態標記）本輪仍未讀，SSP-355『控制台設計與互動要求』4 項維持未驗；真 browser v3→v6 流程、截圖與 AX 僅存於 session，不在本目錄原件內。",
+    "正式整合未啟用，與本機修正分列：Demo token 固定映射、DEMO_SYNTHETIC_ONLY／authority_attested:false、15 分鐘暫存 Store、合成 ACL 與 STD fixture 配對均屬本機 shape check，不得外推為正式環境通過。",
+    "索引外相依仍未提供：knowledge_usage.py、knowledge_retrieval.py、synthetic_model.py、tokenizer 等被 import 之模組不在副本內，company_store.py 委派行為本輪仍未核。"
+  ]
+}

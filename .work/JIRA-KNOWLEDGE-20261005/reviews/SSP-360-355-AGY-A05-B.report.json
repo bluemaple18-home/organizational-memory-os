@@ -1,0 +1,37 @@
+{
+  "candidate_sha256": "d6f31cdea1ec225fcd27a2da4c980a8b8215b6b77808f6fcc282fefe0315bf26",
+  "local_verdict": "GO（A04 已為本機 GO；本輪 A05 僅於 jira_source_mapping.py 將 schema 選填欄位 provenance.verification_status 改以 .get() 讀取，缺值回 None/null 且維持 raw_payload_verified=False、\"FAIL\" 仍拒收，並於 test_jira_source_mapping.py 補齊對應回歸，實碼與 repair.diff 一致且未引入新瑕疵）",
+  "release_verdict": "NO_GO（正式 Host、真個人交付、乾淨發布與 production 皆未驗，依規範維持 NO_GO）",
+  "finding_resolution": [
+    {
+      "id": "A03-F1~F6 & A03-LOW-1",
+      "status": "RESOLVED (CARRIED_FORWARD)",
+      "verification": "比對 candidate-files.json 與 prior-candidate-files.json，除 jira_source_mapping.py 與 test_jira_source_mapping.py 外其餘 25 支檔案 SHA256 全數未變，沿用 A04 prior-review.json 有效審查結論。"
+    },
+    {
+      "id": "A05-REPAIR-OPTIONAL-VERIFICATION-STATUS",
+      "target": "product/company-knowledge/python/jira_source_mapping.py:101,121 & test_jira_source_mapping.py:43-47",
+      "status": "VERIFIED",
+      "verification": "bind_jira_evidence() 經 Draft202012Validator 驗證後，第 101 行改為 envelope[\"provenance\"].get(\"verification_status\") == \"FAIL\"（缺值不誤觸 KeyError、\"FAIL\" 仍拋 MappingRejected），第 121 行改為 .get(\"verification_status\")（缺值回 None）且第 123 行維持 raw_payload_verified=False；test_mapping_preserves_verification_gaps_and_refuses_removed_payload 第 43-47 行已 pop(\"verification_status\") 並斷言 payload_verification_status is None 且 raw_payload_verified is False，原有 NOT_RUN/removed states/FAIL 斷言完整保留。"
+    }
+  ],
+  "remaining_findings": [],
+  "coverage": {
+    "reviewed_files": [
+      "review-request.md",
+      "prior-review.json",
+      "repair.diff",
+      "candidate-files.json",
+      "prior-candidate-files.json",
+      "source/product/company-knowledge/python/jira_source_mapping.py",
+      "source/product/company-knowledge/python/test_jira_source_mapping.py"
+    ],
+    "carried_forward_unchanged": [
+      "candidate-files.json 中其餘 25 支未變 SHA256 檔案（含 console-integration.js、兩支前端 VM 測試、CLI/server/store/schema/fixture）均沿用 prior-review.json 有效結論，未擴審。"
+    ]
+  },
+  "limitations": [
+    "嚴格遵守唯讀與路徑限制，本輪僅讀取指定之 7 支核准檔案，未執行任何命令、寫入、網路或擴讀；最新全套 266 tests PASS 與既有前端/CLI/真 browser 實測結果係依 review-request.md 與 prior-review.json 記載，未由本 reviewer 重跑或另讀 log。",
+    "正式 Host 授權、真個人端交付、乾淨發布樹與 production 環境均未驗證，不具 release 資格。"
+  ]
+}

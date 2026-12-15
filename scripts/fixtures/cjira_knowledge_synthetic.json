@@ -1,0 +1,48 @@
+{
+  "demo_synthetic": true,
+  "source_system": "jira-cloud",
+  "project": "SSP",
+  "read_authorized": true,
+  "cloud_id": "synthetic-demo-cloud-only",
+  "captured_at": "2026-11-11T08:00:00+08:00",
+  "jql": "project = SSP AND key in (SSP-990001, SSP-990002, SSP-990003, SSP-990004, SSP-990005, SSP-990006, SSP-990007, SSP-990008, SSP-990009, SSP-990010, SSP-990011, SSP-990012) ORDER BY key ASC",
+  "has_next_page": false,
+  "issues": [
+    {
+      "key": "SSP-990001", "summary": "合成案例：通知樣板的相對路徑失效", "description": "## 問題\n使用者無法收到通知，僅在新版目錄重現。\n## 原因\n樣板路徑仍指向舊目錄。\n## 修法\n改讀新目錄並補整合測試，待人工確認。", "status": "Resolved", "updated": "2026-11-01T08:00:00+08:00", "comments": [], "comments_complete": true
+    },
+    {
+      "key": "SSP-990002", "summary": "合成案例：通知設定追蹤", "description": "## 問題\nSSP-990001 修復後仍需驗證新舊設定。\n## 修法\n建立路徑回讀檢查，尚未完成驗收。", "status": "Done", "updated": "2026-11-02T08:00:00+08:00", "comments": [], "comments_complete": false
+    },
+    {
+      "key": "SSP-990003", "summary": "criteo 合成訂單從正式訂單改成墊檔訂單", "description": "## 問題\n模擬舊設定造成對帳差異。\n## 修法\n原先計畫調整訂單類型，尚未核對生效時間。", "status": "Ready for QA", "updated": "2026-11-03T08:00:00+08:00", "comments": [], "comments_complete": false
+    },
+    {
+      "key": "SSP-990004", "summary": "criteo 合成訂單從墊檔訂單改成正式訂單", "description": "## 問題\n模擬新舊方案衝突。\n## 修法\n反向調整後待 QA 確認。", "status": "Ready for QA", "updated": "2026-11-04T08:00:00+08:00", "comments": [], "comments_complete": false
+    },
+    {
+      "key": "SSP-990005", "summary": "合成案例：舊報表匯出欄位", "description": "## 問題\n報表匯出欄位格式過舊。\n## 修法\n原先需求需額外人工確認。", "status": "Done", "updated": "2026-11-05T08:00:00+08:00", "comments": [], "comments_complete": true
+    },
+    {
+      "key": "SSP-990006", "summary": "合成案例：新報表匯出欄位", "description": "## 問題\nSSP-990005 已關閉改走本票，導入新的欄位說明。\n## 修法\n採新格式輸出，驗收紀錄尚待補齊。", "status": "In Progress", "updated": "2026-11-06T08:00:00+08:00", "comments": [], "comments_complete": false
+    },
+    {
+      "key": "SSP-990007", "summary": "合成案例：直播監測調查", "description": "## 問題\n直播監測數據缺漏。\n## 原因\n調查中，尚無確定根因。", "status": "Blocked", "updated": "2026-11-07T08:00:00+08:00", "comments": [], "comments_complete": false
+    },
+    {
+      "key": "SSP-990008", "summary": "合成案例：來源資料不完整", "description": "", "status": "Open", "updated": "2026-11-08T08:00:00+08:00", "comments": [], "comments_complete": false
+    },
+    {
+      "key": "SSP-990009", "summary": "[公司 Jira] 合成示範治理事項", "description": "## 問題\n本次執行管理規範。", "status": "Open", "updated": "2026-11-09T08:00:00+08:00", "comments": [], "comments_complete": false
+    },
+    {
+      "key": "SSP-990010", "summary": "合成案例：競價出價研究", "description": "## 背景\n研究出價與回應延遲的可能關係。\n## 目標\n記錄不同網路環境下的觀察結果，尚未量測。", "status": "Open", "updated": "2026-11-10T08:00:00+08:00", "comments": [], "comments_complete": true
+    },
+    {
+      "key": "SSP-990011", "summary": "合成案例：匯入資料格式錯誤", "description": "## 問題\n測試 Excel 匯入時欄位對應錯誤。\n## 原因\n欄位名稱大小寫不一致。\n## 修法\n加入欄位對應正規化，需再確認版本。", "status": "Done", "updated": "2026-11-10T09:00:00+08:00", "comments": [], "comments_complete": true
+    },
+    {
+      "key": "SSP-990012", "summary": "合成案例：資料清理限制", "description": "## 問題\n資料清理策略未定義邊界。\n## 目標\n補充保留條件和失敗時停損。", "status": "Open", "updated": "2026-11-10T10:00:00+08:00", "comments": [], "comments_complete": false
+    }
+  ]
+}
