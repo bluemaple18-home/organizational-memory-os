@@ -1,0 +1,9 @@
+test_foreign_or_corrupt_store_is_not_adopted (test_service_recovery.ServiceRecoveryTest.test_foreign_or_corrupt_store_is_not_adopted) ... ok
+test_http_restart_preserves_submission_approval_replay_and_denial (test_service_recovery.ServiceRecoveryTest.test_http_restart_preserves_submission_approval_replay_and_denial) ... ok
+test_model_evidence_survives_process_restart_without_reseeding (test_service_recovery.ServiceRecoveryTest.test_model_evidence_survives_process_restart_without_reseeding) ... ok
+test_open_permissions_symlink_and_wrong_scope_are_rejected (test_service_recovery.ServiceRecoveryTest.test_open_permissions_symlink_and_wrong_scope_are_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.976s
+
+OK

@@ -1,0 +1,58 @@
+[
+  {
+    "request_sha256": "4c9ef944e479685643b86d4ff9c56267b839a649b5f56bb4d7a785681c4c7252",
+    "status": "MODEL_RUN_FAILED",
+    "failure_reason": "CODEX_EXIT_FAILED",
+    "response_metadata": {
+      "runtime_warnings": [
+        {
+          "id": "item_0",
+          "category": "MODEL_UNAVAILABLE"
+        }
+      ],
+      "runtime_warning_count": 1,
+      "response_id_source": "codex_runtime_thread_item",
+      "failure_reason": "CODEX_EXIT_FAILED",
+      "failure_category": "MODEL_UNAVAILABLE",
+      "cleanup_status": "CONFIRMED",
+      "process_reap_status": "REAPED",
+      "transport": "codex_cli",
+      "model_calls": 1,
+      "api_calls": 0,
+      "output_token_limit_enforcement": "prompt_only",
+      "requested_max_output_tokens": 16800
+    },
+    "cost": "UNKNOWN",
+    "provider_usage": "UNKNOWN",
+    "source": "fixed_synthetic_fixture",
+    "published": false
+  },
+  {
+    "request_sha256": "f1f7274ffa2cbbcd86a194f0441c6dc1e054f14c44369558a0f42a576904c332",
+    "status": "MODEL_RUN_FAILED",
+    "failure_reason": "CODEX_EXIT_FAILED",
+    "response_metadata": {
+      "runtime_warnings": [
+        {
+          "id": "item_0",
+          "category": "MODEL_UNAVAILABLE"
+        }
+      ],
+      "runtime_warning_count": 1,
+      "response_id_source": "codex_runtime_thread_item",
+      "failure_reason": "CODEX_EXIT_FAILED",
+      "failure_category": "MODEL_UNAVAILABLE",
+      "cleanup_status": "CONFIRMED",
+      "process_reap_status": "REAPED",
+      "transport": "codex_cli",
+      "model_calls": 1,
+      "api_calls": 0,
+      "output_token_limit_enforcement": "prompt_only",
+      "requested_max_output_tokens": 16800
+    },
+    "cost": "UNKNOWN",
+    "provider_usage": "UNKNOWN",
+    "source": "fixed_synthetic_fixture",
+    "published": false
+  }
+]

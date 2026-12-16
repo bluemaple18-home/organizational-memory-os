@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import base64
 import copy
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -92,6 +93,32 @@ def create_demo(directory: Path) -> "Demo":
                  reviewer="測試審核人", decision="APPROVE")
     ids.append(shared["id"])
     return Demo(store, ids)
+
+
+def open_persistent_demo(directory: Path) -> "Demo":
+    """僅開啟明示建立的私有合成 Store，不接管既有公司資料。"""
+    directory = directory.absolute()
+    if any(part.is_symlink() for part in (directory, *directory.parents)):
+        raise StoreRejected("合成資料路徑不可經過 symlink")
+    store = CompanyStore(directory)
+
+    def claim(data):
+        marker = data.get("demo_service")
+        if marker is None:
+            if data["records"] or store.path.exists():
+                raise StoreRejected("既有非服務合成資料不得接管")
+            data["demo_service"] = {"version": 1, "model_evidence": {}}
+            return None, True
+        if (not isinstance(marker, dict) or marker.get("version") != 1
+                or not isinstance(marker.get("model_evidence"), dict)
+                or any(not isinstance(row, dict) or row.get("scope") != SCOPE for row in data["records"])):
+            raise StoreRejected("合成服務資料標記無效")
+        return None, False
+
+    store._with_data(True, claim)
+    demo = create_demo(directory)
+    demo.model_evidence = store._with_data(False, lambda data: (data["demo_service"]["model_evidence"], False))
+    return demo
 
 
 class Demo:
@@ -599,15 +626,31 @@ def main() -> None:
     parser.add_argument("port", nargs="?", type=int, default=8765)
     parser.add_argument("--model-run-directory", type=Path)
     parser.add_argument("--review-workflow-demo", action="store_true")
+    parser.add_argument("--store-directory", type=Path,
+                        help="明示保留合成資料的私有目錄；仍只允許loopback限時驗證")
     args = parser.parse_args()
+    if args.store_directory is not None and args.review_workflow_demo:
+        parser.error("持久合成服務不重播補件／衝突種子；請由原工作台建立")
     if not 0 <= args.port <= 65535:
         parser.error("連接埠須為 0 至 65535")
-    with tempfile.TemporaryDirectory(prefix="company-knowledge-test-") as directory:
-        demo = create_demo(Path(directory))
+    lifetime = (nullcontext(args.store_directory) if args.store_directory is not None
+                else tempfile.TemporaryDirectory(prefix="company-knowledge-test-"))
+    with lifetime as directory:
+        try:
+            demo = (open_persistent_demo(Path(directory)) if args.store_directory is not None
+                    else create_demo(Path(directory)))
+        except (StoreRejected, OSError, ValueError, TypeError, KeyError):
+            print("合成服務資料無法開啟；原資料保留", file=sys.stderr)
+            raise SystemExit(2) from None
         if args.model_run_directory is not None:
             try:
                 demo.seed_model_run(args.model_run_directory)
-            except (OSError, ValueError, TypeError, RecursionError):
+                if args.store_directory is not None:
+                    def save_evidence(data):
+                        data["demo_service"]["model_evidence"] = copy.deepcopy(demo.model_evidence)
+                        return None, True
+                    demo.store._with_data(True, save_evidence)
+            except (StoreRejected, OSError, ValueError, TypeError, RecursionError):
                 print("固定合成產物無法載入或驗證", file=sys.stderr)
                 raise SystemExit(2) from None
         if args.review_workflow_demo:
@@ -619,7 +662,9 @@ def main() -> None:
         deadline.start()
         try:
             print(json.dumps({"url": f"http://127.0.0.1:{server.server_port}/hub",
-                              "expires_in_seconds": 900}), flush=True)
+                              "expires_in_seconds": 900,
+                              "storage_mode": "PERSISTENT_SYNTHETIC" if args.store_directory is not None else "TEMPORARY_SYNTHETIC",
+                              "authority_attested": False}), flush=True)
             server.serve_forever(poll_interval=0.2)
         except KeyboardInterrupt:
             pass
