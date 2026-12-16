@@ -1,0 +1,7 @@
+{
+  "local_verdict": "NO_VERDICT",
+  "reason": "TIMEOUT_NO_FINAL",
+  "observed_models": [
+    "claude-opus-5"
+  ]
+}

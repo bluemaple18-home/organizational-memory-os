@@ -1,0 +1,6 @@
+{
+  "case": "APPROVED_READER_VISIBILITY_AFTER_RESTART",
+  "before": true,
+  "after": false,
+  "same_store": true
+}

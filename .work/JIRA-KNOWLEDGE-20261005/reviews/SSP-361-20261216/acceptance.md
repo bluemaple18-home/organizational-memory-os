@@ -1,4 +1,18 @@
 # SSP-361 本機恢復接縫收件（2026-12-16）
+## 2026-12-16 Owner雙審後最新收件（取代下方早期審查待准許狀態）
+
+Owner於互動對話明示「要送審 就雙審吧」，已對本次5份必要來源向官方Gemini＋Claude Code送審授權。另實際讀取ai-core官方審查常態授權原文，範圍及排除結果已寫入本輪review-request。沒有再次改動全域權限或擴為其他目的地。
+
+最終候選commit `d24223aec54965a251f0bfda77911132c1f926f1`，5檔來源manifest digest `4a01f2fc7bd600992c9a66fec126b4700cb62e418380f4adb02dd118e1e5e747`。官方Gemini `gemini-4-neon-medium` 與官方CC `claude-opus-5`／high同版獨立回件均local GO、remaining_findings=[]，release均NO_GO。原件events保留原workspace，不收入Git；安全回件及trace SHA見本目錄R2報告與dual-review-evidence.json。
+
+R1：Mainline真重現＋Gemini指出重啟只恢復種子記憶體權限，舊測試在先重送核准後才讀取而掩蓋缺口；Gemini另有非阻塞證據保存兩階段與整包覆寫finding。CC R1在240秒無final，未當有效件。Repair1由同Store核准history恢復讀取範圍，ids只含現行APPROVED；不擴demo-limited範圍，保留舊版引用。證據保存改同鎖update合併、失敗時於bind前exit2並明示同模型產物重跑。未宣稱提案／證據為單一原子交易。
+
+135 tests PASS／21.912秒，包含8項專用恢復測試；重啟後先驗三種角色直接讀取及精確revision、清單、受限角色拒絕，再重送核准。另驗被取代種子不回現行ids但歷史可讀、保存失敗不改原檔、重跑不重複提案、證據合併及CLI不綁埠。第一次Repair1回歸發現原暫存錯誤訊息契約改動，已保留原訊息，僅持久保存失敗才顯示重跑提示。git diff --check PASS。
+
+Mainline核對兩邊來源與工作commit完全一致。兩邊review-bundle的SHA皆 `b4a36d7a05f1ea8b906914ae197844a63eb41c310d1606ee70b9e4fe53b37abc`；其中F1重現歸屬文字在啟動各CLI前統一改為Mainline已重現，不是審查途中修改，程式／diff與5檔來源SHA未動。CC曾嘗試讀原workspace同名Store而被restricted拒絕一次，之後只讀已允許快照並完成必要符號核對；不能宣稱全trace無error。未有成功越界讀取或命令／寫入工具。Gemini工具事件僅read_file、ACTIVE／DONE，路徑全在原允許快照；useG1Credits=false。
+
+仍有邊界：模型證據兩階段中斷需同--model-run-directory重跑；其他行程追加的證據不即時刷新記憶體快取，同鍵仍為後寫者覆蓋。這是合成限時服務的非阻塞限制。真正公司Host、兩身分/LAN、真模型成功與容量／常駐／部署驗收尚未完成；SSP-361整票仍開發中、母票3/26，未改Jira、未push／merge／deploy。所有自啟測試程序已回收，暫時.venv及.tools連結已移除。
+
 
 狀態：本機恢復切片PASS；整票IN_PROGRESS，非正式公司服務交付。分支codex/ssp-361-service-recovery，基準403bfe70a801c30b0e7aa1d4cb821369c65ce3ff。Owner本次只授權續作開發，未push、改Jira、合併或部署，母票完成比例仍3/26。
 

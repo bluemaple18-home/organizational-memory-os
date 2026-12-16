@@ -1,0 +1,23 @@
+{
+  "candidate_sha256": "4a01f2fc7bd600992c9a66fec126b4700cb62e418380f4adb02dd118e1e5e747",
+  "local_verdict": "GO",
+  "release_verdict": "NO_GO",
+  "finding_resolution": {
+    "F1": "已修復。獨立核對 company_store.proposal_workspace(source 728-734) 回傳同 scope、排除 aspect_reply_to 的 records 深拷貝，含 id/state/history；review(source 655-662) 核准時以 _event(result_state) 寫入 action=\"APPROVED\"，被取代者只追加 SUPERSEDED_BY_* 而保留原 APPROVED 事件。故 knowledge_test_server.py:121-127 的 reviewed 集合＝確曾核准者（REJECTED/APPLIED/面向回覆不入集），ids 僅含目前 APPROVED，demo-limited 不擴權；重啟後讀者先查即可見，revision 走 read_reviewed 限受審版本，非 APPROVED 的現況查詢仍在 get(195-213) 被擋。符合「保留歷史引用權限、不只重建當前權限」。",
+    "F2": "最小修復成立但非原子交易。persist_model_evidence(170-175) 在同一 _with_data(True) 鎖內對 model_evidence 做 update 合併（非覆寫），_save(157-185) 仍為 mkstemp+fsync+os.replace；propose 冪等鍵路徑(254-261) 在 digest 一致時回同一 receipt 不新增記錄，故同 --model-run-directory 重跑可補證據且不重複提案、證據鍵穩定。main(663-671) 先對 StoreRejected 印重跑指示並 SystemExit(2)，在 HTTPServer 綁定之前。與卡面「未宣稱兩步驟單一原子交易」一致。"
+  },
+  "remaining_findings": [],
+  "coverage": "核對 knowledge_test_server.py 98-128/170-175/195-213/353-376/638-693、company_store.py 121-185/202-314/590-734 與 test_service_recovery.py 全檔。未阻塞觀察：(a) 線上 review(369-375) 只把新核准 id 加入權限，重啟後權限集為更大的「曾核准」集，重啟前後語意不對稱，不造成越權；(b) 同一鍵被多寫者同時寫仍為後寫覆蓋，update 不刪除既有鍵。",
+  "zoom_out": {
+    "位置": "僅限 DEMO scope 的私有合成測試服務入口與其恢復測試，正式 CompanyStore 契約未改動。",
+    "影響": "重啟後讀者可見度與歷史引用恢復；證據保存改為同鎖合併，不再整批覆寫。",
+    "失敗恢復": "保存失敗時原 knowledge.json 不變（_save 以 staged 檔替換），CLI 不綁埠並指示以相同 --model-run-directory 重跑；重跑沿冪等鍵不產生重複提案。"
+  },
+  "limitations": [
+    "未親跑任何測試；135 tests/21.912s 為 Mainline 實跑，非本次結論依據。",
+    "LAN、正式 Host、真模型成功率、容量部署皆未驗，屬整票未做部分，非本修復 finding。",
+    "create_demo 種子建立路徑與 knowledge_read.read_reviewed 不在固定 5 檔內；reviewed 集合必為種子現行權限超集、以及 ARCHIVED 版本不經 revision 路徑外洩，僅由 get(source 681-724) 的狀態限制與 Mainline 測試結果間接支持。",
+    "本次啟動腳本在我讀取前就地改寫了 review-bundle.md，把 F1 的『Mainline及Gemini均重現』替換為『Mainline已重現』（bundle 第31行）；我讀到的 bundle 已非原始製備內容，該改動只涉及重現歸屬敘述、未及程式碼或 diff，但複驗資料完整性建議由 Owner 重新確認。",
+    "--restricted 下無法讀工作目錄外原檔，上述 source 行號取自本目錄 source/ 副本。"
+  ]
+}

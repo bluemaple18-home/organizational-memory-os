@@ -1,0 +1,71 @@
+{
+  "candidate_sha256": "7a84f382872191346465b116dc10371c24c8b17eb223dfcec1f752419ab1fd2b",
+  "local_verdict": "NO_GO",
+  "release_verdict": "NO_GO",
+  "findings": [
+    {
+      "id": "SSP-361-F1",
+      "severity": "high",
+      "blocking": true,
+      "path": "product/company-knowledge/bin/knowledge_test_server.py",
+      "line": "98-121, 127-139, 355-361, 445-446",
+      "trigger": "以 --store-directory 啟動後提交並核准新知識，停止或 SIGKILL 重啟同 Store，在不先重播 POST /api/hub/review 的情況下，直接以 demo-owner/demo-reader/demo-submitter 呼叫 GET /knowledge/<id>、GET /api/hub/state、GET /topic/notification、GET /answer 或 GET /retrieve；或既有已核准知識曾 supersedes 任一固定 seed 後重啟。",
+      "evidence": "open_persistent_demo() 第 119 行直接呼叫 create_demo(directory)，僅將 3 筆固定 seed 的 ids 傳入 Demo(store, ids)（第 95、129-135 行），未自 Store 還原重啟前已核准知識的 self.ids 與 self.permissions（也未剔除已 SUPERSEDED 的 seed）。Demo.get()（第 185-188 行）與 Demo.state()（第 445-446 行）皆以 self.permissions[token] 過濾，導致重啟後直接回讀已核准知識會回傳 404 NOT_FOUND，且 /api/hub/state 的 approved 清單遺失該筆知識。test_service_recovery.py 第 185 行剛好在第 189 行 GET /knowledge/<id> 前重播了 POST /api/hub/review，透過 Demo.review() 第 355-358 行的記憶體副作用把該 id 補回 self.permissions，因而掩蓋了此缺陷。",
+      "minimal_fix": "在 open_persistent_demo() 建立 demo 後，以唯讀查詢讀取 store.proposal_workspace(scope=SCOPE)：保留 demo-limited 僅可讀原 seed 第 0、2 筆（且仍為 APPROVED）的受限規則；將所有 state == 'APPROVED' 的既有 DEMO 記錄 id 依序併入 demo.ids 與 demo.permissions['demo-reader'/'demo-submitter'/'demo-owner']；並將已非 APPROVED（如 SUPERSEDED）的 id 自 demo.ids 移除（與 Demo.review() 第 355-361 行一致）。",
+      "verification": "於 test_service_recovery.py 重啟程序後、在呼叫任何 POST /api/hub/review 重播之前，直接驗證：(1) GET /knowledge/<draft_id> 及 ?revision=2 對 demo-owner/demo-reader/demo-submitter 回 200，對 demo-limited 仍回 404；(2) GET /api/hub/state 的 approved 包含 draft['id']；(3) GET /answer?q=重啟合成測試 回 CITED_RESULTS；(4) 之後再重播 submit/review 回執一致且 knowledge.json 位元組不變。"
+    },
+    {
+      "id": "SSP-361-F2",
+      "severity": "medium",
+      "blocking": false,
+      "path": "product/company-knowledge/bin/knowledge_test_server.py",
+      "line": "159-161, 645-655",
+      "trigger": "以 --store-directory 搭配 --model-run-directory 啟動時，在 demo.seed_model_run() 完成 store.propose() 落盤後、第 652 行 save_evidence 完成 os.replace 前發生 SIGKILL 或寫入失敗，隨後不帶 --model-run-directory 重啟。",
+      "evidence": "seed_model_run()（第 159-161 行）對每筆提案各自呼叫 self.store.propose() 寫入 knowledge.json，僅在記憶體更新 self.model_evidence；main() 第 648-652 行才另開一次 demo.store._with_data(True, save_evidence) 整包覆寫 data['demo_service']['model_evidence']。兩階段未在同一鎖內完成，中斷時會留下已落盤的提案但遺失對應 model_evidence；此外整包覆寫而非合併更新（update）在多寫入情境下有覆蓋既有證據風險。",
+      "minimal_fix": "將 save_evidence 改為以 dict.update 合併而非整包覆寫，並於每筆 propose 成功後或單一寫入操作內同步落盤對應 model_evidence（若維持兩步驟，至少在失敗處理明確提示可重跑同 --model-run-directory 透過 idempotency 補齊證據）。",
+      "verification": "以 CompanyStore(fault=...) 模擬 save_evidence 階段失敗後退出，確認原提案不重複且重跑同 --model-run-directory 可完整恢復 model_evidence；或測試單次寫入失敗時提案與 model_evidence 不會半套落盤。"
+    }
+  ],
+  "coverage": {
+    "diff": [
+      "change.diff:L1-L243"
+    ],
+    "manifest": [
+      "candidate-files.json:L1-L26"
+    ],
+    "card": [
+      "source/.work/JIRA-KNOWLEDGE-20261005/cards/SSP-361.md:L1-L15"
+    ],
+    "source_symbols": [
+      "product/company-knowledge/bin/knowledge_test_server.py:create_demo(L58-L95)",
+      "product/company-knowledge/bin/knowledge_test_server.py:open_persistent_demo(L98-L121)",
+      "product/company-knowledge/bin/knowledge_test_server.py:Demo.__init__/seed_model_run/seed_review_workflow/get/topic/answer/retrieve(L124-L241)",
+      "product/company-knowledge/bin/knowledge_test_server.py:Demo.accept_query/submit/revise/review/review_workflow/extract_confirmed_part/state(L243-L459)",
+      "product/company-knowledge/bin/knowledge_test_server.py:DemoHandler.do_POST/do_GET(L518-L621)",
+      "product/company-knowledge/bin/knowledge_test_server.py:main(L624-L677)",
+      "product/company-knowledge/python/company_store.py:CompanyStore.__init__/_check_paths/_ensure_directory/_with_data/_load/_save(L51-L185)",
+      "product/company-knowledge/python/company_store.py:CompanyStore.propose(L202-L315)",
+      "product/company-knowledge/python/company_store.py:CompanyStore.revise_proposal/review(L513-L680)",
+      "product/company-knowledge/python/test_service_recovery.py:ServiceRecoveryTest(L1-L146 via change.diff:L97-L243)",
+      "product/company-knowledge/python/test_knowledge_test_server.py:KnowledgeTestServerTest(L1-L100, L500-L630)"
+    ]
+  },
+  "zoom_out": {
+    "position": "本切片為 SSP-361 的本機重啟保存有界修補：在既有 knowledge_test_server.py 加上 --store-directory 選項，沿用單一 CompanyStore（knowledge.json 與 .knowledge.lock），未新增服務、DB、writer 或排程。",
+    "impact": "未帶 --store-directory 時完整維持原本 TemporaryDirectory、127.0.0.1 loopback、900 秒自動關閉與 TEMPORARY_SYNTHETIC 宣告；--store-directory 與 --review-workflow-demo 互斥。啟動宣告明確標示 authority_attested=False，但 Demo.state() 第 458 行在持久模式下仍回傳 temporary=True（次要 UI 語義落差）。受 F1 影響，持久模式重啟後既有已核准知識在記憶體權限表遺失，會直接影響所有讀取、清單與檢索端點。",
+    "failure_recovery": "既有非合成 Store（無 demo_service 標記）、損壞 JSON、目錄/鎖檔/資料檔權限過寬（非 0o700/0o600）、路徑或上層含 symlink、或 records 混入非 DEMO scope 皆 fail-closed（exit 2、無 Traceback、不覆寫原 knowledge.json）。CompanyStore._with_data 採 flock + mkstemp + fsync + os.replace + dir fsync，SIGKILL 後磁碟層具原子性與 idempotency 重播能力；但程序重啟後的記憶體權限重建（F1）及 seed_model_run 與 save_evidence 之間的跨鎖中斷窗口（F2）仍須補強。",
+    "unverified_ticket_boundaries": [
+      "正式 LAN 網路存取與常駐服務部署（本切片僅限 loopback + 900 秒限時前景驗證）",
+      "正式 Host 與兩身分認證／授權接線（目前仍為固定合成 Bearer token 且 authority_attested=False）",
+      "真模型帳號接線與實際模型整理成功產出（目前僅驗證離線固定合成產物與 model_evidence 保存）",
+      "容量上限、監控告警與停損機制",
+      "正式公司知識來源接入與公司用途審核",
+      "未知的模型與維運費用仍為未知，未完成估價或驗證"
+    ]
+  },
+  "limitations": [
+    "依審查規則未執行任何命令或測試，本機 131 tests PASS / 24.218s（含 4 項真程序恢復與 SIGKILL 測試）係依送審資料與原始碼靜態核對，未親跑重現。",
+    "本環境未提供列目錄工具且 review-request.md 未列出 2 份測試 log 的確切檔名，故未能直接讀取該 2 份測試 log。",
+    "未讀取授權檔原文路徑、父目錄、其他 Reviewer 回件及 manifest 以外之相依模組（如 synthetic_model.py、knowledge_read.py、knowledge_usage.py），上下游行為以已讀檔案之呼叫介面推論。"
+  ]
+}

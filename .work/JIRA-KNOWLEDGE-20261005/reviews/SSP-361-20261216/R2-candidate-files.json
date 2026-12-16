@@ -1,0 +1,26 @@
+{
+  "commit": "d24223aec54965a251f0bfda77911132c1f926f1",
+  "candidate_sha256": "4a01f2fc7bd600992c9a66fec126b4700cb62e418380f4adb02dd118e1e5e747",
+  "files": [
+    {
+      "path": "product/company-knowledge/bin/knowledge_test_server.py",
+      "sha256": "5085c36090cc748e7b17338376de52692db969b1373346de53ea65a6e1d652cd"
+    },
+    {
+      "path": "product/company-knowledge/python/test_service_recovery.py",
+      "sha256": "c019fc8ebdf34d58139c77b9e59bab3682607ffc331f6fdfe0fdc226dc9adef0"
+    },
+    {
+      "path": "product/company-knowledge/python/company_store.py",
+      "sha256": "16f369d963ad2bedfb999ee015eb67f928a4420a587e18ac8ba922d75b6e9896"
+    },
+    {
+      "path": "product/company-knowledge/python/test_knowledge_test_server.py",
+      "sha256": "3166ac2c4ab68439371e32f5b99a634ea7e8a13ea05e610a516e47369f466a50"
+    },
+    {
+      "path": ".work/JIRA-KNOWLEDGE-20261005/cards/SSP-361.md",
+      "sha256": "d26a360a03dc77fd5fbe31a637a7dedef73299c17f744fc209e9b5859a76471b"
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "R2-CC": {
+    "model": [
+      "claude-opus-5"
+    ],
+    "status": "success",
+    "local_verdict": "GO",
+    "release_verdict": "NO_GO",
+    "candidate_sha256": "4a01f2fc7bd600992c9a66fec126b4700cb62e418380f4adb02dd118e1e5e747",
+    "trace_sha256": "0d614753fffa8ffe86e694d9ccad75d1234a473d8519f63178d48d7464771d8e",
+    "tool_names": {
+      "Read": 8
+    },
+    "denied_reads": [
+      {
+        "id": "toolu_01SfEcPwQojZ6Lo7wBppC7d7",
+        "path": "/Users/matt/Documents/ChatGPT/知識庫/product/company-knowledge/python/company_store.py"
+      }
+    ],
+    "successful_out_of_scope_reads": [],
+    "bundle_sha256": "b4a36d7a05f1ea8b906914ae197844a63eb41c310d1606ee70b9e4fe53b37abc"
+  },
+  "R2-GEMINI": {
+    "model": [
+      "gemini-4-neon-medium"
+    ],
+    "status": "SUCCESS",
+    "local_verdict": "GO",
+    "release_verdict": "NO_GO",
+    "candidate_sha256": "4a01f2fc7bd600992c9a66fec126b4700cb62e418380f4adb02dd118e1e5e747",
+    "trace_sha256": "13bf75e61920ee62c1bd234b3bc11484b6890da27906c3fa6e4edfd8e67e6cad",
+    "tool_names": {
+      "read_file": 12
+    },
+    "denied_reads": [],
+    "successful_out_of_scope_reads": [],
+    "bundle_sha256": "b4a36d7a05f1ea8b906914ae197844a63eb41c310d1606ee70b9e4fe53b37abc",
+    "observed_read_paths": [
+      "/Users/matt/Documents/ChatGPT/知識庫/.work/JIRA-KNOWLEDGE-20261005/reviews/SSP-361-20261216/R2-GEMINI/review-bundle.md",
+      "/Users/matt/Documents/ChatGPT/知識庫/.work/JIRA-KNOWLEDGE-20261005/reviews/SSP-361-20261216/R2-GEMINI/review-request.md",
+      "/Users/matt/Documents/ChatGPT/知識庫/.work/JIRA-KNOWLEDGE-20261005/reviews/SSP-361-20261216/R2-GEMINI/source/product/company-knowledge/bin/knowledge_test_server.py",
+      "/Users/matt/Documents/ChatGPT/知識庫/.work/JIRA-KNOWLEDGE-20261005/reviews/SSP-361-20261216/R2-GEMINI/source/product/company-knowledge/python/company_store.py"
+    ],
+    "tool_states": [
+      "ACTIVE",
+      "DONE"
+    ],
+    "tool_names_note": "step_update事件數，包含工具開始／完成，不當獨立呼叫次數"
+  }
+}
