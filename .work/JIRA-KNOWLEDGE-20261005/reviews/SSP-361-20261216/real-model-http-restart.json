@@ -1,0 +1,50 @@
+{
+  "status": "PASS",
+  "model_result_status": "REVIEW_REQUIRED_WITH_RUNTIME_WARNING",
+  "claim_count": 25,
+  "loaded_model_proposals": 7,
+  "approved_revision": 2,
+  "reader_before_restart": 200,
+  "reader_after_restart": 200,
+  "limited_after_restart": 404,
+  "store_bytes_unchanged": true,
+  "model_evidence_restored": true,
+  "source": "fixed_synthetic_fixture",
+  "authority_attested": false,
+  "request_sha256": "65ea224e9e4869eb7f8a7b3f5a370ace1b7703008ef73d15935e533036ea0c18",
+  "response_metadata": {
+    "usage": {
+      "input_tokens": 18855,
+      "cached_input_tokens": 0,
+      "output_tokens": 2469
+    },
+    "raw_usage": {
+      "input_tokens": 18855,
+      "cached_input_tokens": 0,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2469,
+      "reasoning_output_tokens": 239
+    },
+    "response_id": "01a27e31-d91d-7a83-9b55-9d21ddec26f7:item_1",
+    "response_id_source": "codex_runtime_thread_item",
+    "response_model": "gpt-5.6-sol",
+    "response_model_source": "requested_config",
+    "runtime_warning_count": 1,
+    "runtime_warnings": [
+      {
+        "id": "item_0",
+        "category": "UNKNOWN"
+      }
+    ],
+    "transport": "codex_cli",
+    "model_calls": 1,
+    "api_calls": 0,
+    "cleanup_status": "CONFIRMED",
+    "process_reap_status": "REAPED",
+    "output_token_limit_enforcement": "prompt_only",
+    "requested_max_output_tokens": 16800
+  },
+  "cost": "UNKNOWN",
+  "model_run_artifact_interval_seconds": 51.445,
+  "timing_scope": "request.json到result.json存檔之wall-clock間隔，包含CLI啟停／驗證，不是純模型延遲"
+}

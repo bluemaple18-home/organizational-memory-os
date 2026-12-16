@@ -1,4 +1,14 @@
 # SSP-361 本機恢復接縫收件（2026-12-16）
+## 真模型與平台全流程驗證補齊（優先於下方MODEL_UNAVAILABLE歷史）
+
+Owner追問未完成後繼續查因，發現桌面模型清單與隔離官方CLI清單混用。原config的openai_base_url指向loopback中繼，本次未啟用或修改該路由。由官方CLI `codex debug models --bundled` 明列的gpt-5.6-sol取代不支援的6.x名字，保持--ignore-user-config與原工具隔離，對固定合成fixture驗一次成功。這不是盲猜第四個型號或轉付費API。
+
+官方CLI整理結果REVIEW_REQUIRED_WITH_RUNTIME_WARNING：12來源、7 topics／7提案、25條主張；引文／契約經原validator通過，結果維持待審，authority_attested=false。實際可取得usage：input_tokens18855、output_tokens2469、reasoning_output_tokens239；response_model僅requested_config來源，不冒充服務端型號證明；UNKNOWN類執行warning原樣留存、費用UNKNOWN。耗時以request/result檔案時間差記在附檔，包含CLI啟停與驗證，不當純模型延遲。
+
+將這次真模型產物載入雙審修正版：Owner頁7個帶模型證據提案，一筆核准後一般讀者200；SIGKILL→不帶model-run-directory重啟→一般讀者直接200、受限角色404、同Store bytes完全一致、Owner可回讀原模型證據。所有程序finally回收、臨時Store清除。摘要見real-model-http-restart.json；原request/result保留/private/tmp/ssp361-official-catalog-model-20261216，未收入Git，僅合成資料。
+
+因此真模型接點的MODEL_UNAVAILABLE blocker已關閉，135項回歸及同版雙審結論仍有效（未改審定5檔）。本機端到端整理→核准→讀取→重啟恢復已驗。正式公司網路／兩既有身分與常駐容量驗收仍依原票；Owner關單範圍選擇已提問，未回覆前不改票面AC／狀態或完成數，不擅將正式驗收改成合成驗收。
+
 ## 2026-12-16 Owner雙審後最新收件（取代下方早期審查待准許狀態）
 
 Owner於互動對話明示「要送審 就雙審吧」，已對本次5份必要來源向官方Gemini＋Claude Code送審授權。另實際讀取ai-core官方審查常態授權原文，範圍及排除結果已寫入本輪review-request。沒有再次改動全域權限或擴為其他目的地。
