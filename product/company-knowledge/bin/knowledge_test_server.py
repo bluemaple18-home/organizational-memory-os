@@ -118,6 +118,13 @@ def open_persistent_demo(directory: Path) -> "Demo":
     store._with_data(True, claim)
     demo = create_demo(directory)
     demo.model_evidence = store._with_data(False, lambda data: (data["demo_service"]["model_evidence"], False))
+    rows = store.proposal_workspace(scope=SCOPE)
+    # 恢復原核准入口曾授予的合成讀取範圍；歷史引用仍需原 Store 精確版本驗證。
+    reviewed = frozenset(row["id"] for row in rows
+                         if any(event.get("action") == "APPROVED" for event in row.get("history", [])))
+    demo.ids = tuple(row["id"] for row in rows if row.get("state") == "APPROVED")
+    for token in ("demo-reader", "demo-submitter", "demo-owner"):
+        demo.permissions[token] = reviewed
     return demo
 
 
@@ -159,6 +166,13 @@ class Demo:
         for item in proposals:
             receipt = self.store.propose(item["proposal"])
             self.model_evidence[receipt["id"]] = item["evidence"]
+
+    def persist_model_evidence(self) -> None:
+        """沿同 Store 原子合併證據；保存失敗可重跑同一合成模型產物。"""
+        def save(data):
+            data["demo_service"]["model_evidence"].update(copy.deepcopy(self.model_evidence))
+            return None, True
+        self.store._with_data(True, save)
 
     def seed_review_workflow(self) -> None:
         """明示選用的補件／衝突合成案例，全部走原 Store 入口。"""
@@ -646,11 +660,13 @@ def main() -> None:
             try:
                 demo.seed_model_run(args.model_run_directory)
                 if args.store_directory is not None:
-                    def save_evidence(data):
-                        data["demo_service"]["model_evidence"] = copy.deepcopy(demo.model_evidence)
-                        return None, True
-                    demo.store._with_data(True, save_evidence)
-            except (StoreRejected, OSError, ValueError, TypeError, RecursionError):
+                    demo.persist_model_evidence()
+            except StoreRejected:
+                message = ("提案可能已保存，請以相同 --model-run-directory 重跑補齊證據"
+                           if args.store_directory is not None else "固定合成產物無法載入或驗證")
+                print(message, file=sys.stderr)
+                raise SystemExit(2) from None
+            except (OSError, ValueError, TypeError, RecursionError):
                 print("固定合成產物無法載入或驗證", file=sys.stderr)
                 raise SystemExit(2) from None
         if args.review_workflow_demo:
