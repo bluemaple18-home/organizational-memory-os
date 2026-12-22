@@ -1,0 +1,7 @@
+test_conflict_resolution_replacement_and_historical_reference_use_same_http_entry (test_retrieval_http_consistency.RetrievalHttpConsistencyTest.test_conflict_resolution_replacement_and_historical_reference_use_same_http_entry) ... ok
+test_pending_approval_archive_and_restart_do_not_serve_stale_projection (test_retrieval_http_consistency.RetrievalHttpConsistencyTest.test_pending_approval_archive_and_restart_do_not_serve_stale_projection) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 2.134s
+
+OK

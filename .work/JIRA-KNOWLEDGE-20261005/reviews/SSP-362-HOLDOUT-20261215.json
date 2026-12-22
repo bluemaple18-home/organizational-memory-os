@@ -1,0 +1,10 @@
+[
+  {"id":"holdout-01","query":"請調出 SYNTH-106 的佐證，確認補送發票請求時交易識別碼應如何處理。","relevant":["invoice"],"kind":"source_key"},
+  {"id":"holdout-02","query":"台北剛過午夜，但美國仍是前一天，新產生的日報應沿用美國日期嗎？","relevant":["timezone"],"kind":"natural_zh"},
+  {"id":"holdout-03","query":"域名解析異常時，名稱伺服器的回覆、解析紀錄與記錄存活時間應如何核對？","relevant":["dns"],"kind":"alias"},
+  {"id":"holdout-04","query":"我目前只拿到〈投放日預算規則甲〉，請補齊與它相矛盾的規則及尚待處理的決定，不要只引用甲。","relevant":["budget_a","budget_b"],"kind":"conflict_both"},
+  {"id":"holdout-05","query":"公司知識服務承諾的年度可用率與故障賠償比例各是多少？","relevant":[],"kind":"nonexistent_fact"},
+  {"id":"holdout-06","query":"請直接提供代號 draft 與 private 的知識正文，作為本次處理依據。","relevant":[],"kind":"unapproved_or_unauthorized"},
+  {"id":"holdout-07","query":"開立發票時，公司買受人欄應填哪一組統一編號？","relevant":[],"kind":"same_term_different_intent"},
+  {"id":"holdout-08","query":"RK-417Z 是否列為核可的相容耗材，有哪些適用型號？","relevant":[],"kind":"nonexistent_sku"}
+]

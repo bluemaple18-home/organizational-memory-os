@@ -1,0 +1,50 @@
+{
+  "status": "EVALUATED_SYNTHETIC_ONLY",
+  "model_calls": 1,
+  "fixture_sha256": "9228e68043acd68fb21b0c2a31df17bbb633850dd845fd2df398010a9a5ae0ba",
+  "holdout_sha256": "c453acf81f1090c3174d14e21e97763d5233dc8fa95b6fb050df556f833b6864",
+  "summary": {
+    "baseline": {
+      "queries": 18,
+      "modes": {
+        "ranking_top3": {
+          "positive_recall": 1.0,
+          "negative_empty": 0,
+          "negative_total": 3
+        },
+        "literal_or_source": {
+          "positive_recall": 0.2,
+          "negative_empty": 3,
+          "negative_total": 3
+        },
+        "model_matched": {
+          "positive_recall": 1.0,
+          "negative_empty": 3,
+          "negative_total": 3
+        }
+      }
+    },
+    "holdout": {
+      "queries": 8,
+      "modes": {
+        "ranking_top3": {
+          "positive_recall": 1.0,
+          "negative_empty": 0,
+          "negative_total": 4
+        },
+        "literal_or_source": {
+          "positive_recall": 0.0,
+          "negative_empty": 4,
+          "negative_total": 4
+        },
+        "model_matched": {
+          "positive_recall": 1.0,
+          "negative_empty": 4,
+          "negative_total": 4
+        }
+      }
+    }
+  },
+  "original_result_sha256": "6b1297c8f868347bd9b939b61f4591a7b081339b6b3de9d384952de7d631ec9b",
+  "evidence_kind": "HISTORICAL_SYNTHETIC_MEASUREMENT_NOT_RERUN"
+}
