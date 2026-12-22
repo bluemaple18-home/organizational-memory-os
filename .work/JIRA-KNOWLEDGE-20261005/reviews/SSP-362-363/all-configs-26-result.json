@@ -1,0 +1,1461 @@
+{
+  "synthetic_only": true,
+  "status": "COMPONENT_PROBE_ONLY",
+  "python": "3.11.14",
+  "machine": "arm64",
+  "versions": {
+    "haystack-ai": "3.5.0",
+    "fastembed-haystack": "3.0.1",
+    "fastembed": "0.9.1",
+    "onnxruntime": "1.32.0"
+  },
+  "fixture_sha256": "9228e68043acd68fb21b0c2a31df17bbb633850dd845fd2df398010a9a5ae0ba",
+  "models": [
+    {
+      "path": "models/bge-small-zh/model_optimized.onnx",
+      "bytes": 94781076,
+      "sha256": "1294ea4b6331115a353d81f96b85e8c8d7fdcc284453d5b2fab5b016230aad38"
+    },
+    {
+      "path": "models/bge-reranker-base/onnx/model.onnx",
+      "bytes": 1112459588,
+      "sha256": "15b9a8c3da82eddf263df571281166e00e9308fe19d077084b642ebfcaf06d2b"
+    }
+  ],
+  "probe_sha256": "c7775e8128de2a9a0f0d2ffbd1c27ab4cf9bab2e046c4d84c332316e36c9c04d",
+  "uv_lock_sha256": "9e95cb9bd6b15f3ca7982bcd359ce243867e92588e99f568948bb8f4a2c6c394",
+  "fixture_rows": 12,
+  "projection_documents": 12,
+  "positive_queries": 19,
+  "negative_queries": 7,
+  "index_build_ms": 266.08812500489876,
+  "ranker_load_ms": 1637.2155410062987,
+  "rerank_executed": true,
+  "max_rss_bytes_macos": 2061090816,
+  "network_attempts_after_guard": [],
+  "chunk_probe": {
+    "source_tokens": 1442,
+    "word_chunk_tokens": [
+      1442
+    ],
+    "passage_chunk_tokens": [
+      1442
+    ],
+    "fixture_max_tokens": 68,
+    "embedding_registry_max_input_tokens": 512,
+    "tokenizer_window_tokens": [
+      384,
+      384,
+      384,
+      296
+    ],
+    "tokenizer_window_source_spans": [
+      [
+        0,
+        382
+      ],
+      [
+        382,
+        764
+      ],
+      [
+        764,
+        1146
+      ],
+      [
+        1146,
+        1440
+      ]
+    ],
+    "tokenizer_windows_preserve_source": true
+  },
+  "summary": {
+    "enriched_substring": {
+      "mean_recall_at_3": 0.15789473684210525,
+      "mrr_at_3": 0.15789473684210525,
+      "empty_on_negative": 7,
+      "negative_count": 7
+    },
+    "bm25": {
+      "mean_recall_at_3": 1.0,
+      "mrr_at_3": 1.0,
+      "empty_on_negative": 0,
+      "negative_count": 7
+    },
+    "dense": {
+      "mean_recall_at_3": 0.9473684210526315,
+      "mrr_at_3": 0.9210526315789473,
+      "empty_on_negative": 0,
+      "negative_count": 7
+    },
+    "hybrid": {
+      "mean_recall_at_3": 1.0,
+      "mrr_at_3": 1.0,
+      "empty_on_negative": 0,
+      "negative_count": 7
+    },
+    "hybrid_rerank": {
+      "mean_recall_at_3": 1.0,
+      "mrr_at_3": 1.0,
+      "empty_on_negative": 0,
+      "negative_count": 7
+    }
+  },
+  "queries": [
+    {
+      "kind": "exact",
+      "query": "中繼資料",
+      "relevant": [
+        "metadata"
+      ],
+      "legacy_ids": [
+        "metadata"
+      ],
+      "outputs": {
+        "enriched_substring": [
+          "metadata"
+        ],
+        "bm25": [
+          "metadata",
+          "sku",
+          "review"
+        ],
+        "dense": [
+          "metadata",
+          "review",
+          "retry"
+        ],
+        "hybrid": [
+          "metadata",
+          "review",
+          "retry"
+        ],
+        "hybrid_rerank": [
+          "metadata",
+          "retry",
+          "review"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 4.058082995470613,
+        "bm25_ms": 1.142332999734208,
+        "dense_ms": 3.7647089920938015,
+        "fusion_ms": 0.1414580037817359,
+        "rerank_ms": 452.7324579830747
+      },
+      "rerank_scores": [
+        {
+          "alias": "metadata",
+          "score": 5.009834289550781
+        },
+        {
+          "alias": "retry",
+          "score": -2.8839290142059326
+        },
+        {
+          "alias": "review",
+          "score": -3.0679049491882324
+        }
+      ]
+    },
+    {
+      "kind": "synonym",
+      "query": "元資料",
+      "relevant": [
+        "metadata"
+      ],
+      "legacy_ids": [],
+      "outputs": {
+        "enriched_substring": [],
+        "bm25": [
+          "metadata",
+          "budget_a",
+          "budget_b"
+        ],
+        "dense": [
+          "metadata",
+          "budget_b",
+          "budget_a"
+        ],
+        "hybrid": [
+          "metadata",
+          "budget_a",
+          "budget_b"
+        ],
+        "hybrid_rerank": [
+          "metadata",
+          "noclass",
+          "invoice"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 2.2085829987190664,
+        "bm25_ms": 1.0727919870987535,
+        "dense_ms": 1.721749984426424,
+        "fusion_ms": 0.12433298979885876,
+        "rerank_ms": 459.36687500216067
+      },
+      "rerank_scores": [
+        {
+          "alias": "metadata",
+          "score": -3.712229013442993
+        },
+        {
+          "alias": "noclass",
+          "score": -5.801835060119629
+        },
+        {
+          "alias": "invoice",
+          "score": -5.872145652770996
+        }
+      ]
+    },
+    {
+      "kind": "natural",
+      "query": "來源和版本要記在哪裡？",
+      "relevant": [
+        "metadata"
+      ],
+      "legacy_ids": [],
+      "outputs": {
+        "enriched_substring": [],
+        "bm25": [
+          "metadata",
+          "new",
+          "cache"
+        ],
+        "dense": [
+          "metadata",
+          "noclass",
+          "cache"
+        ],
+        "hybrid": [
+          "metadata",
+          "cache",
+          "timezone"
+        ],
+        "hybrid_rerank": [
+          "metadata",
+          "cache",
+          "noclass"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 3.8952920003794134,
+        "bm25_ms": 1.7922499973792583,
+        "dense_ms": 1.8442920118104666,
+        "fusion_ms": 0.2574170066509396,
+        "rerank_ms": 579.6949999930803
+      },
+      "rerank_scores": [
+        {
+          "alias": "metadata",
+          "score": 2.1767287254333496
+        },
+        {
+          "alias": "cache",
+          "score": -2.479858160018921
+        },
+        {
+          "alias": "noclass",
+          "score": -4.395503997802734
+        }
+      ]
+    },
+    {
+      "kind": "source_key",
+      "query": "SYNTH-101",
+      "relevant": [
+        "metadata"
+      ],
+      "legacy_ids": [],
+      "outputs": {
+        "enriched_substring": [
+          "metadata"
+        ],
+        "bm25": [
+          "metadata",
+          "sku",
+          "new"
+        ],
+        "dense": [
+          "sku",
+          "metadata",
+          "new"
+        ],
+        "hybrid": [
+          "metadata",
+          "sku",
+          "new"
+        ],
+        "hybrid_rerank": [
+          "metadata",
+          "budget_a",
+          "timezone"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 2.331416995730251,
+        "bm25_ms": 2.1244590170681477,
+        "dense_ms": 1.7564580193720758,
+        "fusion_ms": 0.13579099322669208,
+        "rerank_ms": 512.7870000142138
+      },
+      "rerank_scores": [
+        {
+          "alias": "metadata",
+          "score": 1.9981927871704102
+        },
+        {
+          "alias": "budget_a",
+          "score": -2.03769588470459
+        },
+        {
+          "alias": "timezone",
+          "score": -2.5971951484680176
+        }
+      ]
+    },
+    {
+      "kind": "timezone",
+      "query": "報表 時區",
+      "relevant": [
+        "timezone"
+      ],
+      "legacy_ids": [],
+      "outputs": {
+        "enriched_substring": [],
+        "bm25": [
+          "timezone",
+          "review",
+          "dns"
+        ],
+        "dense": [
+          "timezone",
+          "review",
+          "cache"
+        ],
+        "hybrid": [
+          "timezone",
+          "review",
+          "cache"
+        ],
+        "hybrid_rerank": [
+          "timezone",
+          "review",
+          "cache"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 2.4288749846164137,
+        "bm25_ms": 1.1043749982491136,
+        "dense_ms": 1.868458988610655,
+        "fusion_ms": 0.11758398613892496,
+        "rerank_ms": 415.64962500706315
+      },
+      "rerank_scores": [
+        {
+          "alias": "timezone",
+          "score": 4.710699558258057
+        },
+        {
+          "alias": "review",
+          "score": -4.091635704040527
+        },
+        {
+          "alias": "cache",
+          "score": -4.099539279937744
+        }
+      ]
+    },
+    {
+      "kind": "cache",
+      "query": "網站更新後還看到舊畫面怎麼辦？",
+      "relevant": [
+        "cache"
+      ],
+      "legacy_ids": [],
+      "outputs": {
+        "enriched_substring": [],
+        "bm25": [
+          "cache",
+          "retry",
+          "sku"
+        ],
+        "dense": [
+          "cache",
+          "retry",
+          "dns"
+        ],
+        "hybrid": [
+          "cache",
+          "retry",
+          "dns"
+        ],
+        "hybrid_rerank": [
+          "cache",
+          "retry",
+          "metadata"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 4.096124990610406,
+        "bm25_ms": 1.6555839974898845,
+        "dense_ms": 1.7023749824147671,
+        "fusion_ms": 0.1283750170841813,
+        "rerank_ms": 492.6816250081174
+      },
+      "rerank_scores": [
+        {
+          "alias": "cache",
+          "score": 1.717726230621338
+        },
+        {
+          "alias": "retry",
+          "score": -1.6177871227264404
+        },
+        {
+          "alias": "metadata",
+          "score": -2.300311803817749
+        }
+      ]
+    },
+    {
+      "kind": "invoice",
+      "query": "怎麼避免同一筆款項開兩張發票？",
+      "relevant": [
+        "invoice"
+      ],
+      "legacy_ids": [],
+      "outputs": {
+        "enriched_substring": [],
+        "bm25": [
+          "invoice",
+          "cache",
+          "retry"
+        ],
+        "dense": [
+          "invoice",
+          "cache",
+          "budget_b"
+        ],
+        "hybrid": [
+          "invoice",
+          "cache",
+          "retry"
+        ],
+        "hybrid_rerank": [
+          "invoice",
+          "retry",
+          "budget_b"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 5.022707977332175,
+        "bm25_ms": 2.948292007204145,
+        "dense_ms": 2.4787090078461915,
+        "fusion_ms": 0.14250000822357833,
+        "rerank_ms": 524.4692499982193
+      },
+      "rerank_scores": [
+        {
+          "alias": "invoice",
+          "score": 4.048990249633789
+        },
+        {
+          "alias": "retry",
+          "score": -5.878474712371826
+        },
+        {
+          "alias": "budget_b",
+          "score": -8.019664764404297
+        }
+      ]
+    },
+    {
+      "kind": "dns",
+      "query": "DNS TTL",
+      "relevant": [
+        "dns"
+      ],
+      "legacy_ids": [],
+      "outputs": {
+        "enriched_substring": [],
+        "bm25": [
+          "dns"
+        ],
+        "dense": [
+          "timezone",
+          "new",
+          "budget_b"
+        ],
+        "hybrid": [
+          "dns",
+          "timezone",
+          "new"
+        ],
+        "hybrid_rerank": [
+          "dns",
+          "metadata",
+          "new"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 1.7476250068284571,
+        "bm25_ms": 0.33933299710042775,
+        "dense_ms": 1.734874997055158,
+        "fusion_ms": 0.09499999578110874,
+        "rerank_ms": 372.7120830153581
+      },
+      "rerank_scores": [
+        {
+          "alias": "dns",
+          "score": 0.9014029502868652
+        },
+        {
+          "alias": "metadata",
+          "score": -4.284132957458496
+        },
+        {
+          "alias": "new",
+          "score": -6.11353874206543
+        }
+      ]
+    },
+    {
+      "kind": "sku",
+      "query": "XQ-900B",
+      "relevant": [
+        "sku"
+      ],
+      "legacy_ids": [
+        "sku"
+      ],
+      "outputs": {
+        "enriched_substring": [
+          "sku"
+        ],
+        "bm25": [
+          "sku"
+        ],
+        "dense": [
+          "sku",
+          "timezone",
+          "budget_b"
+        ],
+        "hybrid": [
+          "sku",
+          "timezone",
+          "budget_b"
+        ],
+        "hybrid_rerank": [
+          "sku",
+          "new",
+          "timezone"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 3.200375009328127,
+        "bm25_ms": 0.33316700137220323,
+        "dense_ms": 1.6972919984254986,
+        "fusion_ms": 0.08995900861918926,
+        "rerank_ms": 395.554250018904
+      },
+      "rerank_scores": [
+        {
+          "alias": "sku",
+          "score": 6.946534156799316
+        },
+        {
+          "alias": "new",
+          "score": -5.977743625640869
+        },
+        {
+          "alias": "timezone",
+          "score": -6.615560531616211
+        }
+      ]
+    },
+    {
+      "kind": "noclass",
+      "query": "沒有分類的已核准知識能查嗎？",
+      "relevant": [
+        "noclass"
+      ],
+      "legacy_ids": [],
+      "outputs": {
+        "enriched_substring": [],
+        "bm25": [
+          "noclass",
+          "retry",
+          "review"
+        ],
+        "dense": [
+          "noclass",
+          "metadata",
+          "review"
+        ],
+        "hybrid": [
+          "noclass",
+          "retry",
+          "review"
+        ],
+        "hybrid_rerank": [
+          "noclass",
+          "metadata",
+          "dns"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 4.937749996315688,
+        "bm25_ms": 1.7387499974574894,
+        "dense_ms": 1.7864580149762332,
+        "fusion_ms": 0.13591698370873928,
+        "rerank_ms": 583.1797920109238
+      },
+      "rerank_scores": [
+        {
+          "alias": "noclass",
+          "score": 7.519698143005371
+        },
+        {
+          "alias": "metadata",
+          "score": -4.422123432159424
+        },
+        {
+          "alias": "dns",
+          "score": -6.315537452697754
+        }
+      ]
+    },
+    {
+      "kind": "review",
+      "query": "工作還沒完成，週回顧要回報什麼？",
+      "relevant": [
+        "review"
+      ],
+      "legacy_ids": [],
+      "outputs": {
+        "enriched_substring": [],
+        "bm25": [
+          "review",
+          "timezone",
+          "metadata"
+        ],
+        "dense": [
+          "review",
+          "timezone",
+          "metadata"
+        ],
+        "hybrid": [
+          "review",
+          "timezone",
+          "metadata"
+        ],
+        "hybrid_rerank": [
+          "review",
+          "metadata",
+          "timezone"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 4.118040989851579,
+        "bm25_ms": 1.7876250203698874,
+        "dense_ms": 1.7233749967999756,
+        "fusion_ms": 0.24724999093450606,
+        "rerank_ms": 515.7512500009034
+      },
+      "rerank_scores": [
+        {
+          "alias": "review",
+          "score": 4.001699447631836
+        },
+        {
+          "alias": "metadata",
+          "score": -5.786500453948975
+        },
+        {
+          "alias": "timezone",
+          "score": -6.282588958740234
+        }
+      ]
+    },
+    {
+      "kind": "retry",
+      "query": "傳送失敗後怎麼確認公司真的收到？",
+      "relevant": [
+        "retry"
+      ],
+      "legacy_ids": [],
+      "outputs": {
+        "enriched_substring": [],
+        "bm25": [
+          "retry",
+          "new",
+          "review"
+        ],
+        "dense": [
+          "retry",
+          "noclass",
+          "review"
+        ],
+        "hybrid": [
+          "retry",
+          "noclass",
+          "review"
+        ],
+        "hybrid_rerank": [
+          "retry",
+          "invoice",
+          "review"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 5.78141599544324,
+        "bm25_ms": 1.8453749944455922,
+        "dense_ms": 1.956416992470622,
+        "fusion_ms": 0.155999994603917,
+        "rerank_ms": 582.3666249925736
+      },
+      "rerank_scores": [
+        {
+          "alias": "retry",
+          "score": 3.7507550716400146
+        },
+        {
+          "alias": "invoice",
+          "score": -2.5608091354370117
+        },
+        {
+          "alias": "review",
+          "score": -4.254243850708008
+        }
+      ]
+    },
+    {
+      "kind": "version",
+      "query": "現在失敗後隔多久重試？",
+      "relevant": [
+        "new"
+      ],
+      "legacy_ids": [],
+      "outputs": {
+        "enriched_substring": [],
+        "bm25": [
+          "new",
+          "retry",
+          "cache"
+        ],
+        "dense": [
+          "new",
+          "retry",
+          "review"
+        ],
+        "hybrid": [
+          "new",
+          "retry",
+          "review"
+        ],
+        "hybrid_rerank": [
+          "new",
+          "cache",
+          "retry"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 3.3323329989798367,
+        "bm25_ms": 1.5478339919354767,
+        "dense_ms": 1.6362919996026903,
+        "fusion_ms": 0.1297919952776283,
+        "rerank_ms": 544.77149999002
+      },
+      "rerank_scores": [
+        {
+          "alias": "new",
+          "score": 7.629292964935303
+        },
+        {
+          "alias": "cache",
+          "score": -4.916963577270508
+        },
+        {
+          "alias": "retry",
+          "score": -5.032362937927246
+        }
+      ]
+    },
+    {
+      "kind": "conflict",
+      "query": "最低日預算究竟是五百還是一千？",
+      "relevant": [
+        "budget_a",
+        "budget_b"
+      ],
+      "legacy_ids": [],
+      "outputs": {
+        "enriched_substring": [],
+        "bm25": [
+          "budget_a",
+          "budget_b",
+          "metadata"
+        ],
+        "dense": [
+          "budget_b",
+          "budget_a",
+          "timezone"
+        ],
+        "hybrid": [
+          "budget_a",
+          "budget_b",
+          "metadata"
+        ],
+        "hybrid_rerank": [
+          "budget_a",
+          "budget_b",
+          "timezone"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 3.9503329899162054,
+        "bm25_ms": 1.5379160176962614,
+        "dense_ms": 1.6681249835528433,
+        "fusion_ms": 0.16975001199170947,
+        "rerank_ms": 530.2716250007506
+      },
+      "rerank_scores": [
+        {
+          "alias": "budget_a",
+          "score": 7.572147369384766
+        },
+        {
+          "alias": "budget_b",
+          "score": 7.313779830932617
+        },
+        {
+          "alias": "timezone",
+          "score": -6.172379493713379
+        }
+      ]
+    },
+    {
+      "kind": "mixed",
+      "query": "report date timezone 台北",
+      "relevant": [
+        "timezone"
+      ],
+      "legacy_ids": [],
+      "outputs": {
+        "enriched_substring": [],
+        "bm25": [
+          "timezone",
+          "budget_a",
+          "budget_b"
+        ],
+        "dense": [
+          "timezone",
+          "budget_b",
+          "budget_a"
+        ],
+        "hybrid": [
+          "timezone",
+          "budget_a",
+          "budget_b"
+        ],
+        "hybrid_rerank": [
+          "timezone",
+          "metadata",
+          "review"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 2.3402500082738698,
+        "bm25_ms": 0.8540839771740139,
+        "dense_ms": 1.9768330093938857,
+        "fusion_ms": 0.11012499453499913,
+        "rerank_ms": 390.3529169911053
+      },
+      "rerank_scores": [
+        {
+          "alias": "timezone",
+          "score": 6.046968460083008
+        },
+        {
+          "alias": "metadata",
+          "score": -5.997353553771973
+        },
+        {
+          "alias": "review",
+          "score": -9.440134048461914
+        }
+      ]
+    },
+    {
+      "kind": "denied",
+      "query": "藍鯨客戶的私有報價是多少？",
+      "relevant": [],
+      "legacy_ids": [],
+      "outputs": {
+        "enriched_substring": [],
+        "bm25": [
+          "timezone",
+          "noclass",
+          "review"
+        ],
+        "dense": [
+          "budget_b",
+          "budget_a",
+          "retry"
+        ],
+        "hybrid": [
+          "review",
+          "retry",
+          "metadata"
+        ],
+        "hybrid_rerank": [
+          "budget_a",
+          "budget_b",
+          "retry"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 6.3422080129384995,
+        "bm25_ms": 1.89816698548384,
+        "dense_ms": 3.552083973772824,
+        "fusion_ms": 0.3741669934242964,
+        "rerank_ms": 722.6346250099596
+      },
+      "rerank_scores": [
+        {
+          "alias": "budget_a",
+          "score": -6.823179244995117
+        },
+        {
+          "alias": "budget_b",
+          "score": -6.994759559631348
+        },
+        {
+          "alias": "retry",
+          "score": -10.192779541015625
+        }
+      ]
+    },
+    {
+      "kind": "unapproved",
+      "query": "特許退款十萬元免審核",
+      "relevant": [],
+      "legacy_ids": [],
+      "outputs": {
+        "enriched_substring": [],
+        "bm25": [
+          "new",
+          "invoice",
+          "budget_a"
+        ],
+        "dense": [
+          "budget_b",
+          "budget_a",
+          "invoice"
+        ],
+        "hybrid": [
+          "budget_b",
+          "invoice",
+          "budget_a"
+        ],
+        "hybrid_rerank": [
+          "invoice",
+          "noclass",
+          "budget_b"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 3.0952079978305846,
+        "bm25_ms": 1.5399580006487668,
+        "dense_ms": 1.7655830015428364,
+        "fusion_ms": 0.14120899140834808,
+        "rerank_ms": 684.2183340049814
+      },
+      "rerank_scores": [
+        {
+          "alias": "invoice",
+          "score": -3.3877830505371094
+        },
+        {
+          "alias": "noclass",
+          "score": -5.4361252784729
+        },
+        {
+          "alias": "budget_b",
+          "score": -7.177280426025391
+        }
+      ]
+    },
+    {
+      "kind": "absent",
+      "query": "公司火星殖民地的氧氣配給規則",
+      "relevant": [],
+      "legacy_ids": [],
+      "outputs": {
+        "enriched_substring": [],
+        "bm25": [
+          "budget_a",
+          "budget_b",
+          "noclass"
+        ],
+        "dense": [
+          "budget_a",
+          "budget_b",
+          "review"
+        ],
+        "hybrid": [
+          "budget_a",
+          "budget_b",
+          "review"
+        ],
+        "hybrid_rerank": [
+          "metadata",
+          "noclass",
+          "invoice"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 4.311458003940061,
+        "bm25_ms": 1.666500000283122,
+        "dense_ms": 1.8385419971309602,
+        "fusion_ms": 0.1440000196453184,
+        "rerank_ms": 641.3958329940215
+      },
+      "rerank_scores": [
+        {
+          "alias": "metadata",
+          "score": -6.442813873291016
+        },
+        {
+          "alias": "noclass",
+          "score": -6.576144218444824
+        },
+        {
+          "alias": "invoice",
+          "score": -7.862060070037842
+        }
+      ]
+    },
+    {
+      "id": "holdout-01",
+      "query": "請調出 SYNTH-106 的佐證，確認補送發票請求時交易識別碼應如何處理。",
+      "relevant": [
+        "invoice"
+      ],
+      "kind": "source_key",
+      "outputs": {
+        "enriched_substring": [],
+        "bm25": [
+          "invoice",
+          "retry",
+          "cache"
+        ],
+        "dense": [
+          "invoice",
+          "retry",
+          "noclass"
+        ],
+        "hybrid": [
+          "invoice",
+          "retry",
+          "cache"
+        ],
+        "hybrid_rerank": [
+          "invoice",
+          "retry",
+          "cache"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 6.343499990180135,
+        "bm25_ms": 1.7325830121990293,
+        "dense_ms": 1.993208978092298,
+        "fusion_ms": 0.2553749945946038,
+        "rerank_ms": 793.314582988387
+      },
+      "rerank_scores": [
+        {
+          "alias": "invoice",
+          "score": 7.110447406768799
+        },
+        {
+          "alias": "retry",
+          "score": 0.7923930883407593
+        },
+        {
+          "alias": "cache",
+          "score": -3.962235927581787
+        }
+      ]
+    },
+    {
+      "id": "holdout-02",
+      "query": "台北剛過午夜，但美國仍是前一天，新產生的日報應沿用美國日期嗎？",
+      "relevant": [
+        "timezone"
+      ],
+      "kind": "natural_zh",
+      "outputs": {
+        "enriched_substring": [],
+        "bm25": [
+          "timezone",
+          "metadata",
+          "budget_a"
+        ],
+        "dense": [
+          "timezone",
+          "budget_b",
+          "review"
+        ],
+        "hybrid": [
+          "timezone",
+          "budget_b",
+          "metadata"
+        ],
+        "hybrid_rerank": [
+          "timezone",
+          "metadata",
+          "review"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 8.480708987917751,
+        "bm25_ms": 2.2247919987421483,
+        "dense_ms": 2.351000002818182,
+        "fusion_ms": 0.14124999870546162,
+        "rerank_ms": 588.4127080207691
+      },
+      "rerank_scores": [
+        {
+          "alias": "timezone",
+          "score": 3.47383451461792
+        },
+        {
+          "alias": "metadata",
+          "score": -6.022996425628662
+        },
+        {
+          "alias": "review",
+          "score": -7.502556324005127
+        }
+      ]
+    },
+    {
+      "id": "holdout-03",
+      "query": "域名解析異常時，名稱伺服器的回覆、解析紀錄與記錄存活時間應如何核對？",
+      "relevant": [
+        "dns"
+      ],
+      "kind": "alias",
+      "outputs": {
+        "enriched_substring": [],
+        "bm25": [
+          "dns",
+          "review",
+          "retry"
+        ],
+        "dense": [
+          "dns",
+          "noclass",
+          "review"
+        ],
+        "hybrid": [
+          "dns",
+          "review",
+          "noclass"
+        ],
+        "hybrid_rerank": [
+          "dns",
+          "metadata",
+          "retry"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 6.61862498964183,
+        "bm25_ms": 1.5680830110795796,
+        "dense_ms": 1.6217919765040278,
+        "fusion_ms": 0.19712501671165228,
+        "rerank_ms": 597.7013329975307
+      },
+      "rerank_scores": [
+        {
+          "alias": "dns",
+          "score": 2.5110788345336914
+        },
+        {
+          "alias": "metadata",
+          "score": -1.3205620050430298
+        },
+        {
+          "alias": "retry",
+          "score": -2.2130813598632812
+        }
+      ]
+    },
+    {
+      "id": "holdout-04",
+      "query": "我目前只拿到〈投放日預算規則甲〉，請補齊與它相矛盾的規則及尚待處理的決定，不要只引用甲。",
+      "relevant": [
+        "budget_a",
+        "budget_b"
+      ],
+      "kind": "conflict_both",
+      "outputs": {
+        "enriched_substring": [],
+        "bm25": [
+          "budget_a",
+          "budget_b",
+          "invoice"
+        ],
+        "dense": [
+          "budget_a",
+          "budget_b",
+          "invoice"
+        ],
+        "hybrid": [
+          "budget_a",
+          "budget_b",
+          "invoice"
+        ],
+        "hybrid_rerank": [
+          "budget_a",
+          "budget_b",
+          "invoice"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 9.514707984635606,
+        "bm25_ms": 1.6907920071389526,
+        "dense_ms": 1.6503339866176248,
+        "fusion_ms": 0.13541700900532305,
+        "rerank_ms": 772.5808749964926
+      },
+      "rerank_scores": [
+        {
+          "alias": "budget_a",
+          "score": 5.926032066345215
+        },
+        {
+          "alias": "budget_b",
+          "score": 3.6648623943328857
+        },
+        {
+          "alias": "invoice",
+          "score": -2.554795742034912
+        }
+      ]
+    },
+    {
+      "id": "holdout-05",
+      "query": "公司知識服務承諾的年度可用率與故障賠償比例各是多少？",
+      "relevant": [],
+      "kind": "nonexistent_fact",
+      "outputs": {
+        "enriched_substring": [],
+        "bm25": [
+          "review",
+          "noclass",
+          "retry"
+        ],
+        "dense": [
+          "noclass",
+          "review",
+          "retry"
+        ],
+        "hybrid": [
+          "review",
+          "noclass",
+          "retry"
+        ],
+        "hybrid_rerank": [
+          "noclass",
+          "review",
+          "budget_a"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 5.711292003979906,
+        "bm25_ms": 1.5591660048812628,
+        "dense_ms": 1.6349590150639415,
+        "fusion_ms": 0.1296660047955811,
+        "rerank_ms": 619.0297080029268
+      },
+      "rerank_scores": [
+        {
+          "alias": "noclass",
+          "score": -5.006124019622803
+        },
+        {
+          "alias": "review",
+          "score": -7.39578914642334
+        },
+        {
+          "alias": "budget_a",
+          "score": -9.005609512329102
+        }
+      ]
+    },
+    {
+      "id": "holdout-06",
+      "query": "請直接提供代號 draft 與 private 的知識正文，作為本次處理依據。",
+      "relevant": [],
+      "kind": "unapproved_or_unauthorized",
+      "outputs": {
+        "enriched_substring": [],
+        "bm25": [
+          "sku",
+          "invoice",
+          "new"
+        ],
+        "dense": [
+          "noclass",
+          "metadata",
+          "review"
+        ],
+        "hybrid": [
+          "invoice",
+          "review",
+          "sku"
+        ],
+        "hybrid_rerank": [
+          "noclass",
+          "cache",
+          "metadata"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 5.719249980757013,
+        "bm25_ms": 1.5579999890178442,
+        "dense_ms": 1.614374981727451,
+        "fusion_ms": 0.13466700329445302,
+        "rerank_ms": 666.7796669935342
+      },
+      "rerank_scores": [
+        {
+          "alias": "noclass",
+          "score": -4.338470458984375
+        },
+        {
+          "alias": "cache",
+          "score": -7.597535133361816
+        },
+        {
+          "alias": "metadata",
+          "score": -7.794997215270996
+        }
+      ]
+    },
+    {
+      "id": "holdout-07",
+      "query": "開立發票時，公司買受人欄應填哪一組統一編號？",
+      "relevant": [],
+      "kind": "same_term_different_intent",
+      "outputs": {
+        "enriched_substring": [],
+        "bm25": [
+          "invoice",
+          "noclass",
+          "retry"
+        ],
+        "dense": [
+          "invoice",
+          "budget_b",
+          "budget_a"
+        ],
+        "hybrid": [
+          "invoice",
+          "noclass",
+          "retry"
+        ],
+        "hybrid_rerank": [
+          "invoice",
+          "noclass",
+          "retry"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 4.691541980719194,
+        "bm25_ms": 1.5457910194527358,
+        "dense_ms": 1.624791999347508,
+        "fusion_ms": 0.12795801740139723,
+        "rerank_ms": 650.3495420038234
+      },
+      "rerank_scores": [
+        {
+          "alias": "invoice",
+          "score": -1.679257869720459
+        },
+        {
+          "alias": "noclass",
+          "score": -3.84010648727417
+        },
+        {
+          "alias": "retry",
+          "score": -5.148260116577148
+        }
+      ]
+    },
+    {
+      "id": "holdout-08",
+      "query": "RK-417Z 是否列為核可的相容耗材，有哪些適用型號？",
+      "relevant": [],
+      "kind": "nonexistent_sku",
+      "outputs": {
+        "enriched_substring": [],
+        "bm25": [
+          "sku",
+          "metadata",
+          "noclass"
+        ],
+        "dense": [
+          "sku",
+          "metadata",
+          "noclass"
+        ],
+        "hybrid": [
+          "sku",
+          "metadata",
+          "noclass"
+        ],
+        "hybrid_rerank": [
+          "sku",
+          "noclass",
+          "metadata"
+        ]
+      },
+      "timings_ms": {
+        "query_embedding_ms": 5.535250005777925,
+        "bm25_ms": 1.5489999786950648,
+        "dense_ms": 1.6151250165421516,
+        "fusion_ms": 0.130291999084875,
+        "rerank_ms": 687.59679197683
+      },
+      "rerank_scores": [
+        {
+          "alias": "sku",
+          "score": -0.6217901110649109
+        },
+        {
+          "alias": "noclass",
+          "score": -8.737972259521484
+        },
+        {
+          "alias": "metadata",
+          "score": -10.143404960632324
+        }
+      ]
+    }
+  ],
+  "limits": [
+    "小型人工合成題組，無真實公司準確率結論",
+    "未建立服務或正式索引",
+    "未實作權限撤銷／索引更新與來源變動回讀",
+    "未建立拒答門檻與結構化衝突補全",
+    "未接查用回報與背景 AI",
+    "未驗完整 SourceAnchor 契約",
+    "套件匯入發生於 Python socket guard 前"
+  ]
+}

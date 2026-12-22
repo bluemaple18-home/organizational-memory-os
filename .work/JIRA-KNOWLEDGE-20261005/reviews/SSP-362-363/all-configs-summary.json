@@ -1,0 +1,154 @@
+{
+  "status": "PASS_SYNTHETIC_COMPARISON",
+  "fixed_parameters": true,
+  "fixture_sha256": "9228e68043acd68fb21b0c2a31df17bbb633850dd845fd2df398010a9a5ae0ba",
+  "holdout_sha256": "c453acf81f1090c3174d14e21e97763d5233dc8fa95b6fb050df556f833b6864",
+  "summary": {
+    "baseline": {
+      "queries": 18,
+      "modes": {
+        "bm25": {
+          "positive_recall_at_3": 1.0,
+          "negative_empty": 0,
+          "negative_total": 3
+        },
+        "dense": {
+          "positive_recall_at_3": 0.9333333333333333,
+          "negative_empty": 0,
+          "negative_total": 3
+        },
+        "hybrid": {
+          "positive_recall_at_3": 1.0,
+          "negative_empty": 0,
+          "negative_total": 3
+        },
+        "hybrid_rerank": {
+          "positive_recall_at_3": 1.0,
+          "negative_empty": 0,
+          "negative_total": 3
+        }
+      }
+    },
+    "holdout": {
+      "queries": 8,
+      "modes": {
+        "bm25": {
+          "positive_recall_at_3": 1.0,
+          "negative_empty": 0,
+          "negative_total": 4
+        },
+        "dense": {
+          "positive_recall_at_3": 1.0,
+          "negative_empty": 0,
+          "negative_total": 4
+        },
+        "hybrid": {
+          "positive_recall_at_3": 1.0,
+          "negative_empty": 0,
+          "negative_total": 4
+        },
+        "hybrid_rerank": {
+          "positive_recall_at_3": 1.0,
+          "negative_empty": 0,
+          "negative_total": 4
+        }
+      }
+    }
+  },
+  "reference_versions": {
+    "metadata": {
+      "id": "dafbdde4-f731-4c4f-87d1-8efe68fc456b",
+      "revision": 2
+    },
+    "timezone": {
+      "id": "fed957c9-f46c-4583-85f8-de1ebede72e2",
+      "revision": 2
+    },
+    "budget_a": {
+      "id": "3406ecfb-8970-4b24-89b0-ed690c169348",
+      "revision": 2
+    },
+    "budget_b": {
+      "id": "7e7f4a46-678c-45fa-a463-8331a8b6f6f2",
+      "revision": 2
+    },
+    "cache": {
+      "id": "4220f6aa-6a3f-441c-a800-1db625e74315",
+      "revision": 2
+    },
+    "invoice": {
+      "id": "0de09d63-1e9f-42f0-a9b8-9b45187cb23f",
+      "revision": 2
+    },
+    "dns": {
+      "id": "b7ac178f-6d5b-4bc3-bb5f-d63cfe41bfb6",
+      "revision": 2
+    },
+    "sku": {
+      "id": "b7794628-f8ab-4fb3-a2a2-7054800907fe",
+      "revision": 2
+    },
+    "noclass": {
+      "id": "686aa030-f363-4dbb-ab48-9f4f5554775d",
+      "revision": 2
+    },
+    "review": {
+      "id": "a929f3cb-5ff1-428a-9f63-748234261371",
+      "revision": 2
+    },
+    "retry": {
+      "id": "12b6d1b8-0260-4040-aa70-69165ba51626",
+      "revision": 2
+    },
+    "new": {
+      "id": "68f533c8-50de-4571-a942-78754e33dd81",
+      "revision": 2
+    }
+  },
+  "network_attempts_after_guard": [],
+  "rerank_executed": true,
+  "max_rss_bytes_macos": 2061090816,
+  "chunk_probe": {
+    "source_tokens": 1442,
+    "word_chunk_tokens": [
+      1442
+    ],
+    "passage_chunk_tokens": [
+      1442
+    ],
+    "fixture_max_tokens": 68,
+    "embedding_registry_max_input_tokens": 512,
+    "tokenizer_window_tokens": [
+      384,
+      384,
+      384,
+      296
+    ],
+    "tokenizer_window_source_spans": [
+      [
+        0,
+        382
+      ],
+      [
+        382,
+        764
+      ],
+      [
+        764,
+        1146
+      ],
+      [
+        1146,
+        1440
+      ]
+    ],
+    "tokenizer_windows_preserve_source": true
+  },
+  "raw_result_sha256": "21b27831903265a7657907c292f63a2d8983cdefc92400a3ce0582145dffc02a",
+  "selection": "BM25＋獨立匹配；dense/RRF/rerank未提升本題組recall，所有排名器7負例仍非空，不能當可信判讀",
+  "limitations": [
+    "僅固定人工合成研究，不外推公司準確率",
+    "既有來源與模型SHA核對，不代表真實公司權限已驗",
+    "套件匯入先於socket guard，後續推論無連網嘗試"
+  ]
+}

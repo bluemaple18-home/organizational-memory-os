@@ -27,3 +27,16 @@ product/company-knowledge/bin/knowledge_test_server 0 --store-directory /private
 仍只監聽127.0.0.1、15分鐘後停止。Ctrl-C退出保留該目錄；再次使用相同路徑即可恢復資料。不要與--review-workflow-demo併用，也不要填個人或正式公司Store。實際路徑若經symlink會拒絕；資料權限或內容無效時exit2並保留原檔。
 
 本機重啟回歸已通過；已用官方CLI內建型號gpt-5.6-sol完成固定合成真模型整理，並驗平台核准／回讀／重啟留存；本切片已收官方CC＋Gemini同版local GO。正式公司網路／兩既有身分仍按整合範圍驗收。詳細收件見.work/JIRA-KNOWLEDGE-20261005/reviews/SSP-361-20261216/acceptance.md。
+
+## SSP-362／363 檢索與一致性
+
+本分支沿既有BM25、真正tokenizer、有界組包與獨立可信匹配。來源key／逐字可驗匹配與僅排名候選分開；匹配caller須提供可信可讀／資料用途判定。正式公司模式不因本機flag而放寬。
+
+```sh
+product/company-knowledge/.venv/bin/python -B -m unittest discover -s product/company-knowledge/python
+product/company-knowledge/.venv/bin/python -B .work/JIRA-KNOWLEDGE-20261005/reviews/python-retrieval-benchmark-20261215.py --model gpt-5.6-sol --output /private/tmp/company-km-retrieval-offline
+```
+
+第二條預設只準備固定18＋8題合成benchmark，不呼叫模型；輸出目錄須是新目錄。需要原研究fixture與tokenizer快取，模型快取不納入Git。改善迴圈旗標屬後續SSP-366原工作，不納入本批支線驗收。
+
+166項回歸含真HTTP衝突／換版／封存／冷重啟；單側衝突不洩對立主責或裁決進度，歷史引用仍按目前權限精確回讀。四配置同26題比較已完成，選最低足夠BM25＋匹配判讀。修正版雙審受平台外送核准阻擋；詳細證據與限制見.work/JIRA-KNOWLEDGE-20261005/reviews/SSP-362-363/acceptance.md。

@@ -11,3 +11,25 @@ Owner要求再挑2～4張續作，本批選362檢索＋363一致性。沿既有P
 CodeGraph實際query未回覆已取消，fallback rg來源核對。測試用原uv環境與tokenizer快取；沒有新下載、付費API或模型呼叫。正式Host／來源撤權實證及全配置holdout比較仍按原票AC；本批本機開發與雙審收件不自動改Jira整票Done、原母票3/26不動。
 
 rollback：撤本批新測試與benchmark lazy import，不改knowledge.json；記憶體投影仍每次重建，非持久cache，建立中斷走原finally清空，Store不改。官方雙審待收件，未push／merge／deploy或改Jira。
+
+## 補齊四配置保留題比較
+
+同12筆可讀合成語料、固定18題及原8題holdout，沿既有probe以已快取bge-small-zh／bge-reranker-base、Haystack BM25／dense／RRF／rerank全配置離線實跑。原模型與fixture SHA均核對，HF offline且socket connect guard後無網路嘗試。首輪在holdout缺legacy_ids而停，根因為研究工具額外舊欄位相依；移除本批不比較的legacy_substring輸出，未改四配置參數／gold，再完整重跑26題成功。原probe與舊結果未覆寫。
+
+baseline18題：BM25／RRF／rerank正例recall@3皆1.0，dense為0.9333；holdout8題四配置正例均1.0。全部排名器負例回空為0/3及0/4，不能把排名當可信判斷。原獨立匹配真模型測量分別3/3與4/4拒答，無新模型呼叫。這些只是固定人工合成比較，不外推真實公司準確率。
+
+1442-token原段落實測word/passage split均未降到模型限長；tokenizer切成384/384/384/296並能還原原文位置。全probe RSS峰值2061090816 bytes，ranker load約1637ms，逐題各支線耗時、版本/來源映射見all-configs原件及摘要。取最低足夠BM25＋獨立可信匹配，未為研究把dense/RRF/rerank搬成新產品runtime。
+
+## 審查狀態
+
+Gemini固定候選獨立review收件中。Claude Code兩次自動核准拒絕，第二次已附Owner常態授權原文仍要求本批10檔向Claude的具體同意，未啟動CC；不得改其他入口或重新變造授權繞過。候選manifest見原workspace R1-CC/candidate-files.json；待Owner明示後才送CC，不把Gemini或Mainline自驗當雙審完成。這是平台核准阻擋，不是產品測試失敗。
+
+## Repair1最新收件
+
+Gemini R1對固定10檔回NEEDS_CHANGES：單側衝突仍可洩漏對立提案主責／裁決進度；owner callback與衝突版本讀取錯誤例外契約不一致；另指出HTTP測試斷言過寬。均在同輪Repair1處理：只有雙側可讀才查主責，單側A/B一律PARTIAL_VISIBILITY並移除提案ID／版本／記錄人；Host callback拋錯或非布林可讀結果與讀中衝突失配統一RetrievalRejected；HTTP驗空results/context/candidates、裁決未核准仍舊ID、核准後revision4及正文、原revision2正文／SUPERSEDED、封存前後404均不洩文。
+
+修復commit a7eccfa29c7ec895c7545794ba835fea899b9633，候選10檔digest fba7dfd4c872bee25801eeb76ae871721f7610461bfe8824121fde5b0e825c23。最終166 tests PASS／23.072秒，git diff --check PASS。第一次機械套用因identities變數名差異停止，確認已寫部分後補齊，未重置Repair輪次；只在最後完整測試後固定候選。
+
+修正版獨立審查尚無有效件：CC兩次自動核准拒絕；Gemini R1曾獲准執行，但R2同批同目的地仍遭平台拒絕，明示要求本批具體檔案與目的地的可信使用者同意。已停止外送，不能將曾允許、常態文件或Mainline自驗當作核准替代；未換模型／入口繞過。需Owner允許R2-candidate-files.json列出的10檔必要源碼／測試及合成驗證報告至官方CC＋Gemini，供同一版本獨立審查及同範圍修復複驗，才可續送。
+
+本批選362／363的本機開發／比較／測試已交付，正式來源權限與身分環境仍按原票驗收；待獨立修正版審查，未擅標兩票Done、未改Jira或母票3/26。原工作區其他WIP保持。raw模型trace留原workspace，未收入本分支。測試／研究程序均退出、暫時環境連結清理；無常駐／排程／部署。

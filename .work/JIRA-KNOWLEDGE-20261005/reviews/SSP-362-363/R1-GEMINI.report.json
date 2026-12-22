@@ -1,0 +1,73 @@
+{
+  "candidate_sha256": "b037754878134f25b71cfffb4f7eb09376d8882f684a7db1160d2410b1cfee27",
+  "local_verdict": "NEEDS_CHANGES",
+  "release_verdict": "NO_GO",
+  "findings": [
+    {
+      "severity": "medium",
+      "blocking": true,
+      "path": "product/company-knowledge/python/knowledge_retrieval.py",
+      "line": "170-172, 204-206 (及 knowledge_read.py:71)",
+      "trigger": "存在待裁決衝突且 caller 傳入 conflict_owner，但使用者僅有 A 側可讀、B 側不可讀（readable_conflict 回傳 side=='A'）時執行檢索。",
+      "evidence": "read_conflicts(L71) 無論是否雙側可讀皆呼叫 conflict_owner(row['id'])；retrieve_readable(L204-206) 在 B 側不可讀時雖移除 proposal_id/revision/recorded_by，仍於 context(L172) 與回傳 JSON 輸出 responsible_owner 及 status（AWAITING_DECISION/AWAITING_APPROVAL），洩漏不可讀提案的主責與裁決進度。test_knowledge_retrieval.py:83 未傳 conflict_owner 而掩蓋此路徑。",
+      "minimal_fix": "僅在雙側皆可讀（set(conflict['sides'])=={'A','B'}）時才查詢並輸出 responsible_owner、proposal_id、revision、recorded_by；單側可見時固定遮蔽 responsible_owner 為 None 並避免揭露不可讀側的裁決進度。",
+      "verification": "於 test_hidden_opposition_and_unrelated_drafts_never_leak 傳入 conflict_owner 與已裁決未核准狀態，驗證僅 A 可讀時回傳與 context 不含主責名稱及不可讀側進度。"
+    },
+    {
+      "severity": "medium",
+      "blocking": true,
+      "path": "product/company-knowledge/python/knowledge_read.py",
+      "line": "71 (及 knowledge_retrieval.py:63, 153)",
+      "trigger": "conflict_owner callback 拋出非 StoreRejected 例外，或在 read_conflicts/conflicts_current 期間發生衝突版本異動、readable_conflict 拋錯或回傳非布林值。",
+      "evidence": "knowledge_read.py:71 直接呼叫 conflict_owner(row['id']) 未包 try/except，與 allowed()(L8-11) 的 fail-closed 不一致；且 retrieve_readable(L63, L153) 未攔截 StoreRejected 轉為 RetrievalRejected（對比 L59-60, L81-82）。test_knowledge_retrieval.py:117 以 assertRaises((RetrievalRejected, StoreRejected)) 掩蓋例外型別分裂。",
+      "minimal_fix": "在 read_conflicts 將 conflict_owner 呼叫包進 try/except 轉拋 StoreRejected；於 retrieve_readable 呼叫 read_conflicts 與 conflicts_current 處將 StoreRejected 統一轉拋 RetrievalRejected（或於 current() 明確 fail-closed）。",
+      "verification": "新增 conflict_owner 拋 RuntimeError 測試，並將 test_knowledge_retrieval.py:117 收斂為僅斷言 RetrievalRejected。"
+    },
+    {
+      "severity": "medium",
+      "blocking": false,
+      "path": "product/company-knowledge/python/test_retrieval_http_consistency.py",
+      "line": "39-50, 66-80",
+      "trigger": "透過兩條真實 HTTP 一致性測試驗證權限遮蔽、裁決未核准、封存拒絕與歷史精確回讀。",
+      "evidence": "存在多處斷言掩蓋：(1) L66 僅驗 assertNotIn('整點生效', str(...))，未驗 demo-reader 回 CITED_RESULTS 且未漏 draft['id']/SYNTH-901/新版/主責；(2) L69 未驗裁決未核准前現行 results[0]['id'] 仍為 old['id']；(3) L74-79 僅驗 200 與重啟前後相等，未驗回讀正文為舊版與 current_state=='SUPERSEDED'；(4) L39/43/45/49 只驗 NO_TRUSTED_ANSWER，未驗 results/context/candidates 為空，L50 未驗 404 body 不含原文且未在重啟前先驗 404。",
+      "minimal_fix": "補齊各步驟對 status、results ID/revision/body、context、candidates、conflict 遮蔽欄位及封存後重啟前後 404 body 的精確斷言，並更新重啟後的 self.process 參考。",
+      "verification": "重跑 test_retrieval_http_consistency.py 兩條 HTTP 測試並確認皆通過。"
+    }
+  ],
+  "coverage": {
+    "reviewed_files": [
+      "review-bundle.md",
+      "candidate-files.json",
+      "product/company-knowledge/python/knowledge_retrieval.py",
+      "product/company-knowledge/python/knowledge_read.py",
+      "product/company-knowledge/python/context_budget.py",
+      "product/company-knowledge/python/knowledge_matching.py",
+      "product/company-knowledge/python/knowledge_query.py",
+      "product/company-knowledge/python/company_store.py",
+      "product/company-knowledge/python/test_knowledge_retrieval.py",
+      "product/company-knowledge/python/test_knowledge_matching.py",
+      "product/company-knowledge/python/test_retrieval_http_consistency.py",
+      ".work/JIRA-KNOWLEDGE-20261005/reviews/python-retrieval-benchmark-20261215.py"
+    ],
+    "verified_invariants": [
+      "進 tokenizer(L90)、進 BM25 索引(L106-107)、排名後(L134)、進模型外送前(knowledge_query.py:15-26)皆有可讀與精確 APPROVED 版本檢查",
+      "組包中(L185)、組包後(L188)與回傳前(L229)皆重核 current()",
+      "BM25 排名本身不授信(CANDIDATES_ONLY)，僅 SOURCE_KEY/LITERAL_MATCH/EXPLICIT_MATCH_DECISION 可進組包",
+      "預算預檢先於資料讀取(L48-49)，Unicode codepoint 定位與 pack.content 比對一致",
+      "衝突 A/B 在 eligible 之後才疊加(L152)，不進入 BM25 與 match_decider",
+      "裁決僅更新待審版本，核准才換版並使舊版轉 SUPERSEDED；歷史精確回讀允許 SUPERSEDED、封存 ARCHIVED 預設拒絕",
+      "InMemoryDocumentStore 投影於 finally 呼叫 delete_all_documents() 清空(L114-115)"
+    ]
+  },
+  "zoom_out": {
+    "position": "位於公司知識庫檢索、權限重核、衝突疊加與匹配證據驗證層，銜接單一 CompanyStore 與上層 HTTP/CLI 入口。",
+    "impact": "衝突單側遮蔽缺口會在有主責對照的 Host 流程洩漏未核准對立提案的中繼資料；例外契約不一致會增加 HTTP 層將可預期拒絕誤判為 500 的風險；HTTP 測試斷言過寬可能掩蓋未來改動引入的靜默退化。",
+    "failure_recovery": "底層 CompanyStore 採鎖檔與原子替換保存，檢索投影為每次請求暫態記憶體索引且 finally 清空，重啟可由同一 Store 無狀態重建；修補上述遮蔽與例外封裝後不影響既有資料格式。"
+  },
+  "limitations": [
+    "本審查為純靜態檢視，未親跑 165 筆單元測試、2 條 HTTP 流程測試及離線 26 題 benchmark（測試結果係引述送審摘要）。",
+    "HTTP 伺服器實作檔不在本次 10 份候選來源中，未能直接核對 HTTP 層對 RetrievalRejected/StoreRejected 的狀態碼映射與 conflict_owner 注入方式。",
+    "舊真模型 26 題為沿用既有固定合成結果，非本次重呼模型，亦不代表公司真實準確率；全配置 holdout 比較由 Mainline 另行執行中。",
+    "尚未涵蓋正式公司 Host／身分驗證與真實權限撤銷環境，故 release_verdict 維持 NO_GO。"
+  ]
+}

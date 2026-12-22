@@ -1,0 +1,9 @@
+{
+  "status": "BLOCKED_PENDING_EXPLICIT_SOURCE_TRANSFER_APPROVAL",
+  "claude_attempts_rejected": 2,
+  "gemini_r1": "NEEDS_CHANGES",
+  "gemini_repair1_rejected": true,
+  "effective_repair_review_verdict": "NO_VERDICT",
+  "reason": "平台自動核准明確要求可信使用者訊息批准本批10份來源至官方Claude Code與Gemini；常態授權文件及先前允許執行不足以通過平台判斷",
+  "no_workaround": true
+}
