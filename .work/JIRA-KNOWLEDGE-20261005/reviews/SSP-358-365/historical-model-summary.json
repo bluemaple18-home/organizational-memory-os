@@ -1,0 +1,30 @@
+[
+  {
+    "measurement": "usage-evaluation-20261215-real-A01",
+    "original_sha256": "3ca9fa10001d1c6c92b3dd1522da2fedbf3514462257154ce00e94307ac53201",
+    "case_count": 8,
+    "model_calls": 1,
+    "requested_model": "gpt-5.6-luna",
+    "usage": {
+      "input_tokens": 26193,
+      "cached_input_tokens": 0,
+      "output_tokens": 2656
+    },
+    "warning_count": 1,
+    "evidence_kind": "HISTORICAL_SYNTHETIC_MODEL_MEASUREMENT"
+  },
+  {
+    "measurement": "usage-evaluation-20261215-holdout-real-A01",
+    "original_sha256": "662d92b85692604349ea0a8f00ea188d63d33f6f63eb77fd911b0698b628530e",
+    "case_count": 3,
+    "model_calls": 1,
+    "requested_model": "gpt-5.6-luna",
+    "usage": {
+      "input_tokens": 20904,
+      "cached_input_tokens": 0,
+      "output_tokens": 1502
+    },
+    "warning_count": 1,
+    "evidence_kind": "HISTORICAL_SYNTHETIC_MODEL_MEASUREMENT"
+  }
+]

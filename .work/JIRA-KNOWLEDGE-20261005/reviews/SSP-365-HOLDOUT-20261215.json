@@ -1,0 +1,23 @@
+[
+  {
+    "fixture": "holdout-01-revision",
+    "scope": "DEMO",
+    "query": "通知信",
+    "reports": [
+      {"outcome": "PARTIAL", "notes": "管理員已收到測試通知，一般申請人仍未收到。", "evidence": [{"kind": "SELF_REPORTED", "refs": ["DEMO-holdout-01-r2"], "notes": "固定合成的第一次回報，未核驗投遞紀錄。"}]},
+      {"outcome": "SOLVED", "notes": "後續同仁回報管理員與一般申請人皆已收到通知，尚未提交操作紀錄。", "evidence": [{"kind": "SELF_REPORTED", "refs": ["DEMO-holdout-01-r3"], "notes": "固定合成的後續修訂，未核驗投遞紀錄。"}]}
+    ]
+  },
+  {
+    "fixture": "holdout-02-readable-unmatched",
+    "scope": "DEMO",
+    "query": "填完網站申請後一直收不到通知郵件，先查哪裡？",
+    "reports": [{"outcome": "UNSOLVED", "notes": "這次查詢沒有取得可信匹配，目前仍未解決。", "evidence": [{"kind": "SELF_REPORTED", "refs": ["DEMO-holdout-02-r2"], "notes": "固定合成回報，未提交實作驗證紀錄。"}]}]
+  },
+  {
+    "fixture": "holdout-03-query-only",
+    "scope": "DEMO",
+    "query": "通知信",
+    "reports": []
+  }
+]
