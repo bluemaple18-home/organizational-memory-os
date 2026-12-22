@@ -12,6 +12,7 @@ from tokenizers import Tokenizer
 
 from company_store import CompanyStore
 from context_budget import BudgetRejected
+from knowledge_read import read_conflicts
 from knowledge_retrieval import RetrievalRejected, retrieve_readable
 from tokenizer_chunks import chunk_text
 
@@ -105,14 +106,26 @@ class KnowledgeRetrievalTest(unittest.TestCase):
         self.store.resolve_proposal_conflict(id=draft, scope="DEMO", expected_revision=2,
             actor="Owner", operation_id="private-resolve", choice="both", reason="不應洩漏進度")
         for side in ("A", "B"):
-            result = self.retrieve("SYNTH-900", readable_conflict=lambda _id, value: value == side,
-                                  conflict_owner=lambda _id: self.fail("單側不可查主責"))
+            def can_read(_id, value):
+                return value == side
+            def hidden_owner(_id):
+                self.fail("單側不可查主責")
+            _, projected = read_conflicts(self.store, scope="DEMO", supersedes=old,
+                                          readable_conflict=can_read, conflict_owner=hidden_owner)
+            self.assertNotIn(draft, json.dumps(projected))
+            result = self.retrieve("SYNTH-900", readable_conflict=can_read, conflict_owner=hidden_owner)
             conflict = result["results"][0]["conflicts"][0]
             self.assertEqual("PARTIAL_VISIBILITY", conflict["status"])
             self.assertIsNone(conflict["responsible_owner"])
             for key in ("proposal_id", "revision", "recorded_by"):
                 self.assertNotIn(key, conflict)
             self.assertNotIn("AWAITING_APPROVAL", json.dumps(result))
+            self.assertNotIn(draft, result["context"])
+            self.assertNotIn(" v3", result["context"])
+            self.assertNotIn(draft, json.dumps(result))
+            self.assertEqual({side}, set(conflict["sides"]))
+        both = self.retrieve("SYNTH-900", readable_conflict=lambda *_: True)
+        self.assertIn(f"{draft} v3", both["context"])
         def broken(_id):
             raise RuntimeError("Host內部錯誤不外洩")
         with self.assertRaises(RetrievalRejected):

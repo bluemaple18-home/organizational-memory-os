@@ -59,8 +59,9 @@ def read_usage_references(store, *, case, readable_knowledge, readable_aspect):
 
 
 def read_conflicts(store, *, scope, supersedes, readable_conflict, conflict_owner=None):
-    """只回 Host 明確允許的側；未核准內容不進可信匹配。"""
+    """分開保留內部重核資料與可回傳的衝突投影。"""
     identities = store.pending_conflict_revisions(scope=scope, supersedes=supersedes)
+    visible_sides = {}
     result = []
     for identity in identities:
         sides = [side for side in ("A", "B") if allowed(readable_conflict, identity["id"], side)]
@@ -75,18 +76,24 @@ def read_conflicts(store, *, scope, supersedes, readable_conflict, conflict_owne
             raise StoreRejected("主責指派無法核對") from None
         if owner is not None and (not isinstance(owner, str) or not owner.strip()):
             raise StoreRejected("主責指派無法核對")
-        result.append({"proposal_id": row["id"], "revision": row["revision"],
-                       "status": ("AWAITING_APPROVAL" if "resolution" in conflict else "AWAITING_DECISION")
-                                 if both_visible else "PARTIAL_VISIBILITY",
-                       "approval_state": "UNREVIEWED_CONFLICT_EVIDENCE",
-                       "responsible_owner": owner, "recorded_by": row["recorded_by"],
-                       "basis": "RECORDED_PROPOSAL_EVIDENCE",
-                       "sides": {side: conflict["sides"][side] for side in sides}})
-    return identities, result
+        projection = {
+            "status": ("AWAITING_APPROVAL" if "resolution" in conflict else "AWAITING_DECISION")
+                      if both_visible else "PARTIAL_VISIBILITY",
+            "approval_state": "UNREVIEWED_CONFLICT_EVIDENCE",
+            "responsible_owner": owner,
+            "basis": "RECORDED_PROPOSAL_EVIDENCE",
+            "sides": {side: conflict["sides"][side] for side in sides},
+        }
+        if both_visible:
+            projection.update(proposal_id=row["id"], revision=row["revision"], recorded_by=row["recorded_by"])
+        visible_sides[row["id"]] = tuple(sides)
+        result.append(projection)
+    return (identities, visible_sides), result
 
 
-def conflicts_current(store, *, scope, supersedes, identities, conflicts, readable_conflict):
+def conflicts_current(store, *, scope, supersedes, read_state, readable_conflict):
     """連未入選對立證據也重核版本，避免讀中裁決或新增造成過期提示。"""
+    identities, visible_sides = read_state
     return (store.pending_conflict_revisions(scope=scope, supersedes=supersedes) == identities
-            and all(allowed(readable_conflict, row["proposal_id"], side)
-                    for row in conflicts for side in row["sides"]))
+            and all(allowed(readable_conflict, row_id, side)
+                    for row_id, sides in visible_sides.items() for side in sides))

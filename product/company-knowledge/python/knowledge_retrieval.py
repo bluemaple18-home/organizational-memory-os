@@ -59,10 +59,10 @@ def retrieve_readable(store: CompanyStore, *, query: str, scope: str,
         except StoreRejected:
             return False
         valid = row["current_state"] == "APPROVED" and row["current_revision"] == group["revision"]
-        if valid and "conflict_versions" in group:
+        if valid and "conflict_read_state" in group:
             try:
                 valid = conflicts_current(store, scope=scope, supersedes=row_id,
-                    identities=group["conflict_versions"], conflicts=group["conflicts"],
+                    read_state=group["conflict_read_state"],
                     readable_conflict=readable_conflict)
             except StoreRejected:
                 raise RetrievalRejected("衝突版本或可讀判定無法核對") from None
@@ -154,11 +154,11 @@ def retrieve_readable(store: CompanyStore, *, query: str, scope: str,
         group["conflicts"] = []
         if readable_conflict is not None:
             try:
-                identities, conflicts = read_conflicts(store, scope=scope, supersedes=group["id"],
+                read_state, conflicts = read_conflicts(store, scope=scope, supersedes=group["id"],
                     readable_conflict=readable_conflict, conflict_owner=conflict_owner)
             except StoreRejected:
                 raise RetrievalRejected("衝突版本或可讀判定無法核對") from None
-            group.update(conflict_versions=identities, conflicts=conflicts)
+            group.update(conflict_read_state=read_state, conflicts=conflicts)
         # 同一知識版本先合併，避免把分塊偽裝成不同知識 ID。
         pieces = sorted(group["sections"], key=lambda piece: (piece["aspect_id"] or "", piece["start"]))
         content, located = group["title"] + "\n", []
@@ -173,7 +173,8 @@ def retrieve_readable(store: CompanyStore, *, query: str, scope: str,
         conflict_positions[group["id"]] = []
         for conflict in group["conflicts"]:
             located_sides = {}
-            public_id = f"{conflict['proposal_id']} v{conflict['revision']}" if "B" in conflict["sides"] else "可讀側"
+            public_id = ("可讀側" if conflict["status"] == "PARTIAL_VISIBILITY"
+                         else f"{conflict['proposal_id']} v{conflict['revision']}")
             content += f"\n\n待裁決佐證（未核准） {public_id}\n"
             content += f"狀態 {conflict['status']}／主責 {conflict['responsible_owner'] or '未提供可信指派'}\n"
             for side, evidence in conflict["sides"].items():
@@ -207,16 +208,13 @@ def retrieve_readable(store: CompanyStore, *, query: str, scope: str,
             sections[-1].update(context_start=start, context_end=stop)
         conflicts = copy.deepcopy(group["conflicts"])
         for conflict, locations in zip(conflicts, conflict_positions[group["id"]]):
-            if set(conflict["sides"]) != {"A", "B"}:
-                for key in ("proposal_id", "revision", "recorded_by"):
-                    conflict.pop(key, None)
             for side, evidence in conflict["sides"].items():
                 start, stop = locations[side]
                 if pack.content[base + start:base + stop] != evidence.pop("body"):
                     raise RetrievalRejected("衝突正文定位不一致")
                 evidence.update(context_start=base + start, context_end=base + stop)
         exported.append({**{key: value for key, value in group.items()
-                            if key not in ("sections", "conflict_versions", "conflicts")}, "sections": sections,
+                            if key not in ("sections", "conflict_read_state", "conflicts")}, "sections": sections,
                          "conflicts": conflicts, "conflict_visibility":
                          "HOST_FILTERED" if readable_conflict is not None else "NOT_PROVIDED"})
     response = {"query_id": str(uuid4()), "reply_id": str(uuid4()), "query": query,
