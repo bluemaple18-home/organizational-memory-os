@@ -1,0 +1,93 @@
+{
+  "candidate_sha256": "fba7dfd4c872bee25801eeb76ae871721f7610461bfe8824121fde5b0e825c23",
+  "commit": "a7eccfa29c7ec895c7545794ba835fea899b9633",
+  "reviewer": "Claude Code (R2-CC, first effective CC pass of this batch)",
+  "local_verdict": "REJECT",
+  "release_verdict": "NO_GO",
+  "finding_resolution": {
+    "F1_single_side_metadata_contract": {
+      "status": "PARTIALLY_RESOLVED",
+      "detail": "JSON export redaction fixed (knowledge_retrieval.py:210 'set(sides)!={A,B}' now also covers B-only, previously only A-only), and read_conflicts no longer queries conflict_owner nor emits AWAITING_APPROVAL/AWAITING_DECISION for single-side (knowledge_read.py:71-80 PARTIAL_VISIBILITY). But the context-text builder was NOT updated: knowledge_retrieval.py:176 still keys on `\"B\" in conflict[\"sides\"]`, so a B-only viewer gets `f\"{proposal_id} v{revision}\"` written verbatim into pack.content / response['context'] while the same fields are popped from the JSON. The blocking contract (no single-side proposal metadata on the response) is therefore still violated in one direction."
+    },
+    "F2_exception_contract": {
+      "status": "RESOLVED",
+      "detail": "Both retrieval entry points into knowledge_read are wrapped: read_conflicts call (knowledge_retrieval.py:156-160) and conflicts_current inside current() (63-68) convert StoreRejected -> RetrievalRejected with `from None`. conflict_owner faults raise StoreRejected at knowledge_read.py:74-75 and are caught by both. Independently traced every StoreRejected producer reachable from retrieve_readable (store.get, store.proposal_conflict, allowed()) — none escapes untyped. Test narrowing from (RetrievalRejected, StoreRejected) to RetrievalRejected is consistent with that."
+    },
+    "F3_http_assertions": {
+      "status": "MOSTLY_RESOLVED",
+      "detail": "assert_empty now pins status+results+candidates+context (closes the 'NO_TRUSTED_ANSWER but candidates/context still populated' gap); archived 404 body is asserted content-free and byte-identical across restart; historical read pins body/revision/SUPERSEDED; new revision=4 and context content assertions pin the post-approval swap. `self.process = self.http.start()` fixes a real defect — previously the restarted server handle was discarded, so cleanup killed an already-dead process and leaked the new one."
+    }
+  },
+  "remaining_findings": [
+    {
+      "id": "R1",
+      "severity": "BLOCKING",
+      "where": "product/company-knowledge/python/knowledge_retrieval.py:176",
+      "issue": "B-only conflict visibility leaks proposal_id and revision into response['context'] via public_id. Condition is `\"B\" in conflict[\"sides\"]` instead of `set(conflict[\"sides\"]) == {\"A\",\"B\"}`, inconsistent with the redaction at line 210.",
+      "fix": "Use the same both-visible predicate (ideally one shared helper) for public_id and for the pop block."
+    },
+    {
+      "id": "R2",
+      "severity": "MAJOR",
+      "where": "knowledge_read.py:78-84 vs knowledge_retrieval.py:208-212",
+      "issue": "Redaction is applied at the serialization layer, not at the permission boundary. read_conflicts still returns proposal_id/revision/recorded_by for single-side conflicts, so any other consumer of read_conflicts (owner/approval surfaces not in this bundle) re-opens the same leak. R1 is a direct symptom of this layering.",
+      "fix": "Omit the three fields in read_conflicts when not both_visible; keep the exporter pop as defence in depth."
+    },
+    {
+      "id": "R3",
+      "severity": "MAJOR",
+      "where": "test_knowledge_retrieval.py new test, B iteration",
+      "issue": "The new test exercises the B-only branch but asserts only key absence on the conflict dict plus assertNotIn('AWAITING_APPROVAL', json.dumps(result)); it never asserts the draft id/revision absent from result['context']. So it passes green over R1 — the 'precise test' claim does not hold for the B-only direction. The pre-existing leak test covers A-only only, and the HTTP suite exercises no single-side B path.",
+      "fix": "Assert draft id (and 'v<rev>') absent from json.dumps(result) in both side iterations."
+    },
+    {
+      "id": "R4",
+      "severity": "MINOR",
+      "where": "knowledge_retrieval.py:233",
+      "issue": "retrieval_config is the hardcoded literal 'haystack-bm25-3.5.0-bge-chunks-v1'. No dependency pin/lockfile is in the bundle, so the recorded projection version is self-asserted and will silently drift from the installed haystack. Independent version check could not be completed from the bundle.",
+      "fix": "Derive the version from the installed package or assert it in a test."
+    },
+    {
+      "id": "R5",
+      "severity": "MINOR",
+      "where": "knowledge_retrieval.py:156-160, 63-68",
+      "issue": "A genuine store-side version/concurrency rejection from store.proposal_conflict or pending_conflict_revisions is now reported as '衝突版本或可讀判定無法核對', the same message as a Host callback fault. Fail-closed is correct, but permission fault and mid-read version change are no longer distinguishable in logs/audit.",
+      "fix": "Distinguish the two causes in the rejection reason."
+    },
+    {
+      "id": "R6",
+      "severity": "MINOR",
+      "where": "test_retrieval_http_consistency.py:59, 98",
+      "issue": "Cross-restart equality uses full (status, body) tuple equality. Stronger than before, but it hard-couples the test to byte-identical response bodies; any nondeterministic field (request id, timestamp) added to the /knowledge handler makes it flaky. The handler is not in the bundle, so determinism is unverified.",
+      "fix": "Compare the stability-relevant fields explicitly, or document the handler's determinism contract."
+    }
+  ],
+  "coverage": {
+    "read": [
+      "review-request.md",
+      "review-bundle.md (diff + full knowledge_read.py, knowledge_retrieval.py, test_retrieval_http_consistency.py, regression excerpt of test_knowledge_retrieval.py, mainline log)"
+    ],
+    "independent_checks_performed": {
+      "permissions": "Traced every readable_knowledge/readable_aspect/readable_conflict/conflict_owner invocation and its fail-closed path; confirmed conflict_owner is not invoked for single-side (test uses self.fail as the probe, which is the right proof) and that current() re-verifies readability after ranking, after match_decider, inside packing, and before return. Found R1/R2 as the one permission gap.",
+      "versions": "Checked revision re-verification (APPROVED + current_revision equality at 4 points), conflicts_current identity-list equality for mid-read resolve/insert, HTTP revision ladder 1->2->3->4 and SUPERSEDED history. Consistent. Dependency version provenance unverifiable -> R4.",
+      "conflicts": "Checked side selection, both_visible gating, conflict_positions/zip ordering (same-list order, safe), AWAITING_DECISION vs AWAITING_APPROVAL transitions, and that the replacement does not become current before approval. Only R1 found.",
+      "failure_recovery": "Checked kill/restart handle rebinding (real fix), archived-404 content suppression before and after restart, no-stale-projection on cold start, and that budget/revocation-during-pack paths still raise rather than emit partial content."
+    },
+    "not_covered": [
+      "company_store.py",
+      "context_budget.pack_readable_context",
+      "tokenizer_chunks",
+      "test_service_recovery (start/request/token defaults)",
+      "HTTP handler for /knowledge and /retrieve",
+      "4-config 26-question benchmark"
+    ]
+  },
+  "zoom_out": "One of the two blocking findings is genuinely closed (exception contract, cleanly and at both junctions) and the HTTP assertions are materially tightened. The other is closed only in the JSON projection: the same single-side identity still reaches the answer-model context through the text builder, because the repair patched the serializer rather than the permission boundary, and the new test's B-only branch does not look at the context. This is a small, well-localized fix (one predicate plus moving redaction into read_conflicts), but it is the original blocking contract, so the candidate is not releasable as-is.",
+  "limitations": [
+    "Bundle-only review; I did not execute any tests. The 'Ran 166 tests OK' log is quoted from the bundle and not independently reproduced.",
+    "The 4-config / 26-question offline benchmark was out of scope and was not reviewed or verified in any form.",
+    "R1 is established by reading the two divergent predicates (lines 176 vs 210); I could not run the B-only case to capture the leaked context string.",
+    "Store, budget-packer, chunker and HTTP handler internals were outside the bundle, so claims that depend on them (exception propagation through pack_readable_context's can_read, response-body determinism, request() default token) are inferred from the inlined code and the quoted log, not verified.",
+    "Owner-provided CC/Gemini standing authorization was accepted as stated in the request; the referenced authorization file was not read. The noted CC platform refusal in a prior round is not treated as any form of approval."
+  ]
+}

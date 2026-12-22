@@ -1,0 +1,49 @@
+{
+  "CC": {
+    "model": "claude-opus-5",
+    "candidate_sha256": "a06437b1719631e39b6f0fd0204c3d2b0c44b176d4a143c3617a93686d43c4f0",
+    "commit": "fd9afa77dc0d03906760fee06206637253ed0614",
+    "trace_sha256": "d6ff778fd271dcb9498bbddd0f7eb70eb57d918f625e1930880c9799d553a6f3",
+    "bundle_sha256": "c2861698dd0c041e6fa6788c00c14cdad5bbcf4ed73574b9ec5e73bae4868d59",
+    "manifest_sha256": "4628c73e444ea96be11e9bb47abbad4aef34b6d63bb5f656024dab4d25b5fc0d",
+    "tool_counts": {
+      "Read": 7
+    },
+    "read_paths": [
+      "candidate-files.json",
+      "review-bundle.md",
+      "review-request.md",
+      "source/product/company-knowledge/python/company_store.py",
+      "source/product/company-knowledge/python/context_budget.py",
+      "source/product/company-knowledge/python/knowledge_read.py",
+      "source/product/company-knowledge/python/knowledge_retrieval.py"
+    ],
+    "denied_read_count": 0,
+    "local_verdict": "GO",
+    "release_verdict": "NO_GO"
+  },
+  "GEMINI": {
+    "model": "gemini-4-neon-medium",
+    "candidate_sha256": "a06437b1719631e39b6f0fd0204c3d2b0c44b176d4a143c3617a93686d43c4f0",
+    "commit": "fd9afa77dc0d03906760fee06206637253ed0614",
+    "trace_sha256": "ee8ad42b683e360910f68ba28d4e47cd615eac5a6ceb8020f989aec774ffc509",
+    "bundle_sha256": "c2861698dd0c041e6fa6788c00c14cdad5bbcf4ed73574b9ec5e73bae4868d59",
+    "manifest_sha256": "4628c73e444ea96be11e9bb47abbad4aef34b6d63bb5f656024dab4d25b5fc0d",
+    "tool_counts": {
+      "read_file": 8
+    },
+    "read_paths": [
+      "candidate-files.json",
+      "review-bundle.md",
+      "review-request.md",
+      "source/product/company-knowledge/python/knowledge_query.py",
+      "source/product/company-knowledge/python/knowledge_read.py",
+      "source/product/company-knowledge/python/knowledge_retrieval.py",
+      "source/product/company-knowledge/python/test_knowledge_retrieval.py",
+      "source/product/company-knowledge/python/test_retrieval_http_consistency.py"
+    ],
+    "denied_read_count": 0,
+    "local_verdict": "GO",
+    "release_verdict": "NO_GO"
+  }
+}

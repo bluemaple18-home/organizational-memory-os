@@ -1,0 +1,45 @@
+{
+  "candidate_sha256": "fba7dfd4c872bee25801eeb76ae871721f7610461bfe8824121fde5b0e825c23",
+  "local_verdict": "NO_GO",
+  "release_verdict": "NO_GO",
+  "finding_resolution": {
+    "single_side_metadata_and_progress_leak": {
+      "status": "PARTIALLY_RESOLVED",
+      "detail": "knowledge_read.py:71-80 已於單側（A-only/B-only）跳過 conflict_owner 並將 status 改為 PARTIAL_VISIBILITY；knowledge_retrieval.py:210-212 已在 exported dict 移除 proposal_id/revision/recorded_by。但 knowledge_retrieval.py:176 組裝 context 時仍判斷 `if \"B\" in conflict[\"sides\"]`，導致 B-only 單側仍將 proposal_id 與 revision（例如 v3，可反推裁決/修訂進度）寫入 response.context。"
+    },
+    "exception_contract_fail_closed": {
+      "status": "RESOLVED",
+      "detail": "knowledge_read.py:72-77 將 conflict_owner 異常與無效回傳統一轉為 StoreRejected；knowledge_retrieval.py:63-68 與 156-160 在 conflicts_current 與 read_conflicts 兩處接點皆攔截 StoreRejected 並統一轉為 RetrievalRejected；test_knowledge_retrieval.py:116-121 與 146 已收緊斷言僅接受 RetrievalRejected。"
+    },
+    "http_consistency_assertions": {
+      "status": "RESOLVED",
+      "detail": "test_retrieval_http_consistency.py 已補齊 assert_empty、未核准/無權限/封存前後不洩漏（含 404 不含舊文）、單側 reader 不洩漏對立內容、現行版本號與新正文驗證、歷史 SUPERSEDED 版本精確比對，並修正重啟後 self.process 賦值。"
+    }
+  },
+  "remaining_findings": [
+    {
+      "id": "SINGLE_SIDE_B_ONLY_CONTEXT_LEAK",
+      "severity": "BLOCKER",
+      "location": "product/company-knowledge/python/knowledge_retrieval.py:176",
+      "issue": "B-only 單側可見時，`public_id` 條件仍為 `if \"B\" in conflict[\"sides\"]`，會把 `proposal_id` 與 `v{revision}` 輸出進 `response[\"context\"]`（在已 resolve 情境還會曝露遞增後的 revision，洩漏提案編號與修訂進度），違反單側不輸出 proposal metadata 與進度之修復要求。",
+      "test_gap": "product/company-knowledge/python/test_knowledge_retrieval.py:107-115 僅檢查 `conflict` dict 無該三鍵及全域不含 `AWAITING_APPROVAL`，未斷言 `draft` 與 `v3` 不出現在 B-only 的 `result[\"context\"]` 或 `json.dumps(result)`。",
+      "minimal_fix": "將 knowledge_retrieval.py:176 改為 `if set(conflict[\"sides\"]) == {\"A\", \"B\"}`，並在 test_single_side_hides_owner_progress_and_callback_errors_fail_closed 補上對 `draft`、revision 與 `result[\"context\"]` 的不洩漏斷言。"
+    }
+  ],
+  "coverage": {
+    "reviewed": [
+      "review-request.md",
+      "review-bundle.md（含 Repair1 diff、knowledge_read.py、knowledge_retrieval.py、test_retrieval_http_consistency.py、test_knowledge_retrieval.py 衝突與 callback 片段、Mainline 實測 log）"
+    ],
+    "not_reviewed": [
+      "source/ 其餘來源檔（本次依 bundle 已足以定位阻塞遺漏，未擴讀）",
+      "離線 4 配置 26 題 benchmark（不在本次程式複驗範圍）"
+    ]
+  },
+  "zoom_out": "雙側可見性判斷目前分散於 knowledge_read.py:71、knowledge_retrieval.py:176 與 :210 三處，造成漏改；建議以單一布林/狀態（例如 `conflict[\"status\"] != \"PARTIAL_VISIBILITY\"` 或共用 helper）統一控制，降低後續分歧風險。",
+  "limitations": [
+    "未親跑測試，僅檢視 bundle 所附 Mainline 實測 log（166 tests PASS）。",
+    "未執行任何命令、寫入或跨目錄讀取，亦未核對離線 4 配置 26 題 benchmark。",
+    "CC 本批遭平台拒絕未執行，未完成雙邊獨立核對，且本地複驗亦發現 B-only context 洩漏阻塞，故 release_verdict 為 NO_GO。"
+  ]
+}

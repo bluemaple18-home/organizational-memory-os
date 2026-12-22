@@ -1,0 +1,46 @@
+{
+  "commit": "fd9afa77dc0d03906760fee06206637253ed0614",
+  "candidate_sha256": "a06437b1719631e39b6f0fd0204c3d2b0c44b176d4a143c3617a93686d43c4f0",
+  "files": [
+    {
+      "path": "product/company-knowledge/python/knowledge_retrieval.py",
+      "sha256": "89dbff5a23054a483a18e8b224d7db77d459f838caf799ca6110d9a262e9e144"
+    },
+    {
+      "path": "product/company-knowledge/python/knowledge_read.py",
+      "sha256": "0e1d64af29ca54604e0e60023f00953062dfff236eb17a7114717366df8ecfd9"
+    },
+    {
+      "path": "product/company-knowledge/python/context_budget.py",
+      "sha256": "c03b171caf3d421c41011ef3e8763154e6624389d59d5c95444a212d315e0860"
+    },
+    {
+      "path": "product/company-knowledge/python/knowledge_matching.py",
+      "sha256": "ec0742a8ccdc08564372e87af57f9774975df3fa4aa4ae01add19bb2db8a70a8"
+    },
+    {
+      "path": "product/company-knowledge/python/knowledge_query.py",
+      "sha256": "6e09502a6c31dfb061563878c6aa47de0e0805ae8d3ae9ec7e30a8f7f3c9e306"
+    },
+    {
+      "path": "product/company-knowledge/python/company_store.py",
+      "sha256": "16f369d963ad2bedfb999ee015eb67f928a4420a587e18ac8ba922d75b6e9896"
+    },
+    {
+      "path": "product/company-knowledge/python/test_knowledge_retrieval.py",
+      "sha256": "b62677cf58dea95ae093fad56b33e912b9dcb9814e1f0391b5c1684fc93aca5a"
+    },
+    {
+      "path": "product/company-knowledge/python/test_knowledge_matching.py",
+      "sha256": "c5bc6e84c5776c4cec273946e16065508fac4b9fe7c5f87a207478b34de7c9ab"
+    },
+    {
+      "path": "product/company-knowledge/python/test_retrieval_http_consistency.py",
+      "sha256": "1e9b7685df305476f1f82643194f90386f564c1bedca1068815542e89e41304d"
+    },
+    {
+      "path": ".work/JIRA-KNOWLEDGE-20261005/reviews/python-retrieval-benchmark-20261215.py",
+      "sha256": "fdb2f24b8bfbb2208f19da24ee6c2f7016e53b2bf97228e83d82be5f2d00946e"
+    }
+  ]
+}

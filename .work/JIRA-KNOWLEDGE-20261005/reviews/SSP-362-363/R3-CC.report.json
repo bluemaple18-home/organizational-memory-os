@@ -1,0 +1,86 @@
+{
+  "candidate_sha256": "a06437b1719631e39b6f0fd0204c3d2b0c44b176d4a143c3617a93686d43c4f0",
+  "local_verdict": "GO",
+  "release_verdict": "NO_GO",
+  "finding_resolution": {
+    "B_only_context_field_leak": "RESOLVED。knowledge_retrieval.py:176-177 的 public_id 改以 status 判定，B-only 不再輸出『<proposal_id> v<revision>』。舊碼 `if \"B\" in conflict[\"sides\"]` 在 side==\"B\" 迭代時必然走 f-string 分支，確為 B-only 專屬缺口；test_knowledge_retrieval.py:123-125 的 assertNotIn(draft, context) 與 assertNotIn(\" v3\", context) 能重現該缺口。",
+    "masking_at_source_projection": "RESOLVED。遮蔽移至 knowledge_read.py:87-88，proposal_id/revision/recorded_by 僅在 both_visible 時才寫入 projection，取代原先在匯出端 pop 欄位的做法；knowledge_retrieval.py:207-215 已不再有補救式 pop。獨立佐證：company_store.py:389 的 _validate_conflict_sides 強制每側只含 {title, body, conditions, source_refs}，故 projection[\"sides\"] 結構上不可能挾帶提案識別；company_store.py:1185-1186 的 resolution/reason/resolved_revision 也未被投影。",
+    "internal_recheck_contract": "RESOLVED 且為必要配套。conflicts_current 改收 read_state=(identities, visible_sides)（knowledge_read.py:94-99）。若只做遮蔽而不改此契約，舊版 `row[\"proposal_id\"]` 會在單側情形拋出未被 StoreRejected 包覆的 KeyError；單側測試會攔下半套修復。",
+    "single_and_both_side_regression": "RESOLVED。單側（test:108-126）斷言 status、responsible_owner、三個識別欄位缺席、context 與整份 JSON 皆無 draft；雙側（test:127-128、70-82）斷言 ID 仍正常呈現，防過度遮蔽回歸。conflict_owner 在單側不被呼叫（knowledge_read.py:74），match_decider 於 conflicts 寫入前取用 groups（knowledge_retrieval.py:140 vs 154-161），兩者均未回歸。"
+  },
+  "remaining_findings": [
+    {
+      "id": "R3-1",
+      "severity": "NON_BLOCKING",
+      "trigger": "文字層遮蔽改以 conflict[\"status\"] == \"PARTIAL_VISIBILITY\" 推導，與 JSON 層的 both_visible 成為同一授權決定的兩個事實來源。日後若新增任何非 PARTIAL 的部分可見狀態，f-string 會取用不存在的 proposal_id。",
+      "location": "product/company-knowledge/python/knowledge_retrieval.py:176-177（對應 knowledge_read.py:79-88）",
+      "minimal_fix": "改以識別欄位本身判定，如 `public_id = \"可讀側\" if \"proposal_id\" not in conflict else f\"{conflict['proposal_id']} v{conflict['revision']}\"`；或由 read_conflicts 在 projection 內附明確 visibility 旗標供 JSON 與文字兩個 renderer 共用。",
+      "acceptance": "注入一個 sides 僅含單側但 status 非 PARTIAL_VISIBILITY 的 projection，context 仍輸出「可讀側」，且不得逸出 KeyError（須為 RetrievalRejected 或正常遮蔽）。"
+    },
+    {
+      "id": "R3-2",
+      "severity": "NON_BLOCKING",
+      "trigger": "衝突正文定位檢查缺少正文段落所具備的 stop > end 邊界守衛；越界切片會讀到相鄰知識區塊。目前不可達，因 context_budget.py:82 產出的 span 為精確的 start+len(content)。",
+      "location": "product/company-knowledge/python/knowledge_retrieval.py:213（對照同檔 205 行）",
+      "minimal_fix": "`if base + stop > end or pack.content[base + start:base + stop] != evidence.pop(\"body\"):` 一併拒絕。",
+      "acceptance": "以 span 短於 snippet 的 stub pack 餵入，須拋 RetrievalRejected(\"衝突正文定位不一致\") 而非通過比對。"
+    },
+    {
+      "id": "R3-3",
+      "severity": "NON_BLOCKING",
+      "trigger": "新 read_state 契約的失敗路徑無專屬回歸：(a) 單側讀取途中該唯一可見側被撤權；(b) 零可見側（knowledge_read.py:68-69 的 continue 分支，使 visible_sides 為空但 identities 非空）。",
+      "location": "product/company-knowledge/python/test_knowledge_retrieval.py:104-134",
+      "minimal_fix": "補兩測：(a) readable_conflict 首呼 True 後轉 False，單側 → 失敗關閉；(b) readable_conflict=lambda *_: False → conflicts == []、context 無「待裁決佐證」，且 conflict_read_state 仍參與重核。",
+      "acceptance": "兩測通過，且將 visible_sides 自 conflicts_current 的 all(...) 條件移除後 (a) 必須失敗。"
+    },
+    {
+      "id": "R3-4",
+      "severity": "NON_BLOCKING",
+      "trigger": "hidden_owner 以 self.fail() 實作，但該 callback 被 knowledge_read.py:75-76 的 except Exception 攔截並轉為 StoreRejected(\"主責指派無法核對\")。違規仍會被偵測（例外向外傳播使測試出錯），但失敗訊息錯置成因。",
+      "location": "product/company-knowledge/python/test_knowledge_retrieval.py:111-112",
+      "minimal_fix": "改為 `calls = []` / `def hidden_owner(_id): calls.append(_id); return \"x\"`，事後 assertEqual([], calls)。",
+      "acceptance": "反轉 knowledge_read.py:74 的 both_visible 守衛後，失敗訊息須指名主責 callback 被呼叫。"
+    },
+    {
+      "id": "R3-5",
+      "severity": "NON_BLOCKING_PRE_EXISTING",
+      "trigger": "非本 diff 引入，但影響本輪沿用的「對外錯誤統一拒絕」結論：_load 僅驗頂層結構，而 pending_conflict_revisions 以 row.get(\"review_context\", {}).get(\"conflict\") 取值、proposal_conflict 以 event.get(\"action\") 走訪 history，皆無 isinstance 守衛。受損紀錄中 review_context 為字串或 history 含非 dict 元素時會拋原生 AttributeError，而 read_conflicts 的呼叫端只包覆 StoreRejected，錯誤型別會原樣外洩。",
+      "location": "product/company-knowledge/python/company_store.py:1167-1171、1182",
+      "minimal_fix": "兩處加 isinstance 守衛並改拋 StoreRejected；或在 _with_data 將非預期例外統一轉為 StoreRejected。",
+      "acceptance": "以 review_context 設為 \"x\" 的 fixture 檢索，須得 StoreRejected／RetrievalRejected，不得逸出 AttributeError。"
+    }
+  ],
+  "coverage": {
+    "independently_read": [
+      "reviews/SSP-362-363/R3-CC/review-request.md",
+      "reviews/SSP-362-363/R3-CC/review-bundle.md（修復 diff、行號節錄、主線測試輸出）",
+      "reviews/SSP-362-363/R3-CC/candidate-files.json",
+      "source/product/company-knowledge/python/knowledge_read.py（全檔，與 diff 及行號節錄逐行相符）",
+      "source/product/company-knowledge/python/knowledge_retrieval.py（全檔，同上）",
+      "source/product/company-knowledge/python/company_store.py（全檔，用於驗證衝突側 schema、deepcopy 隔離、proposal_conflict 回傳形狀）",
+      "source/product/company-knowledge/python/context_budget.py（全檔，用於驗證 content_spans 精確性）"
+    ],
+    "verified_invariants": [
+      "projection 的 proposal_id/revision/recorded_by 存在 ⟺ both_visible（knowledge_read.py:72/87），與文字層 status 判定一致，雙側表現無回歸",
+      "側證據 schema 固定為 title/body/conditions/source_refs，結構上不含提案識別；resolution/reason/resolved_revision 未投影，裁決進度不經單側外洩",
+      "conflict_read_state 於匯出鍵過濾（knowledge_retrieval.py:217）、match_decider 快照（:140）、candidates／omitted（:225-228）三處皆不可達",
+      "_with_data 回傳 copy.deepcopy，proposal_conflict 不與 store 狀態共享可變物件；evidence.pop(\"body\") 僅作用於 deepcopy，refs 計算（:187-189）不受污染",
+      "context 區塊尾的來源行僅含可見側 source_refs，且位於 content_spans 之外，不影響定位比對",
+      "conflicts_current 只重核「原本可見」的側，不反向探測隱藏側；零可見側衝突不計入 result，不構成存在性計數洩漏"
+    ],
+    "not_re_examined_this_round": [
+      "knowledge_matching.py、knowledge_query.py、test_knowledge_matching.py、test_retrieval_http_consistency.py、python-retrieval-benchmark-20261215.py（依指示沿用前輪已核結論）",
+      "test_knowledge_retrieval.py 僅讀 bundle 內 66-157 行節錄，未讀全檔；其餘 160 餘測的內容與斷言未核"
+    ]
+  },
+  "zoom_out": "本輪修復方向正確：遮蔽從「匯出端 pop 欄位」上移到「來源投影不產生欄位」，並以 read_state 讓內部重核不再寄生於對外投影，這同時消除了洩漏面與一條半套修復的隱性耦合。但這已是同一類缺陷的第三輪——欄位列舉式遮蔽的根因未除：文字 renderer 仍以 status 字串二次推導授權決定（R3-1），而測試仍逐欄位斷言。建議在合併前後補一條通用性質檢查：只要任一側不可見，整份 response JSON 與 context 文字都不得出現該提案的任何識別字串，並對 JSON 與文字兩個 renderer 同時套用；這比列舉 (proposal_id, revision, recorded_by) 更能攔截下一次新增欄位。另提醒 answer_model_tokens 在 utf8_bytes 模式恆為 None（context_budget.py:88），屬既有行為但對呼叫端是易誤用的介面。",
+  "limitations": [
+    "未親跑任何測試。依指示禁止命令與寫入，本輪完全為靜態閱讀；bundle 宣稱的「166 tests OK / 23.534s」與「修復前可重現」屬主線自述，我未獨立重跑或重現。",
+    "候選 sha256 a06437b1… 與 candidate-files.json 內 10 份檔案雜湊皆未經計算驗證（無法執行命令），僅確認我所讀的 knowledge_read.py 與 knowledge_retrieval.py 內容與 diff、行號節錄完全一致。",
+    "10 檔中僅獨立閱讀 4 檔全文；匹配、查詢、HTTP 一致性與 benchmark 依指示沿用前輪結論，未重核。test_knowledge_retrieval.py 僅見節錄。",
+    "Haystack 3.5.0 於 pyproject 與 uv.lock 雙鎖定一事由主線核實，我未讀這兩份檔案，無法佐證。",
+    "正式公司環境完全未驗：真實 Jira／ACL 來源、真實 Host 可讀與主責回呼、實際身分與權限映射、併發與鎖競爭、磁碟持久化與規模化行為、重啟後狀態，皆僅由合成 fixture（SYNTH-900 系列）覆蓋；本批來源已排除憑證、客戶資料與正式業務正文，故無法對真實資料形狀做任何保證。",
+    "release_verdict 依請求固定為 NO_GO；local_verdict GO 僅表示本輪四項指定發現在同版程式碼上確已修復且無單／雙側回歸，不代表具備正式環境放行條件。",
+    "未讀其他審查回件、父目錄或任何外部資源，故無法交叉比對另一位 Reviewer 的本輪結論。"
+  ]
+}

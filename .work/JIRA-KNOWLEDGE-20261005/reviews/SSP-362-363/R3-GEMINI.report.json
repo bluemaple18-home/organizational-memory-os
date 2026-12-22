@@ -1,0 +1,41 @@
+{
+  "candidate_sha256": "a06437b1719631e39b6f0fd0204c3d2b0c44b176d4a143c3617a93686d43c4f0",
+  "local_verdict": "GO",
+  "release_verdict": "NO_GO",
+  "finding_resolution": [
+    {
+      "id": "R2-B-ONLY-CONTEXT-LEAK",
+      "status": "RESOLVED",
+      "evidence": "knowledge_retrieval.py:176-177 改以 conflict['status'] == 'PARTIAL_VISIBILITY' 決定 public_id，A-only 與 B-only 皆固定輸出「可讀側」，僅雙側可見時才輸出 proposal_id 與 revision；test_knowledge_retrieval.py:108-128 已涵蓋 A-only、B-only 不含 draft ID 與 ' v3'，以及雙側包含 f'{draft} v3'。"
+    },
+    {
+      "id": "R2-SOURCE-PROJECTION-MASKING-AND-RECHECK-CONTRACT",
+      "status": "RESOLVED",
+      "evidence": "knowledge_read.py:61-99 將內部重核狀態 (identities, visible_sides) 與對外投影 projection 分離，單側投影自源頭即不寫入 proposal_id、revision、recorded_by 且 responsible_owner 為 None、status 為 PARTIAL_VISIBILITY；conflicts_current 改收 read_state 並以 visible_sides 重核已揭示側權限；knowledge_retrieval.py:62-66、157-161、209-219 已同步更新且匯出時排除 conflict_read_state，並移除原出口端 pop 補洞。"
+    }
+  ],
+  "remaining_findings": [],
+  "coverage": {
+    "reviewed_files": [
+      "review-bundle.md",
+      "candidate-files.json",
+      "source/product/company-knowledge/python/knowledge_read.py",
+      "source/product/company-knowledge/python/knowledge_retrieval.py",
+      "source/product/company-knowledge/python/knowledge_query.py",
+      "source/product/company-knowledge/python/test_knowledge_retrieval.py",
+      "source/product/company-knowledge/python/test_retrieval_http_consistency.py"
+    ],
+    "verified_areas": [
+      "A-only 與 B-only 單側在來源投影、JSON response 與 context 文字中的欄位遮蔽一致性",
+      "雙側可見時的狀態、主責、提案 ID／版本呈現與正文定位",
+      "read_conflicts 與 conflicts_current 的內部重核契約（read_state 分離、組包前中後重核、fail-closed 例外處理與無外洩至 matcher／response）",
+      "本次 diff 涉及之呼叫點簽名一致性與單側／雙側回歸測試覆蓋"
+    ]
+  },
+  "zoom_out": "將重核所需識別資訊（identities, visible_sides）與對外投影（projection）在讀取層直接解耦，避免了下游遺漏遮蔽的風險，整體單側隱私邊界與 fail-closed 設計一致。非阻塞可選補強：(1) test_single_side_hides_owner_progress_and_callback_errors_fail_closed 直接檢查 read_conflicts 回傳值時可一併斷言 revision 與 recorded_by 不存在；(2) test_revocation_during_conflict_pack_refuses_all_content 可補一組單側（PARTIAL_VISIBILITY）讀中撤權案例，直接覆蓋 visible_sides 於單側情境的重核路徑。",
+  "limitations": [
+    "依本輪審查規範禁止執行命令，未親跑測試；全量 166 項測試通過係採信 review-bundle.md 所載主線本機實測結果，未獨立重跑確認。",
+    "尚未於正式公司環境驗證（包含正式 Host 認證、實際權限與主責回呼實作、正式資料與服務整合），因此 release_verdict 維持 NO_GO。",
+    "本次僅對變更檔案與直接相依檔案做靜態交叉核對，其餘未改動檔案沿用先前審查結論。"
+  ]
+}
