@@ -68,11 +68,16 @@ def read_conflicts(store, *, scope, supersedes, readable_conflict, conflict_owne
             continue
         row = store.proposal_conflict(scope=scope, id=identity["id"], expected_revision=identity["revision"])
         conflict = row["conflict"]
-        owner = conflict_owner(row["id"]) if conflict_owner is not None else None
+        both_visible = set(sides) == {"A", "B"}
+        try:
+            owner = conflict_owner(row["id"]) if both_visible and conflict_owner is not None else None
+        except Exception:
+            raise StoreRejected("主責指派無法核對") from None
         if owner is not None and (not isinstance(owner, str) or not owner.strip()):
             raise StoreRejected("主責指派無法核對")
         result.append({"proposal_id": row["id"], "revision": row["revision"],
-                       "status": "AWAITING_APPROVAL" if "resolution" in conflict else "AWAITING_DECISION",
+                       "status": ("AWAITING_APPROVAL" if "resolution" in conflict else "AWAITING_DECISION")
+                                 if both_visible else "PARTIAL_VISIBILITY",
                        "approval_state": "UNREVIEWED_CONFLICT_EVIDENCE",
                        "responsible_owner": owner, "recorded_by": row["recorded_by"],
                        "basis": "RECORDED_PROPOSAL_EVIDENCE",

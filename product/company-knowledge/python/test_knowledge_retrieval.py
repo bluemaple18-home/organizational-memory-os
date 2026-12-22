@@ -90,14 +90,35 @@ class KnowledgeRetrievalTest(unittest.TestCase):
     def test_hidden_opposition_and_unrelated_drafts_never_leak(self):
         old, draft = self.conflict()
         self.propose("預算規則", "同標題無關秘密", "SYNTH-902", approved=False)
-        result = self.retrieve("SYNTH-900", readable_conflict=lambda _id, side: side == "A")
+        result = self.retrieve("SYNTH-900", readable_conflict=lambda _id, side: side == "A",
+                               conflict_owner=lambda _id: "不可見主責")
         serialized = json.dumps(result, ensure_ascii=False)
-        for hidden in (draft, "下個整點載入", "新流程", "SYNTH-901", "同標題無關秘密", "開單者"):
+        for hidden in (draft, "下個整點載入", "新流程", "SYNTH-901", "同標題無關秘密", "開單者", "不可見主責", "AWAITING_APPROVAL"):
             self.assertNotIn(hidden, serialized)
         self.assertIsNone(result["results"][0]["conflicts"][0]["responsible_owner"])
         no_hook = self.retrieve("SYNTH-900")
         self.assertEqual("NOT_PROVIDED", no_hook["results"][0]["conflict_visibility"])
         self.assertNotIn("下個整點載入", json.dumps(no_hook, ensure_ascii=False))
+
+    def test_single_side_hides_owner_progress_and_callback_errors_fail_closed(self):
+        old, draft = self.conflict()
+        self.store.resolve_proposal_conflict(id=draft, scope="DEMO", expected_revision=2,
+            actor="Owner", operation_id="private-resolve", choice="both", reason="不應洩漏進度")
+        for side in ("A", "B"):
+            result = self.retrieve("SYNTH-900", readable_conflict=lambda _id, value: value == side,
+                                  conflict_owner=lambda _id: self.fail("單側不可查主責"))
+            conflict = result["results"][0]["conflicts"][0]
+            self.assertEqual("PARTIAL_VISIBILITY", conflict["status"])
+            self.assertIsNone(conflict["responsible_owner"])
+            for key in ("proposal_id", "revision", "recorded_by"):
+                self.assertNotIn(key, conflict)
+            self.assertNotIn("AWAITING_APPROVAL", json.dumps(result))
+        def broken(_id):
+            raise RuntimeError("Host內部錯誤不外洩")
+        with self.assertRaises(RetrievalRejected):
+            self.retrieve("SYNTH-900", readable_conflict=lambda *_: True, conflict_owner=broken)
+        with self.assertRaises(RetrievalRejected):
+            self.retrieve("SYNTH-900", readable_conflict=lambda *_: "非布林值")
 
     def test_conflict_resolution_only_changes_current_after_approval_and_restart(self):
         old, draft = self.conflict()
@@ -122,7 +143,7 @@ class KnowledgeRetrievalTest(unittest.TestCase):
             if "待裁決佐證" in content:
                 permitted = False
             return len(content)
-        with self.assertRaises((RetrievalRejected, StoreRejected)):
+        with self.assertRaises(RetrievalRejected):
             self.retrieve("SYNTH-900", readable_conflict=lambda *_: permitted,
                           budget_unit="tokens", count_tokens=counter)
 

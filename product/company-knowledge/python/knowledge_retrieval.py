@@ -60,9 +60,12 @@ def retrieve_readable(store: CompanyStore, *, query: str, scope: str,
             return False
         valid = row["current_state"] == "APPROVED" and row["current_revision"] == group["revision"]
         if valid and "conflict_versions" in group:
-            valid = conflicts_current(store, scope=scope, supersedes=row_id,
-                identities=group["conflict_versions"], conflicts=group["conflicts"],
-                readable_conflict=readable_conflict)
+            try:
+                valid = conflicts_current(store, scope=scope, supersedes=row_id,
+                    identities=group["conflict_versions"], conflicts=group["conflicts"],
+                    readable_conflict=readable_conflict)
+            except StoreRejected:
+                raise RetrievalRejected("衝突版本或可讀判定無法核對") from None
         return valid
     # 原生元件不啟用遙測或內容追蹤；索引僅限當次已授權內容。
     os.environ["HAYSTACK_TELEMETRY_ENABLED"] = "false"
@@ -150,8 +153,11 @@ def retrieve_readable(store: CompanyStore, *, query: str, scope: str,
     for group in eligible:
         group["conflicts"] = []
         if readable_conflict is not None:
-            identities, conflicts = read_conflicts(store, scope=scope, supersedes=group["id"],
-                readable_conflict=readable_conflict, conflict_owner=conflict_owner)
+            try:
+                identities, conflicts = read_conflicts(store, scope=scope, supersedes=group["id"],
+                    readable_conflict=readable_conflict, conflict_owner=conflict_owner)
+            except StoreRejected:
+                raise RetrievalRejected("衝突版本或可讀判定無法核對") from None
             group.update(conflict_versions=identities, conflicts=conflicts)
         # 同一知識版本先合併，避免把分塊偽裝成不同知識 ID。
         pieces = sorted(group["sections"], key=lambda piece: (piece["aspect_id"] or "", piece["start"]))
@@ -201,7 +207,7 @@ def retrieve_readable(store: CompanyStore, *, query: str, scope: str,
             sections[-1].update(context_start=start, context_end=stop)
         conflicts = copy.deepcopy(group["conflicts"])
         for conflict, locations in zip(conflicts, conflict_positions[group["id"]]):
-            if "B" not in conflict["sides"]:
+            if set(conflict["sides"]) != {"A", "B"}:
                 for key in ("proposal_id", "revision", "recorded_by"):
                     conflict.pop(key, None)
             for side, evidence in conflict["sides"].items():
