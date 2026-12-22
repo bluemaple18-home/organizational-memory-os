@@ -1,0 +1,30 @@
+{
+  "candidate_sha256": "80d2287651e34b0d85f3e408d13345de1ea9253379ed0707e9291229f9089e7d",
+  "local_verdict": "PASS",
+  "release_verdict": "HOLD",
+  "remaining_findings": [],
+  "coverage": {
+    "commit": "50e2c6b7709af8fd0f06b1e2ee83edce3f70c6ba",
+    "reviewed_files": [
+      "review-bundle.md",
+      "product/company-knowledge/python/knowledge_evaluation.py",
+      "product/company-knowledge/python/test_knowledge_evaluation.py",
+      "product/company-knowledge/python/knowledge_usage.py",
+      "product/company-knowledge/python/test_knowledge_usage.py",
+      "product/company-knowledge/python/company_store.py",
+      "product/company-knowledge/python/knowledge_read.py",
+      "product/company-knowledge/bin/knowledge_evaluation_demo.py",
+      "product/company-knowledge/bin/knowledge_test_server.py"
+    ],
+    "verified_areas": [
+      "SSP-358 正常 HTTP 查詢受理（/api/query）、回報（/api/usage-report）與清單/引用查詢（/api/usage、/api/usage-references）之身分與範圍隔離、冪等重送不重查正文、批次原子性、樂觀鎖版本核對、精確選段與時間驗證、強制終止重啟恢復。",
+      "SSP-365 評估來源用途核對（can_evaluate_case、authorize、readable_knowledge、readable_aspect、readable_conflict 均 fail-closed）、不轉送保存的 reply context 而改由 read_reviewed/proposal_conflict 精確重建並比對原回覆選段、低排名候選與未核准衝突標記、模型輸出 Schema 與同案例逐字引文核對、未知標記與禁止將同仁回報冒充實測成功。",
+      "二次用途核對期間發生案例修訂或來源/權限變更時，evaluate_usage 先完成二次 authorize 再以 prepare_evaluation 重讀並比對 request_digest，不符即中止並以錯誤收尾、不呼叫舊模型；模型呼叫期間或鎖前發生修訂/改版則保留為非現行歷史評估（current_at_save=False）且不納入 improvement_candidates；中斷後同 attempt_id 重送回傳 replayed=True 不自動重呼模型。"
+    ]
+  },
+  "limitations": [
+    "本次為嚴格唯讀靜態審查，未實際執行單元測試或啟動本機 HTTP 服務（主線實跑 182 tests PASS 係依 review-request.md 與 review-bundle.md 記載）。",
+    "僅檢視授權清單內之 9 個複本檔案，未讀取清單外相依模組（例如 knowledge_retrieval.py、knowledge_query.py、codex_client.py、synthetic_model.py、test_service_recovery.py 與 holdout JSON 檔案）。",
+    "審查邊界限於本機合成資料與示範服務契約，排除正式憑證、客戶資料、正式業務正文、正式權限認證（authority_attested=False）與真實外部模型呼叫，故 release_verdict 維持 HOLD。"
+  ]
+}

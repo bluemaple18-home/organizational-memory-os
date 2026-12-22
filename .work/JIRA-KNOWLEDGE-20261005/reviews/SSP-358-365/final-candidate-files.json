@@ -1,0 +1,38 @@
+{
+  "commit": "50e2c6b7709af8fd0f06b1e2ee83edce3f70c6ba",
+  "candidate_sha256": "80d2287651e34b0d85f3e408d13345de1ea9253379ed0707e9291229f9089e7d",
+  "files": [
+    {
+      "path": "product/company-knowledge/python/knowledge_evaluation.py",
+      "sha256": "2dc91d984b280ff673fadeea19efc1366438a91b2abf33ece03d1860723bb60a"
+    },
+    {
+      "path": "product/company-knowledge/python/test_knowledge_evaluation.py",
+      "sha256": "02de554e52ce545c0ac169487e04f21f0a9847dd760b688922dcb4593b56ecc8"
+    },
+    {
+      "path": "product/company-knowledge/python/knowledge_usage.py",
+      "sha256": "5ee3554b56579ae414140217e9ea5c62aa3ce0576d34d135876ccd8de12eef83"
+    },
+    {
+      "path": "product/company-knowledge/python/test_knowledge_usage.py",
+      "sha256": "fcb5269a628ec19042224b8b12f15a98912d1f730c1fb542a8f44785baab0ebd"
+    },
+    {
+      "path": "product/company-knowledge/python/company_store.py",
+      "sha256": "16f369d963ad2bedfb999ee015eb67f928a4420a587e18ac8ba922d75b6e9896"
+    },
+    {
+      "path": "product/company-knowledge/python/knowledge_read.py",
+      "sha256": "0e1d64af29ca54604e0e60023f00953062dfff236eb17a7114717366df8ecfd9"
+    },
+    {
+      "path": "product/company-knowledge/bin/knowledge_evaluation_demo.py",
+      "sha256": "e4b8b450ffd7ba6e4b2575badfdf14552b4d7c8de2b1489b3fc353a1ad9b26fa"
+    },
+    {
+      "path": "product/company-knowledge/bin/knowledge_test_server.py",
+      "sha256": "5085c36090cc748e7b17338376de52692db969b1373346de53ea65a6e1d652cd"
+    }
+  ]
+}

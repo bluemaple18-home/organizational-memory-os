@@ -1,0 +1,42 @@
+{
+  "CC": {
+    "model": "claude-opus-5",
+    "candidate_sha256": "80d2287651e34b0d85f3e408d13345de1ea9253379ed0707e9291229f9089e7d",
+    "commit": "50e2c6b7709af8fd0f06b1e2ee83edce3f70c6ba",
+    "trace_sha256": "c6fcfda7d059dfa97f9832bac191eb13763d7431a657559f84006c948837cc27",
+    "bundle_sha256": "8bf847fcaed00f863840fae092ac83b3c5a235c1f5a8fd72cae4389068b91fb9",
+    "manifest_sha256": "349d35272993889ae2024fd4b76452b01585080d6822b29ba79ca75e1e6a7dff",
+    "tool_counts": {},
+    "read_paths": [],
+    "denied_read_count": 0,
+    "local_verdict": "GO",
+    "release_verdict": "NO_GO",
+    "inline_request_sha256": "04ff68fe51f6a900429b23f9ab8d6d2785018549b30ab2347376f3f866539fc0"
+  },
+  "GEMINI": {
+    "model": "gemini-4-neon-medium",
+    "candidate_sha256": "80d2287651e34b0d85f3e408d13345de1ea9253379ed0707e9291229f9089e7d",
+    "commit": "50e2c6b7709af8fd0f06b1e2ee83edce3f70c6ba",
+    "trace_sha256": "7a0b43fbdaf38659ae777c544c838fc2c79de9f60e13ea0a9d54ccc5ea8a318a",
+    "bundle_sha256": "cae52e15d879c284efc92a0459302d7c3268626ec91b46f0c90bba5b5f50ff4e",
+    "manifest_sha256": "349d35272993889ae2024fd4b76452b01585080d6822b29ba79ca75e1e6a7dff",
+    "tool_counts": {
+      "read_file": 11
+    },
+    "read_paths": [
+      "review-bundle.md",
+      "review-request.md",
+      "source/product/company-knowledge/bin/knowledge_evaluation_demo.py",
+      "source/product/company-knowledge/bin/knowledge_test_server.py",
+      "source/product/company-knowledge/python/company_store.py",
+      "source/product/company-knowledge/python/knowledge_evaluation.py",
+      "source/product/company-knowledge/python/knowledge_read.py",
+      "source/product/company-knowledge/python/knowledge_usage.py",
+      "source/product/company-knowledge/python/test_knowledge_evaluation.py",
+      "source/product/company-knowledge/python/test_knowledge_usage.py"
+    ],
+    "denied_read_count": 0,
+    "local_verdict": "PASS",
+    "release_verdict": "HOLD"
+  }
+}

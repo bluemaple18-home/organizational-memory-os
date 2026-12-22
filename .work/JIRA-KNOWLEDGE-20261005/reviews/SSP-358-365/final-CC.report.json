@@ -1,0 +1,81 @@
+{
+  "candidate_sha256": "80d2287651e34b0d85f3e408d13345de1ea9253379ed0707e9291229f9089e7d",
+  "local_verdict": "GO",
+  "release_verdict": "NO_GO",
+  "blocking": "none",
+  "assessment": "主修正成立：evaluate_usage 先做最後一輪 authorize(261-262)，再以 prepare_evaluation 重讀案例與來源並逐字比對 request_digest(263-265)，不符即不呼叫 client.complete，並經 finish_usage_evaluation 以 error 落檔（319），current_at_save=False。begin_evaluation(184-196) 的重送比對（長度／request_digest／model／(query_id,revision,digest) 集合）與輸入已修訂檢查一致；finish_evaluation(216-220) 在同一把 Store 鎖內重核 source_versions，關閉核對後再發版的窗口。report_usage 每次回報必遞增 revision，故案例修訂必然改變 request_digest，重讀比對有效。未見現行權限或案例可見性的明確回歸。",
+  "remaining_findings": [
+    {
+      "location": "knowledge_evaluation.py:263-266",
+      "trigger": "重讀通過後、client.complete 之前仍有殘餘 TOCTOU：此窗口內抵達的回報修訂會使送出的 prepared[\"request\"] 為舊資料（模型看到舊版），僅靠 finish_evaluation:225 的 current_at_save=False 事後標記，不阻擋送出。",
+      "minimal_fix": "若要求「不送舊資料」為硬保證，需將重讀與送出條件綁進同一鎖／版本票據（例如 begin 時取 revision token，complete 前後各比對一次並在不符時丟棄回件不保存 result）；否則於卡片明示語意為「事後標記非現行」而非「保證不送出」。",
+      "severity": "non-blocking（與既有測試 102 的設計語意一致）"
+    },
+    {
+      "location": "knowledge_evaluation.py:264",
+      "trigger": "重讀只比對 fresh[\"request_digest\"]，未比對 fresh[\"inputs\"] 的每案 digest/revision。case_snapshot(58) 覆蓋 request/reply/latest/history，較 request 的 cases 欄位為廣；若有不經 report_usage、不動 revision 而改到 request/reply/history 的路徑，重讀會漏判，而 begin 已記錄的 input_digest 與實際送出內容將不一致。",
+      "minimal_fix": "在 264 同時比對 sorted((i[\"query_id\"],i[\"revision\"],i[\"digest\"]) for i in fresh[\"inputs\"]) == 對應 prepared[\"inputs\"]，不符即丟 EvaluationRejected。"
+    },
+    {
+      "location": "knowledge_evaluation.py:69-70 與 303-307",
+      "trigger": "readable_conflict 預設 None 僅在非 None 時檢查 callable。若 prepare_evaluation(72-157，未提供) 在 readable_conflict 為 None 時仍把 proposal 側別納入 catalog／sources，則衝突側內容會在無任何可讀性核准下進入送出的 request；事後 305 才以 allowed(None, ...) 觸發 TypeError，屬送出後才失敗。",
+      "minimal_fix": "於 prepare_evaluation 驗證段加硬斷言：readable_conflict is None 時 catalog 不得含 proposal 項（或直接要求凡 scope 可能含衝突來源即強制傳入 readable_conflict），使缺接點在送模型前就被拒。",
+      "severity": "待確認（依賴未提供的 72-157）"
+    },
+    {
+      "location": "knowledge_evaluation.py:217-220 對應 320-326",
+      "trigger": "finish_evaluation 的最後核對只在 data[\"records\"] 以 id 查找並比對 (scope,revision,state)。proposal 來源（325-326）若不在 data[\"records\"] 集合中，則 source[\"id\"] in records 恆為 False → source_current 一律 False：含衝突來源的評估永遠被標為非現行（雜訊），且 307 的 proposal_conflict 檢查發生在另一次鎖內，未在保存鎖內重核，殘留發版窗口。",
+      "minimal_fix": "finish_evaluation 依來源種類分流查找（knowledge→records、proposal→提案集合），或在 source_versions 項目加 kind 欄位並各自比對 revision/state。"
+    },
+    {
+      "location": "company_store.py:86-94",
+      "trigger": "usage_evaluation_case 以 query_id+scope 直接回傳整列 rows[0]（含 reply.context 保存正文、history、evaluations），且無 can_evaluate_case 類接點、未見防禦性 deepcopy；與 usage()(79-84) 明示「不返回已保存的檢索正文」不一致。若任何 Host 路由把它接到外部請求，即為正文與歷史外洩。",
+      "minimal_fix": "介面加上必填的案例用途回呼並回傳 copy.deepcopy 後、移除 reply.context 的投影；或在 docstring 之外以斷言限制呼叫端（僅 knowledge_evaluation／測試）。",
+      "severity": "non-blocking（本版未見外部路由證據，見限制）"
+    },
+    {
+      "location": "knowledge_evaluation.py:61-68",
+      "trigger": "scope 未納入入口驗證，卻直接下傳至 proposal_conflict(307)／read_reviewed(310)／source_versions(323)；非字串或空值要到下游才失敗，錯誤歸因為 EVALUATION_INPUT_OR_MODEL_FAILED。",
+      "minimal_fix": "在 64-68 的驗證式加入 scope 的字串／長度檢查並以 EvaluationRejected 明示。"
+    },
+    {
+      "location": "knowledge_evaluation.py:212-213 與測試 150",
+      "trigger": "授權期間被修訂而落下的失敗評估，同一 attempt_id 無法續用（已 finished → 「評估收件不存在或已完成」），必須換新 attempt_id 才能重評；呼叫端若把 attempt_id 當冪等鍵重試，會得到 StoreRejected 而非重新評估。",
+      "minimal_fix": "回報 API 合約文件化此語意（失敗為終態、重評需新 attempt_id），或於回件加上 retryable/next_attempt 提示欄位。"
+    }
+  ],
+  "coverage": {
+    "reviewed": [
+      "knowledge_evaluation.py:52-58（digest/case_snapshot 鍵集）",
+      "knowledge_evaluation.py:61-70、158-175（入口驗證、cases/inputs/catalog 組裝、request_digest、64KB 批次上限）",
+      "knowledge_evaluation.py:178-205（begin：attempt_id 驗證、重送同一性比對、輸入已修訂拒絕、事件寫回原案例）",
+      "knowledge_evaluation.py:208-226（finish：未完成前提、results 完整性、鎖內來源重核、current_at_save 計算）",
+      "knowledge_evaluation.py:248-326（授權→收件→二次授權→重讀→單次呼叫→逐字引文核對→案例／來源用途再核→失敗落檔）",
+      "company_store.py:58-104（accept_query 重送不再檢索、report_usage 原子保存、評估三接點的鎖與原子性）",
+      "knowledge_usage.py:68-78、88-111（查詢回執同一身分重送、檢索回覆結構驗證）",
+      "knowledge_usage.py:218-252（回報冪等鍵比對、整批先驗後存、revision 遞增與 history/receipt 留存）",
+      "test_knowledge_evaluation.py:102-192（模型期間修訂、授權期間修訂不送出且可續作、重啟後重送、政策變更無來源結果）"
+    ],
+    "contract_checks": [
+      "同一身分重送原查詢得原回執（find_query:69-78 + accept_query:89-91；測試 159-166 覆蓋）",
+      "報告可由 VERIFYING 修訂為 SOLVED 並以最新覆蓋（report_revision_semantics=LATEST_REPLACES_EARLIER_OUTCOME；測試 129-153）",
+      "受評版本精確性（280-281 型別與值比對 case.revision == source.revision）",
+      "模型核前用途（251-252 初核、261-262 末核、299-301 案例用途、305-306 衝突側別）",
+      "回件來源引用與歷史（282-290 ref 白名單＋逐字 find＋start/end/source_digest；291-296 以 Store 值覆寫 outcome/implementation_result 並補 unknowns）"
+    ],
+    "not_covered": [
+      "prepare_evaluation 第 72-157 行（catalog 建立、readable_* 實際呼叫點、conflict 納入條件、source_refs 邊界）",
+      "evaluate_usage 第 327 行之後（成功路徑實際傳入 finish 的 source_current/source_versions 與 improvement_candidates 組裝）",
+      "allowed()、read_reviewed()、_with_data()、_cases()、_report_case()、SCHEMA/INSTRUCTIONS 本文",
+      "HTTP 路由層與身分／範圍映射、recovery.ServiceRecoveryTest 實作"
+    ]
+  },
+  "limitations": [
+    "依指示未取用任何工具：未讀取倉庫、未執行測試、未核對 commit 50e2c6b7709af8fd0f06b1e2ee83edce3f70c6ba 或候選雜湊 80d2287651e34b0d85f3e408d13345de1ea9253379ed0707e9291229f9089e7d 與內文的對應關係；結論僅就所附行段成立。",
+    "所述本機結果（定向 HTTP 1.222s、全套 182 tests PASS／30.356s、CLI 8+3 題 model calls 0、舊版重現 calls 預期 0 實際 1）為內文自陳，本審查未獨立重跑驗證。",
+    "多處判斷依賴未提供的程式段（尤見 coverage.not_covered）；涉及 readable_conflict 預設 None 與成功路徑 source_current 傳參的兩項發現屬待確認。",
+    "環境未知：未能確認 _with_data 的鎖是否為跨行程檔案鎖、是否可重入、以及 HTTP 服務的並行模型（多執行緒／多行程）；因此「同一把 Store 鎖」的原子性與第 216 行註解的保證無法靜態證實，殘餘 TOCTOU 窗口的實際寬度亦無法量測。",
+    "未評估 Python 版本、jsonschema(Draft202012Validator) 版本、時鐘／時區與檔案系統 fsync 行為對重啟續作與 isoformat 時戳的影響。",
+    "release_verdict 依指示固定為 NO_GO，非本次靜態審查推導的獨立結論。"
+  ]
+}
