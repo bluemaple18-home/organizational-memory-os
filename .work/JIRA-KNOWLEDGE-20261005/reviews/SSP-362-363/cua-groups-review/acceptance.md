@@ -17,3 +17,7 @@ Owner 本輪明示同意四份候選送官方 Claude Code＋Gemini，問題修�
 本批正式CUA登入／權限組協定、正式員工帳號及公司環境接線留後續工程師確認。公司Host現在必須明示注入authority；缺接點在bind與資料建立前exit2，原工作台與私有Store保留。回退時停止新增Host入口，切回已發布前版程式，原資料及回執保留。
 
 前次外送拒絕已由Owner本輪針對固定四檔的具體同意解除。資料只含通用程式與假身分／假來源，排除憑證、真帳號、客戶及正式業務正文。審查原件留原工作樹，Git收精簡報告、候選、原件指紋、驗收與回退測試。
+
+## 關單回讀
+
+SSP-362／363均已透過Test Pass轉完成，statusCategory及resolution皆為完成，獨立getJiraIssue回讀相符。關單留言39418／39419。MNG-523保留原標題，只將尾端完成數更新5/26，已回讀。公司分支codex/company-knowledge已推送並核55176c905781f0a92610dddca22972e71adda5ff。正式CUA接線仍按Owner定案待工程師確認。

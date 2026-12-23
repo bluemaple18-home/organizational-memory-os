@@ -101,5 +101,24 @@
     "scope": "僅362／363公司交付內容"
   },
   "rollback": "PASS_OLD_STORE_READ_IDENTICAL_BYTES",
-  "jira": "READY_TO_CLOSE"
+  "jira": {
+    "SSP-362": {
+      "status": "完成",
+      "resolution": "完成",
+      "comment_id": "39418"
+    },
+    "SSP-363": {
+      "status": "完成",
+      "resolution": "完成",
+      "comment_id": "39419"
+    },
+    "parent": "MNG-523",
+    "progress": "5/26",
+    "readback_verified": true
+  },
+  "published": {
+    "branch": "codex/company-knowledge",
+    "tested_delivery_commit": "55176c905781f0a92610dddca22972e71adda5ff",
+    "remote_sha_verified": true
+  }
 }
