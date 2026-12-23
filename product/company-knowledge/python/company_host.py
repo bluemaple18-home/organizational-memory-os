@@ -1,0 +1,234 @@
+"""公司 HTTP Host 的 Jira OAuth 身分與來源可讀接點。"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from company_store import StoreRejected
+from jira_queue import CLOUD_ID, SITE
+from knowledge_read import read_reviewed, read_usage_references
+from knowledge_retrieval import retrieve_readable
+
+API = f"https://api.atlassian.com/ex/jira/{CLOUD_ID}/rest/api/3"
+RESOURCES = "https://api.atlassian.com/oauth/token/accessible-resources"
+SOURCE = re.compile(r"([A-Z][A-Z0-9_]*-[1-9][0-9]*)(?:#(/.*))?\Z")
+FIELD = re.compile(r"/fields/(?:summary|description)(?:/.*)?\Z")
+COMMENT = re.compile(r"/comments/([1-9][0-9]*)/body(?:/.*)?\Z")
+
+
+class HostRejected(Exception):
+    """對外只傳固定狀態，保留服務故障與查無內容的差異。"""
+
+    def __init__(self, status, code):
+        super().__init__(code)
+        self.status = status
+        self.code = code
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, request, fp, code, message, headers, newurl):
+        return None
+
+
+def jira_get(url, token):
+    """Bearer 僅送固定 Atlassian HTTPS 端點，限制時間及回件大小。"""
+    if not (url == RESOURCES or url.startswith(API + "/")):
+        raise HostRejected(503, "AUTHORITY_UNAVAILABLE")
+    request = Request(url, headers={"Authorization": "Bearer " + token, "Accept": "application/json"})
+    try:
+        with build_opener(_NoRedirect).open(request, timeout=3) as response:
+            data = response.read(1024 * 1024 + 1)
+            if len(data) > 1024 * 1024:
+                raise HostRejected(503, "AUTHORITY_UNAVAILABLE")
+            return response.status, json.loads(data)
+    except HTTPError as error:
+        if error.code in (401, 403, 404):
+            return error.code, None
+        raise HostRejected(503, "AUTHORITY_UNAVAILABLE") from None
+    except (URLError, OSError, ValueError, RecursionError):
+        raise HostRejected(503, "AUTHORITY_UNAVAILABLE") from None
+
+
+@dataclass(frozen=True)
+class Principal:
+    """只由已核對的 OAuth 回件建立，token 排除於文字表示。"""
+
+    account_id: str
+    token: str = field(repr=False)
+    deadline: float = field(default_factory=lambda: time.monotonic() + 20, repr=False, compare=False)
+
+
+class JiraAuthority:
+    """不保存 session／權限快取，身分及來源權限隨請求重新核實。"""
+
+    def __init__(self, transport=jira_get):
+        self.transport = transport
+
+    def authenticate(self, authorization):
+        match = re.fullmatch(r"Bearer ([A-Za-z0-9._~+/-]+=*)", authorization or "")
+        if not match or len(match[1]) > 16384:
+            raise HostRejected(401, "UNAUTHENTICATED")
+        token = match[1]
+        status, resources = self.transport(RESOURCES, token)
+        if status in (401, 403):
+            raise HostRejected(401, "UNAUTHENTICATED")
+        if status != 200 or not isinstance(resources, list):
+            raise HostRejected(503, "AUTHORITY_UNAVAILABLE")
+        site = [row for row in resources if isinstance(row, dict)
+                and row.get("id") == CLOUD_ID and row.get("url") == SITE]
+        if len(site) != 1 or not isinstance(site[0].get("scopes"), list):
+            raise HostRejected(403, "COMPANY_SITE_REQUIRED")
+        if not {"read:jira-work", "read:jira-user"} <= set(site[0]["scopes"]):
+            raise HostRejected(403, "IDENTITY_SCOPE_REQUIRED")
+        status, profile = self.transport(API + "/myself", token)
+        if status in (401, 403):
+            raise HostRejected(401, "UNAUTHENTICATED")
+        if (status != 200 or not isinstance(profile, dict)
+                or not isinstance(profile.get("accountId"), str) or not profile["accountId"].strip()
+                or profile.get("active") is not True or profile.get("accountType") != "atlassian"):
+            raise HostRejected(403, "ACTIVE_EMPLOYEE_REQUIRED")
+        return Principal(profile["accountId"], token)
+
+    def current(self, principal):
+        refreshed = self.authenticate("Bearer " + principal.token)
+        if refreshed.account_id != principal.account_id:
+            raise HostRejected(401, "IDENTITY_CHANGED")
+
+    def readable_sources(self, principal, sources):
+        if not isinstance(sources, list) or not sources or len(sources) > 100:
+            return False
+        for source in sources:
+            if time.monotonic() > principal.deadline:
+                raise HostRejected(503, "AUTHORITY_TIMEOUT")
+            if not isinstance(source, dict) or not isinstance(source.get("ref"), str):
+                return False
+            match = SOURCE.fullmatch(source["ref"])
+            if not match:
+                return False
+            key, pointer = match.groups()
+            if pointer is None:
+                return False
+            if FIELD.fullmatch(pointer):
+                path = f"/issue/{key}?fields=updated"
+            elif comment := COMMENT.fullmatch(pointer):
+                path = f"/issue/{key}/comment/{comment[1]}"
+            else:
+                return False
+            status, payload = self.transport(API + path, principal.token)
+            if status in (401, 403, 404):
+                return False
+            if status != 200 or not isinstance(payload, dict):
+                raise HostRejected(503, "AUTHORITY_UNAVAILABLE")
+            if comment_match := COMMENT.fullmatch(pointer or ""):
+                if str(payload.get("id")) != comment_match[1]:
+                    raise HostRejected(503, "AUTHORITY_UNAVAILABLE")
+            elif payload.get("key") != key or not isinstance(payload.get("id"), str):
+                raise HostRejected(503, "AUTHORITY_UNAVAILABLE")
+        return True
+
+
+class CompanyHost:
+    """既有 Store 原件及檢索回呼的薄接線，呼叫端不提供可讀宣告。"""
+
+    def __init__(self, store, *, scope, tokenizer, authority=None):
+        if not isinstance(scope, str) or not scope.strip():
+            raise ValueError("缺公司知識範圍")
+        self.store = store
+        self.scope = scope
+        self.tokenizer = tokenizer
+        self.authority = authority or JiraAuthority()
+
+    def _callbacks(self, principal, revisions, failures):
+        def sources(refs):
+            try:
+                return self.authority.readable_sources(principal, refs)
+            except HostRejected as error:
+                failures.append(error)
+                raise
+
+        def row(row_id):
+            return self.store.get(id=row_id, scope=self.scope, reviewed_revision=(revisions or {}).get(row_id))
+
+        def knowledge(row_id):
+            try:
+                current = self.store.get(id=row_id, scope=self.scope)
+                return (sources(current["source_refs"])
+                        and sources(row(row_id)["source_refs"]))
+            except StoreRejected:
+                return False
+
+        def aspect(row_id, aspect_id):
+            if not knowledge(row_id):
+                return False
+            selected = next((item for item in row(row_id).get("aspects", []) if item["id"] == aspect_id), None)
+            current = self.store.get(id=row_id, scope=self.scope)
+            current_aspect = next((item for item in current.get("aspects", []) if item["id"] == aspect_id), None)
+            return (selected is not None and current_aspect is not None
+                    and sources(selected["source_refs"]) and sources(current_aspect["source_refs"]))
+
+        def conflict(row_id, side):
+            for item in self.store.proposal_workspace(scope=self.scope):
+                if item["id"] == row_id:
+                    proposal = self.store.proposal_conflict(id=row_id, scope=self.scope,
+                                                            expected_revision=item["revision"])
+                    return sources(proposal["conflict"]["sides"][side]["source_refs"])
+            return False
+
+        def owner(row_id):
+            return next((item.get("submission_context", {}).get("primary_owner")
+                         for item in self.store.proposal_workspace(scope=self.scope) if item["id"] == row_id), None)
+
+        return {"readable_knowledge": knowledge, "readable_aspect": aspect,
+                "readable_conflict": conflict, "conflict_owner": owner}
+
+    @contextmanager
+    def _access(self, principal, revisions=None):
+        """保留 authority 故障，避免核心失敗關閉後被誤報為查無內容。"""
+        self.authority.current(principal)
+        failures = []
+        try:
+            yield self._callbacks(principal, revisions, failures)
+        finally:
+            if failures:
+                raise failures[0]
+
+    def retrieve(self, principal, query):
+        with self._access(principal) as callbacks:
+            return retrieve_readable(self.store, query=query, scope=self.scope, tokenizer=self.tokenizer,
+                                     **callbacks)
+
+    def get(self, principal, row_id, revision):
+        versions = {row_id: revision} if revision is not None else None
+        with self._access(principal, versions) as callbacks:
+            result = read_reviewed(self.store, id=row_id, scope=self.scope, revision=revision,
+                readable_knowledge=callbacks["readable_knowledge"], readable_aspect=callbacks["readable_aspect"])
+            # 回件只傳精確可讀版本，Store 內部歷史可能含未核准稿或其他面向。
+            return {key: result[key] for key in ("id", "title", "body", "scope", "source_refs", "revision",
+                    "aspects", "current_state", "current_revision") if key in result}
+
+    def query(self, principal, payload):
+        if (not isinstance(payload, dict) or set(payload) - {"scope"} != {"request_id", "task_ref", "query"}
+                or payload.get("scope", self.scope) != self.scope):
+            raise ValueError("查詢只接受 request_id、task_ref、query")
+        result = self.store.accept_query(request_id=payload["request_id"], identity=principal.account_id,
+            group=self.scope, scope=self.scope, task_ref=payload["task_ref"], query=payload["query"],
+            retrieve_reply=lambda: self.retrieve(principal, payload["query"]))
+        # 重送 receipt 僅保留版本識別，正文每次重建並核目前權限。
+        return {**result, **self.references(principal, result["receipt"]["query_id"])}
+
+    def references(self, principal, query_id):
+        self.authority.current(principal)
+        case = next((row for row in self.store.usage(identity=principal.account_id, scope=self.scope)["items"]
+                     if row["query_id"] == query_id), None)
+        if case is None:
+            raise StoreRejected("查用紀錄不可讀")
+        versions = {item["id"]: item["revision"] for item in case["reply_metadata"]["result_versions"]}
+        with self._access(principal, versions) as callbacks:
+            return read_usage_references(self.store, case=case,
+                readable_knowledge=callbacks["readable_knowledge"], readable_aspect=callbacks["readable_aspect"])
