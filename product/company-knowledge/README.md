@@ -65,3 +65,10 @@ product/company-knowledge/.venv/bin/python -B -m unittest discover -s product/co
 | 無授權組同仁 | 空 | 空結果 |
 
 驗收另覆蓋不得自填組別擴權、跨身分引用拒絕、權限組與來源撤權、SIGKILL重啟後仍重核、復權後同回執續用、限權面向及A／B衝突各側。停用帳號回401，CUA故障回503。這份假資料與正式CUA接線的交接範圍見原票驗收紀錄。
+# 公司查用收件與評估接點
+
+CUA Host 沿用同一 Store 的查詢／回覆識別。`POST /api/usage-report` 接受原 `report_id`／`cases` 格式；`GET /api/usage` 可帶單一 `status=PENDING` 或 `COMPLETE`。這兩個入口只處理 CUA 本人、Host 固定 scope 的案例，caller 不能指定身分或權限。初步進度仍待回報；同仁回報的已解決不代表實作證據已核驗。
+
+可信啟動程式可在 `knowledge_server.main` 注入 `evaluation_client`、`evaluation_model`、`evaluation_authorize(principal, request)` 三者，並使用原 CUA authority。用途接點須明確回 `True` 才能送模型。未設定時 `POST /api/usage-evaluation` 回 `503 EVALUATION_UNAVAILABLE`。設定後此入口只接受 `{ "attempt_id": "原操作識別", "query_id": "本人原查詢識別" }`，每次明示處理一案，沿用既有一次模型呼叫、重送不重呼、逐字引文及精確舊版驗證。模型與來源用途不由 HTTP JSON 控制，模型結果只形成待審建議。
+
+`test_cua_usage.py` 以五種既有假 CUA 身分、真 HTTP 與合成模型驗回報／評估接線，不代表正式公司 CUA 或常駐部署完成。SSP-365 的 SSP-361 前置仍依原票驗收；個人端 SSP-359 不在本批重做。讀 Jira 沿用個人已交付的 Python 唯讀連線，不需為產品新增 MCP，該唯讀連線也不執行 Jira 寫入。

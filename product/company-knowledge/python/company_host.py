@@ -1,7 +1,8 @@
-"""公司 HTTP Host 的 Jira OAuth 身分與來源可讀接點。"""
+"""公司 HTTP Host 的 CUA 身分、查用收件與來源可讀接點。"""
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 import time
@@ -145,7 +146,8 @@ class JiraAuthority:
 class CompanyHost:
     """既有 Store 原件及檢索回呼的薄接線，呼叫端不提供可讀宣告。"""
 
-    def __init__(self, store, *, scope, tokenizer, authority=None):
+    def __init__(self, store, *, scope, tokenizer, authority=None,
+                 evaluation_client=None, evaluation_model=None, evaluation_authorize=None):
         if not isinstance(scope, str) or not scope.strip():
             raise ValueError("缺公司知識範圍")
         self.store = store
@@ -156,6 +158,16 @@ class CompanyHost:
             raise ValueError("缺公司 CUA 身分與可讀接點")
         self.authority = authority
         self.identity_basis = getattr(authority, "identity_basis", "COMPANY_CUA")
+        configured = (evaluation_client, evaluation_model, evaluation_authorize)
+        if any(value is not None for value in configured) and (
+                not callable(getattr(evaluation_client, "complete", None))
+                or not isinstance(evaluation_model, str)
+                or not re.fullmatch(r"[a-zA-Z0-9_.:-]{1,128}", evaluation_model)
+                or not callable(evaluation_authorize)):
+            raise ValueError("評估須同時提供可信模型 client、model 及用途接點")
+        self.evaluation_client = evaluation_client
+        self.evaluation_model = evaluation_model
+        self.evaluation_authorize = evaluation_authorize
 
     def _callbacks(self, principal, revisions, failures):
         def sources(refs):
@@ -253,3 +265,67 @@ class CompanyHost:
         with self._access(principal, versions) as callbacks:
             return read_usage_references(self.store, case=case,
                 readable_knowledge=callbacks["readable_knowledge"], readable_aspect=callbacks["readable_aspect"])
+
+    def usage(self, principal, status=None):
+        """只回本人原案例；來源撤權不把待回報紀錄誤當已完成。"""
+        self.authority.current(principal)
+        result = self.store.usage(identity=principal.account_id, scope=self.scope, status=status)
+        self.authority.current(principal)
+        return result
+
+    def report(self, principal, payload):
+        """同仁只能回報本人查詢，整批驗證及重送沿原 Store。"""
+        if not isinstance(payload, dict) or set(payload) != {"report_id", "cases"}:
+            raise ValueError("回報只接受 report_id 與 cases")
+        self.authority.current(principal)
+        result = self.store.report_usage(identity=principal.account_id, scope=self.scope, payload=payload)
+        self.authority.current(principal)
+        return result
+
+    def evaluate(self, principal, payload):
+        """一次明示評估本人一案；模型、用途與來源權限由可信接點提供。"""
+        from knowledge_evaluation import EvaluationRejected, evaluate_usage
+        if (not isinstance(payload, dict) or set(payload) != {"attempt_id", "query_id"}
+                or any(not isinstance(payload[key], str) or not 1 <= len(payload[key]) <= 256
+                       for key in ("attempt_id", "query_id"))):
+            raise ValueError("評估只接受 attempt_id 與 query_id")
+        if self.evaluation_client is None:
+            raise HostRejected(503, "EVALUATION_UNAVAILABLE")
+        query_id = payload["query_id"]
+        case = next((row for row in self.usage(principal)["items"] if row["query_id"] == query_id), None)
+        if case is None:
+            raise StoreRejected("查用紀錄不可讀")
+        original = self.store.usage_evaluation_case(query_id=query_id, scope=self.scope)
+        versions = {row["id"]: row["revision"]
+                    for row in [*original["reply"].get("candidates", []), *original["reply"]["results"]]}
+        failures, last_request = [], None
+        def checked(callback, *arguments):
+            try:
+                return callback(*arguments)
+            except HostRejected as error:
+                failures.append(error)
+                raise
+        def can_evaluate(selected):
+            return selected == query_id and any(row["query_id"] == selected
+                for row in checked(self.usage, principal)["items"])
+        def authorize(request):
+            nonlocal last_request
+            last_request = copy.deepcopy(request)
+            checked(self.authority.current, principal)
+            return checked(self.evaluation_authorize, principal, request) is True
+        try:
+            with self._access(principal, versions) as callbacks:
+                result = evaluate_usage(self.store, self.evaluation_client, attempt_id=payload["attempt_id"],
+                    authorize=authorize, query_ids=[query_id], scope=self.scope, model=self.evaluation_model,
+                    can_evaluate_case=can_evaluate,
+                    **{key: callbacks[key] for key in ("readable_knowledge", "readable_aspect", "readable_conflict")})
+                self.authority.current(principal)
+                if last_request is None or not authorize(last_request):
+                    raise HostRejected(403, "EVALUATION_NOT_PERMITTED")
+                return result
+        except EvaluationRejected:
+            raise HostRejected(403, "EVALUATION_NOT_PERMITTED") from None
+        finally:
+            # 核心失敗關閉可能將 callback 故障轉成 StoreRejected，Host 保留原服務狀態。
+            if failures:
+                raise failures[0]

@@ -21,7 +21,7 @@ from synthetic_model import _constant, _pairs
 
 
 class CompanyHandler(BaseHTTPRequestHandler):
-    """身分取自 OAuth，請求 JSON 僅提供查詢與精確引用識別。"""
+    """身分取自可信 CUA，JSON 僅提供查用內容與原案例識別。"""
 
     protocol_version = "HTTP/1.0"
     server_version = "CompanyKnowledge"
@@ -55,7 +55,9 @@ class CompanyHandler(BaseHTTPRequestHandler):
             url = urlsplit(self.path)
             params = parse_qs(url.query, keep_blank_values=True, errors="strict")
             if post:
-                if url.path != "/api/query" or params or self.headers.get("Transfer-Encoding"):
+                actions = {"/api/query": host.query, "/api/usage-report": host.report,
+                           "/api/usage-evaluation": host.evaluate}
+                if url.path not in actions or params or self.headers.get("Transfer-Encoding"):
                     raise ValueError("請求路徑或傳輸格式無效")
                 if len(self.headers.get_all("Content-Length", [])) != 1:
                     raise ValueError("內容長度無效")
@@ -67,12 +69,17 @@ class CompanyHandler(BaseHTTPRequestHandler):
                 if len(raw) != size:
                     raise ValueError("請求不完整")
                 payload = json.loads(raw, object_pairs_hook=_pairs, parse_constant=_constant)
-                result = host.query(principal, payload)
+                result = actions[url.path](principal, payload)
             elif url.path == "/api/session" and not params:
                 result = {"identity": principal.account_id, "scope": host.scope,
                           "identity_basis": host.identity_basis}
             elif url.path == "/retrieve" and set(params) == {"q"} and len(params["q"]) == 1:
                 result = host.retrieve(principal, params["q"][0])
+            elif url.path == "/api/usage":
+                if set(params) - {"status"} or "status" in params and (
+                        len(params["status"]) != 1 or params["status"][0] not in ("PENDING", "COMPLETE")):
+                    raise ValueError("待回報清單參數無效")
+                result = host.usage(principal, params.get("status", [None])[0])
             elif match := re.fullmatch(r"/knowledge/([0-9a-f-]{36})", url.path):
                 values = params.get("revision", [])
                 if set(params) != {"revision"} or len(values) != 1 or not re.fullmatch(r"[1-9][0-9]{0,8}", values[0]):
@@ -120,7 +127,7 @@ class CompanyServer(HTTPServer):
         return connection, address
 
 
-def main(argv=None, *, authority=None):
+def main(argv=None, *, authority=None, evaluation_client=None, evaluation_model=None, evaluation_authorize=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--store", type=Path, required=True)
     parser.add_argument("--scope", required=True)
@@ -150,7 +157,8 @@ def main(argv=None, *, authority=None):
         # 唯讀驗既有原件，啟動不播種合成資料。
         store.approved_revisions(scope=args.scope)
         host = CompanyHost(store, scope=args.scope, tokenizer=Tokenizer.from_file(str(args.tokenizer)),
-                           authority=authority)
+                           authority=authority, evaluation_client=evaluation_client, evaluation_model=evaluation_model,
+                           evaluation_authorize=evaluation_authorize)
         with CompanyServer((args.listen, args.port), CompanyHandler) as server:
             server.host = host
             if args.tls_cert:
