@@ -1,0 +1,207 @@
+{
+  "candidate_sha256": "7e52243c7557f514bc5ba70741b1814376da08ad3ad3486cb7e3f24a63781626",
+  "commit": "9c1def695c673815ca9dd0ff43b9021c5fdb5b66",
+  "local_verdict": "GO",
+  "ticket_completion_verdict": "NO_GO",
+  "verdict_basis": {
+    "local_scope": "僅就本批新增的 CompanyHost.usage/report/evaluate、CompanyHandler._dispatch 路由與 main 注入參數，以及 test_cua_usage 這條有界 seam 判斷；不含正式 CUA、常駐部署、正式 AC 與關單。",
+    "local_reasoning": "身分與 scope 全部來自可信 authority 與 Host 固定值，HTTP JSON 與 query string 無法指定 identity／scope／model／client／authorize；寫入沿原子核心且可用原 report_id／attempt_id 重送對帳；未設定模型接點時在任何 Store 讀寫前回 503；撤權後的重播受「重新備料同摘要」閘門擋下，不回舊正文。所列問題皆為狀態碼語意、權限重核扇出與觀測性層級，均為失敗關閉方向，未發現跨身分、擴權、假成功或資料損毀的可重現路徑，故此有界 seam 可接受。",
+    "ticket_reasoning": "兩票仍待辦、SSP-365 的 SSP-361 前置未完成、正式 CUA 協定待工程師、未啟用 LAN／常駐、本輪新接線未經真模型，整票不可關；此 NO_GO 不取代上述 local GO。"
+  },
+  "blocking_findings": [],
+  "nonblocking_findings": [
+    {
+      "id": "NB-1",
+      "path_symbol": "product/company-knowledge/python/company_host.py:285-331 CompanyHost.evaluate（checked／failures 與 evaluate_usage 之間）",
+      "cause": "`checked()` 只把 HostRejected 收進 `failures` 後重拋，核心 `knowledge_read.allowed()`（knowledge_read.py:6-14）會把它轉成 StoreRejected，而 `prepare_evaluation`（knowledge_evaluation.py:94-98、145-149）對 StoreRejected 一律 `continue` 跳過該筆來源；`failures` 要到 company_host.py:328-331 的 finally 才被重拋，期間模型已被呼叫、評估已經 begin／finish 落檔。",
+      "impact": "當來源權限接點在備料途中才間歇故障（例：JiraAuthority 的 AUTHORITY_TIMEOUT／AUTHORITY_UNAVAILABLE 只在第 N 筆才發生），模型會收到被無聲截短的 sources 封包，截短後的評估結果（可能因此產生 NO_TRUSTED_MATCH／POSSIBLE_RETRIEVAL_MISS 之類的 finding）被保存為該 attempt 的正式紀錄並進入 improvement_candidates，HTTP 卻回 503；之後以同一 attempt_id 重送時走 replay 可能以 200 回傳這份截短評估。方向上仍是失敗關閉（不會多給內容），但證據完整性與花費被誤判。",
+      "evidence": "company_host.py:302-307 `checked` 僅記錄不中斷；knowledge_read.py:9-11 把任何 callback 例外轉 StoreRejected；knowledge_evaluation.py:94-98／145-149 `except StoreRejected: continue`；company_host.py:318 在 failures 可能已非空的情況下仍進入 evaluate_usage，knowledge_evaluation.py:266 於其中呼叫 client.complete；company_host.py:328-331 finally 才重拋。本輪測試只覆蓋「authorize 一開始就 503」（test_cua_usage.py:164-171），未覆蓋部分來源故障。",
+      "minimum_fix": "在送模型前先檢查 `failures`：最小改動是把傳給 evaluate_usage 的 client 換成 Host 內的薄代理，`complete()` 進入時若 `failures` 非空即 `raise failures[0]`（等效做法：在 company_host.py:318 呼叫前加一次 `if failures: raise failures[0]`，但需同時擋住 prepare 之後的第二次備料）。",
+      "verification": "新增測試：讓假 authority 的 readable_sources 僅對第二筆知識拋 HostRejected(503)，斷言 (a) model-calls.jsonl 無新增行、(b) HTTP 回 503、(c) Store 位元組不變。"
+    },
+    {
+      "id": "NB-2",
+      "path_symbol": "product/company-knowledge/python/company_host.py:269-274 CompanyHost.usage ＋ knowledge_server.py:78-82 `/api/usage`",
+      "cause": "`usage()` 只重核身分（authority.current ×2），不經 `_access`／readable_knowledge／readable_aspect；`list_usage`（knowledge_usage.py:263-270）原樣回傳 `reply_metadata`（含 result_versions 的 id、revision、sections 位移與 source_refs 的 ref／digest）與完整 history。",
+      "impact": "同仁的來源權限組被撤銷後，`GET /api/usage` 仍可列出本人歷史案例所引用的知識 id／版本／面向／字元區間與來源 ref，與同批相鄰入口的失敗關閉行為不一致（`/api/usage-reference` 走 references()→read_usage_references 會回 404，見 test_cua_permissions.py:165-172）。判為非阻擋的理由：只含本人自己查詢時已收到的回執中繼資料，不含知識正文，亦不跨身分（knowledge_usage.py:259-261 以 identity 過濾且 Host 從不傳 include_scope）。",
+      "evidence": "company_host.py:269-274 無任何 readable_* 呼叫；knowledge_usage.py:264-270 回傳 `copy.deepcopy(row['receipt']['reply_metadata'])`；metadata 內容來源為 knowledge_usage.py:127-133（含 sections 的 source_refs）；對照 company_host.py:259-267 的 references() 會逐版重讀並核權。",
+      "minimum_fix": "若要與鄰近入口一致，於 usage() 中對每筆 item 的 result_versions 以 `_callbacks` 的 readable_knowledge／readable_aspect 過濾（不可讀者只留 query_id／status／revision）；若維持現狀，README 第 70 行需明示「清單中繼資料不隨來源撤權消失」。",
+      "verification": "新增測試：查詢後撤銷 rd 組，斷言 `/api/usage` 回應 JSON 內不含（或依決策含）原知識 id 與 CUA-rd ref，並與 `/api/usage-reference` 的 404 行為一併固定。"
+    },
+    {
+      "id": "NB-3",
+      "path_symbol": "product/company-knowledge/python/company_host.py:276-283 CompanyHost.report ＋ bin/knowledge_server.py:98-100 `except StoreRejected → 404`",
+      "cause": "CompanyStore._with_data／_save 以 `StoreRejected(..., outcome_unknown=True)` 表達「寫入結果未知、需對帳」（company_store.py:139-140、180-181），Host 與 handler 皆未檢查 `outcome_unknown`，一律落入 404 NOT_FOUND。",
+      "impact": "保存在 os.replace 前後失敗時，同仁收到語意為「查無此案」的 404，實際上回報可能已落檔；若客戶端把 404 當成「案例不存在」而改用新的 report_id 重送，會替同一案例再追加一筆 history 修訂。此處判非阻擋：此對應關係是本批未更動的既有 dispatch 行為（原 `/api/query` 亦同），且以同一 report_id 重送可冪等取回原回執（knowledge_usage.py:225-230）。",
+      "evidence": "company_store.py:25-27 的 outcome_unknown 旗標；company_store.py:137-140 OSError→StoreRejected(outcome_unknown=write)；knowledge_server.py:98-100 無差別 404；本批測試未注入 CompanyStore(fault=...) 的保存故障。",
+      "minimum_fix": "在 knowledge_server.py:98-100 改為 `except StoreRejected as error: self._reply(503 if getattr(error, 'outcome_unknown', False) else 404, {...})`，503 碼可用既有 SERVICE_UNAVAILABLE 以利同 report_id 重送。",
+      "verification": "以 CompanyStore(fault=) 在 before_replace／after_replace 注入 OSError，經真 HTTP 斷言回 503、再以同一 report_id 重送取回同一 receipt。"
+    },
+    {
+      "id": "NB-4",
+      "path_symbol": "product/company-knowledge/python/company_host.py:326-327 `except EvaluationRejected → HostRejected(403, \"EVALUATION_NOT_PERMITTED\")`",
+      "cause": "逃出 evaluate_usage 的 EvaluationRejected 不只權限一種：prepare_evaluation 會以同一型別拋出「受評選段與核准原件不符」（knowledge_evaluation.py:108）、「受評衝突不符原回覆」（133）、「評估輸入超過批次上限」（174）、「評估範圍或Host接點無效」（68）。",
+      "impact": "資料完整性不符與封包超限都對外呈現為「用途未允許」403，與 HostRejected 文件宣稱的「保留服務故障與查無內容的差異」（company_host.py:32-33）精神相左；運維無法由狀態碼分辨該縮小批次、修資料或補授權。無內容外洩，方向仍為失敗關閉。",
+      "evidence": "knowledge_evaluation.py:48-49 單一例外型別承載多種原因；company_host.py:326-327 無差別映射；本批測試僅覆蓋真正的用途否決（test_cua_usage.py:118-121、175-176）。",
+      "minimum_fix": "在 EvaluationRejected 上帶一個固定 code（或在 Host 以訊息白名單分流），把超限映為 400／413 類、完整性不符映為 409／503 類，權限才維持 403。",
+      "verification": "新增測試：以超過 64000 bytes 輸入的案例與一筆被竄改的 reply context，分別斷言非 403 的既定狀態碼。"
+    },
+    {
+      "id": "NB-5",
+      "path_symbol": "product/company-knowledge/python/company_host.py:285-325 evaluate 的權限重核扇出 vs AUTHORITY_BUDGET_SECONDS（company_host.py:22-23, 72, 117-118）",
+      "cause": "一次評估會重複呼叫 usage()（295、can_evaluate 於 prepare 兩次備料與 knowledge_evaluation.py:300 各一次）與 authorize（knowledge_evaluation.py:251、261 與 company_host.py:323），每次 usage()／authorize 各含 1-2 次 authority.current，而 readable_sources 又在 knowledge()／aspect()／read_reviewed 中被重入呼叫；AUTHORITY_BUDGET_SECONDS=60 的註解預算是依檢索路徑的 129 次驗權估算，未隨評估路徑重算。",
+      "impact": "接上正式 JiraAuthority（current() 等於兩次 HTTPS 往返）時，單次 `/api/usage-evaluation` 可能達數十至上百次序列往返，易觸發 Principal.deadline 的 AUTHORITY_TIMEOUT 或 CompanyServer.connection_timeout=30 秒；逾時若發生在備料中途即落入 NB-1 的截短路徑。本機假 CUA 為本地檔案讀取故不顯現。",
+      "evidence": "company_host.py:271-273（每次 usage 兩次 current）、311-315（每次 authorize 一次 current）、172-200（knowledge／aspect 內多次 sources()）、knowledge_read.py:17-29（read_reviewed 內再次 allowed ×2）；company_host.py:22-23 的預算註解未提及評估路徑。",
+      "minimum_fix": "至少為評估路徑量測並標註新的驗權次數上限、把 deadline 改為可依入口設定；或在單一請求內對同一 (principal, ref) 的來源判定在該請求生命週期內做一次有界記憶（需同時保留既有「撤權即時生效」測試）。",
+      "verification": "以可計數的假 authority（每次 current／readable_sources 自增）跑一次評估，記錄實際次數並與預算比對；另以人工延遲模擬 200ms／次確認未逾 connection_timeout。"
+    },
+    {
+      "id": "NB-6",
+      "path_symbol": "knowledge_usage.report_usage:225（report_id）與 knowledge_evaluation.begin_evaluation:184（attempt_id）在本批被 company_host.py:281、318 直接以 caller 字串帶入",
+      "cause": "兩個冪等識別都在全 Store 單一命名空間中比對，Host 未以 principal 命名空間化。跨人重用同一字串時由內容／身分檢查擋下（report：knowledge_usage.py:227-229 的 identity 比對；evaluate：begin_evaluation 的 request_digest 比對）而回 404。",
+      "impact": "隔離本身成立（不會回傳他人內容、不會跨人改寫），但任一同仁可占用常見字串（如 \"report\"、\"evaluation\"）使他人該識別永遠回 404，且 404／200 的差異構成跨身分的「此識別已被使用」存在性訊號。屬既有已接受核心的設計，本批只是新增兩個入口沿用。",
+      "evidence": "knowledge_usage.py:225 `for row in rows for event in row['history']` 不帶 identity 過濾；knowledge_evaluation.py:184 同形；company_host.py:281、318 原樣傳入 payload 字串。",
+      "minimum_fix": "本批範圍內的最小處置是在 README 明記此限制；若要真正隔離需與核心一起規劃（例如 Host 以 `principal.account_id` 前綴識別，並在核心比對時一併遷移既有紀錄）。",
+      "verification": "新增測試：cua-rd 以 attempt_id \"x\" 成功評估本人案例後，cua-finance 以同一 \"x\" 評估自己的案例，固定其狀態碼與「無他人資料外洩」。"
+    },
+    {
+      "id": "NB-7",
+      "path_symbol": "product/company-knowledge/python/test_cua_usage.py:128-129 `assertIn(status, (403, 404))`",
+      "cause": "撤權後以同一 attempt_id 重播的狀態碼以二擇一方式斷言。",
+      "impact": "該情境究竟屬「用途不允許」或「輸入已變更」未被釘住，日後在 403／404 間翻轉不會被測出；同時也放寬了對「為何不回舊內容」之因果鏈的驗證（實際成因為 begin_evaluation 的 request_digest 比對不符）。",
+      "evidence": "test_cua_usage.py:126-131；對照 knowledge_evaluation.py:186-189 的 digest 比對路徑。",
+      "minimum_fix": "拆成兩個明確斷言：撤權後重播固定為 404（輸入已變更）、用途旗標關閉後固定為 403，並分別斷言 status code 內的 code 字串。",
+      "verification": "改寫後重跑 test_cua_usage。"
+    },
+    {
+      "id": "NB-8",
+      "path_symbol": "product/company-knowledge/README.md:68-74",
+      "cause": "新增段落以 `#`（H1）接在既有 H2 章節之後且前無空行，與全檔 `##` 章節層級不一致。",
+      "impact": "僅文件層級與目錄呈現不一致，不影響行為。",
+      "evidence": "README.md:45、31 為 `##`；README.md:67 段落後緊接 68 行 `# 公司查用收件與評估接點`。",
+      "minimum_fix": "改為 `## 公司查用收件與評估接點` 並於其前補一個空行。",
+      "verification": "肉眼檢視渲染結果。"
+    },
+    {
+      "id": "NB-9",
+      "path_symbol": "product/company-knowledge/python/test_cua_usage.py:16-23 setUp",
+      "cause": "以 `cua_tests.CuaGroupHTTPTest()` 建立另一個 TestCase 實例當 fixture helper，手動呼叫 setUp 並以 `addCleanup(self.helper.doCleanups)` 代管清理，同時把 helper.process 換成本檔自起的子程序。",
+      "impact": "可運作但依賴 unittest 內部行為；helper 失敗時的診斷訊息會歸到錯誤的測試物件上，且 helper 自身 addCleanup(stop) 與本檔 start/stop 的程序擁有權交錯，日後易出現殘留子程序。",
+      "evidence": "test_cua_usage.py:17-23、27-35 與 test_cua_permissions.py:70-72、107-111 的 process 生命週期。",
+      "minimum_fix": "把 CuaGroupHTTPTest 的 fixture 建置抽成獨立的 helper 類別（非 TestCase）或 mixin，兩個測試檔共用。",
+      "verification": "重構後重跑 test_cua_permissions 與 test_cua_usage。"
+    }
+  ],
+  "coverage": [
+    {
+      "path": "product/company-knowledge/python/company_host.py",
+      "lines": "1-331（全檔內嵌）",
+      "symbols_read": "HostRejected(32-38)、jira_get(41-63)、Principal(66-72)、JiraAuthority.authenticate/current/readable_sources(83-143)、CompanyHost.__init__(149-170)、_callbacks(172-215)、_access(217-226)、retrieve(228-233)、get(235-242)、query(244-257)、references(259-267)、usage(269-274)、report(276-283)、evaluate(285-331)",
+      "focus": "本批重點：__init__ 的三件式注入驗證、usage／report／evaluate 的身分與 scope 來源、caller payload 封閉集合、versions 面向與版本選取、模型前後用途與來源撤權、failures 轉拋。"
+    },
+    {
+      "path": "product/company-knowledge/bin/knowledge_server.py",
+      "lines": "1-181（全檔內嵌）",
+      "symbols_read": "CompanyHandler._reply(33-41)、do_GET/do_POST(43-47)、_dispatch(49-110)、CompanyServer.get_request(118-127)、main(130-177)",
+      "focus": "actions 路由表、params／Transfer-Encoding／Content-Length／content-type 檢查、/api/usage 的 status 參數驗證與運算子優先序、例外→狀態碼映射順序、main 的注入參數與無 authority 時 exit 2 的前置順序。"
+    },
+    {
+      "path": "product/company-knowledge/python/test_cua_usage.py",
+      "lines": "1-203（全檔內嵌）",
+      "symbols_read": "CuaUsageHTTPTest.setUp/start/query/case/report/evaluate(16-56)、八個 test_*(58-176)、`--serve-usage-fixture` 啟動塊與 RecordingClient／authorize(179-201)",
+      "focus": "是否走原 main 的真 HTTP 子程序、是否沿既有五種 FakeCuaAuthority 與 FakeEvaluationClient、模型呼叫次數斷言、Store 位元組不變斷言、重啟後回執一致性。"
+    },
+    {
+      "path": "product/company-knowledge/python/knowledge_evaluation.py",
+      "lines": "1-331（全檔內嵌）",
+      "symbols_read": "SCHEMA/INSTRUCTIONS(22-45)、EvaluationRejected(48)、digest(52)、case_snapshot(57)、prepare_evaluation(61-175)、begin_evaluation(178-205)、finish_evaluation(208-226)、group_improvement_candidates(229-245)、evaluate_usage(248-331)",
+      "focus": "一次呼叫／重送不重呼的 digest 閘門、逐字引文核對、舊版與現行來源狀態比對、用途二次核准、失敗時 finish(error=) 的落檔語意。"
+    },
+    {
+      "path": "product/company-knowledge/python/knowledge_usage.py",
+      "lines": "1-273（全檔內嵌）",
+      "symbols_read": "query_request(49-54)、_cases(57-65)、find_query(68-78)、accept_query(88-138)、_selection(141-161)、_report_case(164-215)、report_usage(218-252)、list_usage(255-273)",
+      "focus": "身分／scope 由可信 Host 傳入、整批先驗後原子寫、report_id 冪等與跨身分拒絕、evidence_verified=False、list_usage 的 identity 過濾與回傳欄位。"
+    },
+    {
+      "path": "product/company-knowledge/python/knowledge_read.py",
+      "lines": "1-99（全檔內嵌）",
+      "symbols_read": "allowed(6-14)、read_reviewed(17-29)、read_usage_references(32-58)、read_conflicts(61-91)、conflicts_current(94-99)",
+      "focus": "「故障不解讀為允許」的轉換語意，以及它如何把 Host 的 HostRejected 轉成 StoreRejected（NB-1 的成因鏈）。"
+    },
+    {
+      "path": "product/company-knowledge/python/company_store.py",
+      "lines": "僅提供片段：25-27、51-56、58-71、73-77、79-84、86-94、96-99、101-104、120-140、142-155、157-184、681-726",
+      "symbols_read": "StoreRejected.__init__(25-27)、CompanyStore.__init__(51-56)、accept_query(58-71)、report_usage(73-77)、usage(79-84)、usage_evaluation_case(86-94)、begin_usage_evaluation(96-99)、finish_usage_evaluation(101-104)、_with_data(120-140)、_load(142-155)、_save(157-184)、get(681-726)",
+      "focus": "確認本批宣稱「原持久化與授權核心未改」在這些片段內成立：同一 flock、唯讀不得寫入、outcome_unknown 旗標、精確核准版本回讀。",
+      "note": "此檔其餘區段未提供，未覆蓋部分見 unverified。"
+    },
+    {
+      "path": "product/company-knowledge/python/test_cua_permissions.py",
+      "lines": "1-245（全檔內嵌）",
+      "symbols_read": "FakeCuaAuthority(22-51)、CuaGroupHTTPTest.setUp/save_state/propose/start/stop/request/query/retrieve(54-132)、七個 test_*(134-236)、`--serve-cua-fixture` 啟動塊(239-243)",
+      "focus": "被本批沿用的假身分與 ACL 模型、既有撤權與重啟行為，用以對照 NB-2 的入口不一致。"
+    },
+    {
+      "path": "product/company-knowledge/python/test_knowledge_evaluation.py",
+      "lines": "僅 16-38",
+      "symbols_read": "FakeEvaluationClient.__init__/complete(16-38)",
+      "focus": "確認本批模型為合成假 client：固定從 case['source_refs'][0] 取前 8 字作引文、回固定 usage 與 cleanup_status。",
+      "note": "該檔其餘測試未提供。"
+    },
+    {
+      "path": "product/company-knowledge/README.md",
+      "lines": "1-74（全檔內嵌），本批新增 68-74",
+      "symbols_read": "新增段落的三項宣稱（入口與參數、三件式注入與 503、測試範圍與 Jira 唯讀連線）逐句與程式比對",
+      "focus": "文件宣稱與實作一致性；未發現超出實作的交付宣稱（明寫「不代表正式公司 CUA 或常駐部署完成」）。"
+    },
+    {
+      "traced_counterexamples": [
+        "caller 夾帶身分：POST /api/usage-report 帶 {report_id, cases, identity} → company_host.py:278 的 `set(payload) != {\"report_id\",\"cases\"}` 先行拒絕 → knowledge_server.py:104-106 回 400，身分永遠取自 company_host.py:281 的 principal.account_id（對應 test_cua_usage.py:89）。",
+        "caller 夾帶模型：POST /api/usage-evaluation 帶 model=\"caller-model\" → company_host.py:288 拒絕 → 400；模型名只能來自 company_host.py:169 的 self.evaluation_model，並在 knowledge_evaluation.py:66 再受 `[a-zA-Z0-9_.:-]{1,128}` 約束（對應 test_cua_usage.py:91）。",
+        "GET 夾帶身分或重複 status：/api/usage?identity=... 觸發 knowledge_server.py:79 的 `set(params) - {\"status\"}`；?status=PENDING&status=COMPLETE 觸發同行的 len!=1；?status=（空值，因 keep_blank_values=True）亦落在列舉白名單外 → 皆 400。",
+        "跨人評估：以本人 token 送他人 query_id → company_host.py:295 先在 `self.usage(principal)['items']` 找不到 → StoreRejected → 404，且在 usage_evaluation_case（company_store.py:86-94，該函式本身不帶 identity）之前就擋住（對應 test_cua_usage.py:90）。",
+        "未設定模型接點：company_host.py:292-293 的 503 位於任何 Store 讀取與 authority.current 之前，故不可能留下 attempt（對應 test_cua_usage.py:155-162 的位元組不變斷言）。",
+        "撤權後重播不回舊正文：begin_evaluation（knowledge_evaluation.py:186-189）要求當前重新備料的 request_digest 與原 attempt 完全相同，而 digest 涵蓋 request['input'] 內的 sources 正文；來源一旦不可讀即被 prepare 跳過 → 摘要不符 → 拒絕，保存的舊 result 不會被取出。",
+        "include_scope 無法被外部打開：company_host.py:272 固定不傳該參數，knowledge_usage.py:256-261 預設 False，故 /api/usage 僅見本人。",
+        "整批回報不跨人：knowledge_usage.py:231-240 在任何變動前先把全部 case 驗完（含 row['request']['identity'] 比對）才於 241-251 寫入，混入他人 query_id 時整批不落檔（對應 test_cua_usage.py:85-86）。"
+      ]
+    }
+  ],
+  "failure_recovery": {
+    "authority_outage": "假 CUA 設 unavailable 時，company_host.py:271/280 的 authority.current 先拋 HostRejected(503) → knowledge_server.py:95-97 回 503，Store 不被寫入；停用帳號回 401。兩者皆在寫入前。",
+    "model_use_outage": "用途接點拋 HostRejected(503) 時，路徑為 checked→allowed→StoreRejected（本會被映成 404），由 company_host.py:328-331 的 finally 以 failures[0] 覆蓋回原 503 MODEL_USE_UNAVAILABLE；這正是本批宣稱已修的 404 退化點，程式面確認修法生效且不依賴 handler 端變更。",
+    "use_revoked_during_model": "模型呼叫中途撤用途時，結果仍由 finish_usage_evaluation 落檔（保存歷史），但 company_host.py:322-324 的事後重核失敗 → 403 EVALUATION_NOT_PERMITTED，不回件；模型僅被呼叫一次。",
+    "replay_same_identifier": "同 report_id 重送回原 receipt（knowledge_usage.py:225-230）、同 attempt_id 重送在輸入未變時回原 attempts 且不重呼模型（knowledge_evaluation.py:184-190）；重啟後仍成立，因狀態全在同一 knowledge.json。",
+    "process_restart": "本批測試以 kill＋重啟同一 Store 驗證回執與評估一致（test_cua_usage.py:71-75、113-115），Host 本身不持任何 session 或權限快取（company_host.py:76 既有約束，usage／report／evaluate 皆每次重核）。",
+    "store_save_failure": "寫入不確定時核心以 StoreRejected(outcome_unknown=True) 表達，但 Host／handler 未分流，對外呈現 404（見 NB-3）；可行的對帳手段是以同一 report_id／attempt_id 重送，或改以 GET /api/usage 的 history 回讀確認，惟客戶端必須不把 404 當作終局否定。",
+    "post_write_identity_change": "report 成功寫入後若 company_host.py:282 的第二次 current 失敗，客戶端得到 401／503 而資料已落檔；回復途徑同上（同 report_id 重送冪等）。此為刻意的失敗關閉順序，但同樣屬「錯誤碼不等於未寫入」。",
+    "partial_source_failure": "見 NB-1：目前會送出截短封包並落檔後才回 503，是本節唯一不完全乾淨的回復路徑。"
+  },
+  "ticket_blockers": [
+    "SSP-358、SSP-365 兩票票面仍為待辦，本批明示不改正式 AC、不關單；本機 seam 的 GO 不構成票面完成。",
+    "SSP-365 的 SSP-361 前置未完成，依原票驗收範圍仍阻擋整票。",
+    "正式公司 CUA 協定與 adapter 待 Owner 詢問工程師後接入；本批僅有假 CUA 權限組（test_cua_permissions.FakeCuaAuthority），knowledge_server.main 在無 authority 時仍 exit 2。",
+    "未啟用 LAN 監聽與常駐部署：main 僅在 loopback 或同時提供 TLS cert／key 時才綁定（knowledge_server.py:149-150），本輪一律 127.0.0.1＋HTTP 子程序，TLS、常駐與網路面向未驗。",
+    "正式 KM 寫入切換、乾淨發版與 production 仍為 NO_GO（README:16），本批未改變此狀態。",
+    "本批新增的查用／評估接線未以真模型執行；Owner 所述 8＋3 題真模型證據屬既有已接受原件，不覆蓋本輪新 seam。",
+    "讀 Jira 沿用個人既有 Python 唯讀 OAuth，無寫入能力，故關單／回寫票面不在本批可執行範圍。"
+  ],
+  "unverified": [
+    "company_store.py 僅提供列出的片段（25-27、51-56、58-71、73-77、79-84、86-94、96-99、101-104、120-140、142-155、157-184、681-726）；propose／review／_find／_check_paths／_validate_sources／proposal_workspace／proposal_conflict／pending_conflict_revisions／approved_revisions／set_proposal_conflict 等本批 _callbacks 與測試實際會呼叫的函式未附，未讀亦不宣稱讀過。",
+    "knowledge_retrieval.py（retrieve_readable、chunk_text、RetrievalRejected）、synthetic_model.py（_pairs／_constant／METADATA）、codex_client.py（CodexUnavailable）、jira_queue.py（CLOUD_ID／SITE）、test_company_host.py（load_server、TOKENIZER）未附，僅由呼叫端推斷介面。",
+    "test_knowledge_evaluation.py 僅 16-38 行可見，其餘既有評估測試未附。",
+    "本輪未自行執行任何測試或工具；所引用的 8 項 test_cua_usage 與 214 項全量結果均為對話內嵌的 Mainline 紀錄，審查者不冒稱重跑。",
+    "模型為合成 FakeEvaluationClient／RecordingClient，本輪不代表真模型行為，亦未驗證真模型回件對 SCHEMA、逐字引文與 64000 bytes 上限的實際邊界。",
+    "NB-1 的部分來源故障路徑（僅第 N 筆 readable_sources 失敗）無測試覆蓋，影響為程式推導而非實測。",
+    "NB-2 的「撤權後 GET /api/usage 仍含中繼資料」無測試覆蓋，為由 company_host.py:269-274 與 knowledge_usage.py:263-270 推導。",
+    "NB-3 的保存故障（CompanyStore(fault=)）未經 HTTP 層測試。",
+    "跨身分重用同一 attempt_id／report_id（A 用 \"x\" 後 B 以自己的 query_id 再用 \"x\"）未經 HTTP 測試，結論（404、無內容外洩）由 knowledge_evaluation.py:184-189 與 knowledge_usage.py:225-229 推導。",
+    "CompanyHost.__init__ 僅提供三件式其一或其二時拋 ValueError（company_host.py:161-167）未見測試；無 CUA adapter 的 ValueError 則有既有覆蓋（test_cua_permissions.py:235-236）。",
+    "對 reply.status 為 NO_TRUSTED_ANSWER（無結果案例）直接送評估的 HTTP 路徑未覆蓋；本批只對該案例做了回報（test_cua_usage.py:65-68）。",
+    "並行情境僅就單執行緒 CompanyServer 與 flock 設計推論，未驗證多程序同時打 /api/usage-report 與 /api/usage-evaluation 的交錯行為。",
+    "正式 JiraAuthority 下的實際驗權次數與 AUTHORITY_BUDGET_SECONDS／connection_timeout 餘裕（NB-5）未量測。",
+    "Owner 所述「已重現用途 provider 故障被 allowed() 轉成 StoreRejected 導致 404，修後保存原 503」之歷史重現過程未由本審查者實測；僅確認現行程式（company_host.py:302-307、328-331）確實構成該修法，且與 test_cua_usage.py:164-171 的斷言方向一致。",
+    "另一位審查者的結論未取得，本回件為獨立判斷，未納入亦未比對。"
+  ]
+}

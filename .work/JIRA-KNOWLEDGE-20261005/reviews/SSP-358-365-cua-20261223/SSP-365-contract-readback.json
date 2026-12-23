@@ -1,0 +1,145 @@
+{
+  "key": "SSP-365",
+  "id": "48491",
+  "summary": "[公司知識] 查用歷程與實作結果持續評估",
+  "status": "待辦事項",
+  "description": {
+    "type": "doc",
+    "version": 1,
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "使用者故事：身為公司知識維護者，我希望背景 AI 能持續評估真實查用與實作結果，以便找到知識缺口及檢索失誤的依據。"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "本次差異：接續 SSP-358 收到的結果與 SSP-359 個人端回報；本票只交付公司評估，不重做收件或個人週回顧。"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "驗收條件"
+          }
+        ]
+      },
+      {
+        "type": "orderedList",
+        "attrs": {
+          "order": 1
+        },
+        "content": [
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "新增查詢、公司檢索結果或使用回報後，背景 AI 可評估該案例並追到查詢、回覆、實際採用的知識／版本與結果修訂；不把同一案例多次回報算成多個獨立成功。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "有原問題或個人最終答案回傳時才評估該段；缺少內容或仍在進行中明確標未知／初步進度，不推測個人私有對話、工作是否取消或知識已成功。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "可分辨漏檢、無可信匹配、引用／版本／衝突、適用條件及實際未解決等問題，評估附可讀佐證與未知部分；模型信心及 Ragas 類評分不冒充實作成效。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "多筆同類問題可彙整成有依據的改善建議，保留原案例與來源；不因每次無答案或失敗自動開 Jira，也不直接改寫核准內容。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "評估中斷或輸入被修訂後，可沿原案例接續並保留評估版本、模型及實際可取得用量；結果初步送達與最終結果完成保持分開。"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "完成定義：使用已解決、未解決、未採用、無結果、驗證中、明確收尾未驗證及回報修訂案例跑實際評估，核對逐項關聯與未知。 驗收、限制及回退證據齊備後交付，不以元件示範代替產品完成。"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "依賴：SSP-361、SSP-362。整合驗收接點：SSP-358、SSP-359。\n沿用與關聯：SSP-358、SSP-359、SSP-285。保留原票範圍與狀態。\n詳細規格：.work/JIRA-KNOWLEDGE-20261005/COMPANY-MVP-JIRA-SLICES-20261208.md#cmvp-06；同儲存庫 COMPANY-KNOWLEDGE-CONTINUOUS-LLM-PLAN-20261207.md（2026-12-08 定案）。\n對應需求：FR-CMVP-05。\ntraces_to: FR-CMVP-05\npm-handoff-identity: SSP|MNG-523|COMPANY-MVP-20261208|CMVP-06"
+          }
+        ]
+      }
+    ]
+  },
+  "blockers": [
+    {
+      "key": "SSP-361",
+      "status": "待辦事項"
+    },
+    {
+      "key": "SSP-362",
+      "status": "完成"
+    }
+  ]
+}

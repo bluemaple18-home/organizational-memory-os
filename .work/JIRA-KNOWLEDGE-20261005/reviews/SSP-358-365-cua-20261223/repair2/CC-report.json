@@ -1,0 +1,141 @@
+{
+  "candidate_sha256": "b588d5dd66f029c3ae54c0f86ba05a40230f0e4da0348e6a05ca6af62731415a",
+  "commit": "2c1fb6716bfdb0f578096e4ef9d9d2c7107fbca1",
+  "local_verdict": "GO",
+  "ticket_completion_verdict": "NO_GO",
+  "review_scope": {
+    "mode": "有界複驗：只核前輪指出的問題、本次兩項修正與小修，以及其影響範圍；未重掃全包。",
+    "changed_files_verified": "與 hash 清單一致——僅 company_host.py、bin/knowledge_server.py、test_cua_usage.py、README.md 四檔變更；knowledge_evaluation.py(2dc91d98…)、knowledge_usage.py(5ee3554b…)、knowledge_read.py(0e1d64af…)、company_store.py(16f369d9…)、test_cua_permissions.py(76a4d32…)、test_knowledge_evaluation.py(02de554e…) 之 sha256 與首輪完全相同，沿用首輪已讀結論，未重讀亦不冒稱重讀。",
+    "previous_round_disposition": {
+      "NB-1_截短封包送模型": "已修（ensure_available＋CheckedClient＋共用 failures），讀碼確認在 begin 與 complete 之前皆有閘門。",
+      "NB-3_保存故障回404": "已修（__cause__ 為 OSError 時回 503 並附 outcome_unknown）。",
+      "NB-7_403／404二擇一斷言": "已修（釘為 404 NOT_FOUND，用途撤銷另以 403 驗）。",
+      "NB-8_README標題層級": "已修（H2）。",
+      "NB-9_helper清理順序": "已修（addCleanup 先於 helper.setUp）；TestCase 當 fixture 的結構依 Owner 明示不改。",
+      "NB-2_清單中繼資料": "Owner 明示沿原契約保留並於 README:75 載明；本輪讀碼確認 list_usage 不含任何正文欄位，接受為設計。",
+      "NB-6_全域去重命名空間": "Owner 明示不做 ID migration，改以 README:75 載明並建議 UUID；接受。",
+      "NB-4_EvaluationRejected分類、NB-5_驗權扇出": "Owner 明示延後至正式接線後核；本輪不改判、不以此移動門檻。"
+    }
+  },
+  "blocking_findings": [],
+  "nonblocking_findings": [
+    {
+      "id": "R2-NB-1",
+      "path_symbol": "product/company-knowledge/README.md:73 對 bin/knowledge_server.py:98-104 CompanyHandler._dispatch",
+      "cause": "README 寫「Store 的 I/O 故障回 503 SERVICE_UNAVAILABLE」，但實作的判別式是 `isinstance(error.__cause__, OSError)`。原 Store 另有數處不帶 cause 或帶非 OSError cause 的基礎設施級拒絕：company_store.py:126-127「鎖檔權限不符」（無 from）、company_store.py:147-148「資料檔權限不符」（無 from）、company_store.py:152-154「資料格式不符」（無 from）、company_store.py:150-151「資料檔無法回讀」在 cause 為 UnicodeError／ValueError（JSON 損壞）時。",
+      "impact": "這些情況仍回 404 NOT_FOUND，呼叫端會把伺服器端的權限漂移或資料損壞讀成「查無此案」而不重送對帳。非回歸——修正前全部都是 404，本次只是未一併涵蓋；且方向仍為失敗關閉、無內容外洩。",
+      "evidence": "knowledge_server.py:100 僅檢查 __cause__；company_store.py:126-127／147-148／152-154 皆以裸 `raise StoreRejected(...)` 建立（__cause__ 為 None），150-151 的 `from error` 在 JSON 損壞時 cause 為 ValueError。可重現方式：把 knowledge.json 改成 0o644 或寫入非 JSON 後打任一入口。",
+      "minimum_fix": "二擇一——(a) 在 knowledge_server.py:100 併入資料／鎖檔層級訊號（例如同時認 `error.__cause__ is None and not <業務例外集合>` 不可行，較穩的是請 Store 在這些點加一個固定旗標如 `infrastructure=True`，屬超出本批範圍）；或 (b) 最小改動：把 README:73 的句子收斂為「Store 的 I/O 例外（OSError）回 503…；資料檔或鎖檔權限、格式不符仍回 404」。",
+      "verification": "新增一項測試：在服務執行中把 store/knowledge.json 的模式改為 0o644（或寫入壞 JSON），打 GET /api/usage 斷言目前狀態碼，並與 README 敘述一致。"
+    },
+    {
+      "id": "R2-NB-2",
+      "path_symbol": "bin/knowledge_server.py:101 相對於 96、106、112 的 503 回件形狀",
+      "cause": "只有 StoreRejected＋OSError 這一條 503 會帶 `outcome_unknown` 欄位；HostRejected 的 503（AUTHORITY_UNAVAILABLE、CUA_UNAVAILABLE、MODEL_USE_UNAVAILABLE、EVALUATION_UNAVAILABLE、測試中的 CUA_SOURCE_UNAVAILABLE）只回 `{\"status\": <code>}`，RetrievalRejected 與泛用分支只回 `{\"status\": \"SERVICE_UNAVAILABLE\"}`。",
+      "impact": "同一個 503 有三種 body 形狀；呼叫端若照本批新契約無條件讀 `outcome_unknown` 會在其他 503 上 KeyError，實務上容易把「確定未寫入」誤判成「結果未知」或相反。本批測試本身也只在保存故障子案例讀該欄位（test_cua_usage.py:189、209），其他 503 斷言只讀 status（171、230）。",
+      "evidence": "knowledge_server.py:96（HostRejected 無該鍵）、101（唯一帶該鍵）、106、112；對照 test_cua_usage.py:171、188-189、208-209、230。",
+      "minimum_fix": "在 `_reply` 或各 503 分支一律輸出 `outcome_unknown`（非保存故障時為 False），或在 README:73 明寫「僅 Store 保存故障的 503 帶此欄位，其餘 503 一律視為未寫入」。",
+      "verification": "就 MODEL_USE_UNAVAILABLE 與 EVALUATION_UNAVAILABLE 各加一行斷言，固定其是否帶 outcome_unknown。"
+    },
+    {
+      "id": "R2-NB-3",
+      "path_symbol": "product/company-knowledge/python/company_host.py:304-308、322-326 與 knowledge_evaluation.evaluate_usage:250-266 的呼叫順序耦合",
+      "cause": "「第一次備料出錯即不 begin」這個性質，實際成立的機制是 evaluate_usage 在 begin（253）之前先呼叫 authorize（251），而 authorize 內的 `checked` 會先跑 ensure_available；Host 本身沒有在 `store.begin_usage_evaluation` 之前直接插入閘門（核心不在本批可改範圍）。",
+      "impact": "若日後核心調整順序（例如把 begin 移到第一次 authorize 之前），Host 會無聲失去「收件前閘門」，只剩 CheckedClient 擋模型呼叫，變成「有收件紀錄但無模型結果」。目前此耦合已被 test_cua_usage.py:233 的 `Store bytes 不變` 斷言釘住（若 begin 真的落檔，位元組必變），故為結構觀察而非現行缺陷。",
+      "evidence": "company_host.py:307-308（checked 先 ensure_available）、322-326（CheckedClient 再核一次）；knowledge_evaluation.py:250→251→253 的固定順序；test_cua_usage.py:229-233 同時釘住「503＋無 model-calls.jsonl＋Store bytes 不變」。",
+      "minimum_fix": "維持並在驗收文件標註 test_partial_source_authority_failure_stops_before_intake_or_model 的 bytes 斷言為此耦合的契約測試；正式接線時若核心順序變更，需同批複驗此測試。",
+      "verification": "保留既有該項測試；核心 evaluate_usage 任何順序調整都必須重跑它。"
+    },
+    {
+      "id": "R2-NB-4",
+      "path_symbol": "既有未變、Owner 明示延後之項目（列此僅供追蹤，不作為本批門檻）",
+      "cause": "(a) company_host.py:337-338 仍把 prepare 階段逃出的 EvaluationRejected 一律映為 403 EVALUATION_NOT_PERMITTED，含 knowledge_evaluation.py:108／133／174 的完整性與批次上限；(b) 評估路徑的新鮮驗權扇出與 AUTHORITY_BUDGET_SECONDS（company_host.py:22-23、72、117-118）未重新量測；(c) test_cua_usage.py:17-19 仍以 CuaGroupHTTPTest 實例當 fixture。",
+      "impact": "皆為前輪已提出、本批未改且 Owner 明示留待正式 CUA 接線後處理者；對本次兩項修正無影響。(b) 另因 ensure_available 在首次故障後短路後續 checked 呼叫，驗權次數只會持平或下降，不致惡化。",
+      "evidence": "相關行號如上；本輪 diff 未觸及這三處語義。",
+      "minimum_fix": "維持現狀，接線後依原計畫處理；不在本批擴大範圍。",
+      "verification": "不適用（本批不驗）。"
+    },
+    {
+      "id": "R2-NB-5",
+      "path_symbol": "本批候選檔案之外：test_codex_client.NativeCodexClientTest.test_native_timeout_preserves_usage_and_reaps_term_resistant_child",
+      "cause": "Owner 透明保留的首輪一次 KeyError raw_usage，測試給子程序 1 秒 deadline，缺 usage 的真因未獨立證明。",
+      "impact": "與本 seam 無關：codex_client.py 不在候選檔清單內，knowledge_evaluation.py 的 sha256 未變，該測試不觸及 CompanyHost／CompanyHandler 路徑；屬既有時序敏感測試，不構成本批阻擋。",
+      "evidence": "候選 files 清單未含 codex_client.py 或 test_codex_client.py；本輪 diff 未觸及任何模型 client 實作。",
+      "minimum_fix": "本批不處置；若要收斂應獨立票處理該測試的 1 秒 deadline 與 usage 缺值真因，不要以放寬測試處理。",
+      "verification": "不適用（本審查者未執行任何測試，亦不冒稱重跑）。"
+    }
+  ],
+  "coverage": [
+    {
+      "path": "product/company-knowledge/python/company_host.py",
+      "lines": "本輪全檔重讀 1-342；重點 217-227 _access(failures 參數)、286-342 evaluate(304-306 ensure_available、307-313 checked、314-316 can_evaluate、317-321 authorize、322-326 CheckedClient、327-342 try/except/finally)、289-293 空白識別驗證",
+      "traced": "逐段推演三條時序：(1) 第一次備料中的回呼故障→failures 非空→evaluate_usage:251 的 authorize 內 checked 先 ensure_available→拋原 HostRejected→allowed 轉 StoreRejected→Host finally 覆寫為原 503，begin 與 complete 均未執行；(2) 第二次備料（evaluate_usage:263）後的故障→若摘要已變則走 EvaluationRejected→finish(error) 落檔，若摘要未變則 CheckedClient.complete 的 ensure_available 先擋→兩者皆未真的呼叫模型；(3) 無 failures 時 authorize 回 False→EvaluationRejected→403。",
+      "default_path_check": "確認 _access 以 None 哨兵建立新 list（218、221-222），retrieve(232)、get(238)、references(266) 皆未傳第三參數，行為與首版逐字等價，無可變預設參數共享問題。"
+    },
+    {
+      "path": "product/company-knowledge/bin/knowledge_server.py",
+      "lines": "本輪全檔重讀 1-185；重點 98-104 StoreRejected 分流、95-97／105-113 其餘例外順序",
+      "traced": "查核判別式可靠性：原 Store 對業務拒絕一律用裸 raise 或 `from None`（knowledge_read.py:11、knowledge_usage.py:35／46、knowledge_evaluation 多處），只有 company_store.py:139-140（_with_data OSError）、180-181（_save OSError）與 150-151（_load OSError）會把 OSError 放進 __cause__；隱式串接只填 __context__ 不填 __cause__，故不會把業務拒絕誤升為 503，也確認 error.outcome_unknown 必存在（company_store.py:25-27 唯一建構式無條件設值）。"
+    },
+    {
+      "path": "product/company-knowledge/python/test_cua_usage.py",
+      "lines": "本輪全檔重讀 1-280；重點 16-23 cleanup 順序、92 空白 attempt_id、130 釘 404、179-195 report 兩子案、197-221 evaluation 四子案、223-233 部分來源故障、236-259 fixture 的 readable 包裝與 storage_fault、258-259 CompanyStore 注入",
+      "traced": "逐一對帳六個保存子案與程式語義：before_replace 在 os.replace 前拋 OSError→replaced=False→outcome_unknown False 且未落檔；after_replace 在 os.replace 後拋→outcome_unknown True 且已落檔，故重送走 report_usage:225-230／begin_evaluation:184-190 的 replay 回原回執且 history 維持 1 筆、模型呼叫差為 0；(before_replace,2) 與 (after_replace,1) 落在「已收件未完成」狀態，replay 回 finished_at=None／result=None，且 group_improvement_candidates:233 會略過 result 為 None 的事件故 improvement_candidates 為空——與測試第 212-219 行的 expected_calls／pending 真值表一致。另確認子案之間 save_fault 的 remaining 會被消耗為 0 而不互相汙染，且 save_fault 皆在該子案 self.query() 之後才設定。"
+    },
+    {
+      "path": "product/company-knowledge/README.md",
+      "lines": "本輪重讀 67-79（新增 69 標題層級、73、75 三段）",
+      "traced": "逐句對程式核對：73 的 503／outcome_unknown／同 attempt 只回待處理收件／新嘗試須新識別，與 knowledge_server.py:100-101、begin_evaluation:184-190、finish_evaluation:211-213 相符；75 的「清單保留中繼資料、正文與模型資料仍重核」與 list_usage:263-270（欄位中確無任何 body 正文）、read_reviewed、prepare_evaluation 的重核相符；75 的全域去重敘述與 knowledge_usage.py:227-229、begin_evaluation:186-189 相符。唯 73 的「Store 的 I/O 故障」較實作寬，見 R2-NB-1。"
+    },
+    {
+      "path": "未變更檔（沿首輪同 hash 已讀結論，本輪僅定點回溯）",
+      "lines": "knowledge_evaluation.py:250-266、300-319、184-205、208-226、229-245；knowledge_usage.py:218-252、255-273；knowledge_read.py:6-14、17-29；company_store.py:25-27、73-77、96-104、120-140、142-155、157-184",
+      "traced": "只回溯兩項修正所依賴的介面與順序，未重新全掃；company_store 其餘未附區段同首輪，仍列入 unverified。"
+    },
+    {
+      "traced_counterexamples": [
+        "持續性 CUA 故障不是新反例：unavailable 時 company_host.py:297 的 self.usage(principal) 先拋，根本到不了備料，與 Owner 所述一致。",
+        "部分故障新反例成立：source_outage_every=2 時，CUA-rd 的第一次檢查（knowledge() 內）通過、第二次（read_reviewed 內重核）拋 503 並被 prepare 的 `except StoreRejected: continue` 吞掉，但 failures 已留痕，於 evaluate_usage:251 的 authorize 被 ensure_available 擋下→無 begin、無 complete、Store bytes 不變。即使故障落在第一次檢查（直接逸出 prepare），三項斷言同樣成立，故該測試對呼叫次數不敏感。",
+        "業務拒絕未被新分流誤升為 503：撤權後同 attempt 重送時，rd 來源在 FakeCuaAuthority 下是回 False（非例外），故 failures 為空、begin_evaluation 因 request_digest 不符拋裸 StoreRejected（__cause__ 為 None）→固定 404 NOT_FOUND，與 test_cua_usage.py:130 的釘選一致。",
+        "503 不構成跨身分存在性預言：report／evaluate 的保存故障只可能發生在擁有權與整批驗證通過之後（knowledge_usage.py:231-240 先驗後寫；company_host.py:297-299 先核本人），非本人一律在任何保存前就 404。",
+        "空白識別：POST /api/usage-evaluation 帶 attempt_id=\"   \" 於 company_host.py:290 被 `not payload[key].strip()` 擋下→400，發生在 evaluation_client 檢查（294）與任何 Store 讀取之前。",
+        "retrieve／get／references 未受共用 failures 影響：三者呼叫 _access 時不傳 failures，218-222 會各自建立新 list，故每次請求的故障集合仍彼此隔離。",
+        "成功回件不再與非空 failures 並存：line 334 的 authorize 內 checked 會先 ensure_available，故 `return result`（336）只可能在 failures 為空時到達，首輪「200 與 503 競合」的疑慮在修正後關閉。"
+      ]
+    }
+  ],
+  "failure_recovery": {
+    "store_io_before_replace": "資料未落檔，回 503 SERVICE_UNAVAILABLE 且 outcome_unknown=False；以原 report_id／attempt_id 重送即為正常新寫入。",
+    "store_io_after_replace": "資料已落檔，回 503 且 outcome_unknown=True；以原識別重送走 Store 既有 replay（report_usage:225-230／begin_evaluation:184-190），回原回執且不重複 history、不重呼模型。",
+    "evaluation_begin_saved_finish_failed": "attempt 停在已收件未完成（finished_at=None、result=None）；同 attempt 重送固定回此待處理收件（200，improvement_candidates 為空），不會被當成已評估，也不自動再叫模型；要真正取得評估須以新 attempt_id 重跑，此語義已載於 README:73。",
+    "evaluation_finish_saved_but_fault_after_replace": "結果其實已落檔，503 後以同 attempt 重送即回完整 attempts（finished_at 非 None），不會再呼叫模型。",
+    "partial_source_authority_failure": "回呼故障寫入共用 failures；checked 的 ensure_available 在用途核准前先拋，CheckedClient 在真正 complete 前再拋，結果固定為原 503、無模型紀錄、Store bytes 不變；不產生截短來源的改善建議。",
+    "persistent_authority_or_identity_failure": "在 usage()／_access 的 authority.current 階段即 401／503，所有寫入之前終止。",
+    "use_revoked_during_model": "模型結果仍由核心原子 finish 落檔（保存歷史），Host 事後重核用途失敗回 403，不回件；模型僅一次呼叫。",
+    "errored_attempt_replay": "若某 attempt 以 error 結束（例如來源或用途在模型前後變更），之後以同 attempt_id 重送且當下備料摘要相同，會回 200 並附帶 error 與 result=None 的原紀錄，improvement_candidates 為空；非假成功，但需呼叫端讀 attempts 內容而非只看狀態碼。屬未變更核心的既有語義。",
+    "finally_precedence": "company_host.py:339-342 以 failures[0] 覆寫在途例外，故來源服務故障的 503 會蓋過同一請求較後發生的 401／403；為刻意的「保留原服務狀態」，兩者皆失敗關閉，但呼叫端不應以狀態碼反推寫入與否。",
+    "restart": "Host 不持 session 或權限快取，重啟後回執、評估與待處理狀態全由同一 knowledge.json 決定，重送仍冪等。"
+  },
+  "ticket_blockers": [
+    "SSP-358、SSP-365 票面仍待辦；本批明示不改正式 AC、不宣稱正式交付、不關單，local GO 不等於票面完成。",
+    "SSP-365 的 SSP-361 前置未完成，為原票既有 blocking edge，本批未觸及亦未解除。",
+    "正式公司 CUA 協定與 adapter 仍待工程師接入；本輪身分與權限組全由測試專用 FakeCuaAuthority 提供，knowledge_server.main 在無 authority 時仍 exit 2。",
+    "LAN 監聽與常駐部署實際未啟用：驗收一律 127.0.0.1＋HTTP 子程序，TLS 憑證路徑（knowledge_server.py:153-154、168-172）與常駐維運未驗。",
+    "正式 KM 寫入切換、乾淨發版與 production 仍為 NO_GO（README:16）。",
+    "本批新增的查用收件與評估接線未經真模型執行；模型為合成 FakeEvaluationClient／RecordingClient。",
+    "Jira 沿用個人既有 Python 唯讀連線、無寫入能力，關單與票面回寫不在本批可執行範圍；開發驗收尚須另一方同版雙審與 Owner 收件。"
+  ],
+  "unverified": [
+    "本審查者未執行任何工具、測試或外讀；217 項全量（67.992s）、11 項專用真 HTTP（38.672s）與隔離重跑 1 項（1.078s）均為 Owner 提供之 Mainline 紀錄（全紀錄 SHA256 15e3c2a9…），僅作為一致性對照，不冒稱自行重跑。",
+    "候選各檔 sha256 僅就清單與 diff 範圍自洽性核對（確認變更恰為四檔），未自行計算雜湊。",
+    "company_store.py 仍只有首輪提供的片段；propose／review／_find／_check_paths／proposal_workspace／proposal_conflict／pending_conflict_revisions／approved_revisions 等本批回呼實際會用到的函式未附，未覆蓋。",
+    "knowledge_retrieval.py、synthetic_model.py、codex_client.py、jira_queue.py、test_company_host.py（load_server、TOKENIZER）未附，僅由呼叫端推斷介面。",
+    "test_knowledge_evaluation.py 僅首輪 16-38 行可見（FakeEvaluationClient），其餘未附。",
+    "R2-NB-1 所述的鎖檔／資料檔權限不符與 JSON 損壞路徑無測試覆蓋，結論由 company_store.py:126-127／147-155 與 knowledge_server.py:100 推導，非實測。",
+    "真實 JiraAuthority 下評估路徑的驗權次數、AUTHORITY_BUDGET_SECONDS 與 connection_timeout 餘裕仍未量測（既有延後項）。",
+    "跨身分重用同一 attempt_id／report_id 搭配各自合法 query_id 的 HTTP 行為仍未測；結論（拒絕、不回他人結果）由 knowledge_usage.py:227-229 與 begin_evaluation:186-189 推導，並已於 README:75 載明。",
+    "CompanyHost.__init__ 僅提供評估三件式其一或其二時拋 ValueError（company_host.py:161-167）仍無測試。",
+    "NativeCodexClientTest 首輪一次 KeyError raw_usage 的真因未經獨立證明；本審查者未重跑，亦不據以判斷本批。",
+    "另一方審查結論未取得，本回件為獨立判斷，未納入亦未比對。"
+  ]
+}

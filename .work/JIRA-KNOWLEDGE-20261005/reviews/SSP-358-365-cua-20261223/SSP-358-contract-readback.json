@@ -1,0 +1,542 @@
+{
+  "key": "SSP-358",
+  "id": "48464",
+  "summary": "[公司知識] 查詢後知識使用結果必回報與待回報追蹤",
+  "status": "待辦事項",
+  "description": {
+    "type": "doc",
+    "version": 1,
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "背景與目標",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "同仁透過個人 AI 查詢公司知識後，公司需要知道哪些知識實際被採用、實作後有沒有解決問題，讓常駐 AI 依使用結果評估知識與檢索品質。Owner 定案「有查就一定要回報」，本票將個人端結果回傳與公司端待回報追蹤交付為一項完整功能。"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "範圍與接點",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "掛在 MNG-523 公司主線。沿用 SSP-285 的公司知識與版本、SSP-324 的最小佐證封包及 SSP-352 的收件／修訂接點。每次公司端受理的查詢，建立可持久讀回的查詢識別、公司回覆關聯及待結果回報；不是只針對查到答案或已採用知識的查詢。"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "本票負責公司端查詢受理、結果收件、版本關聯與待回報追蹤。個人 LLM 的實作結果判斷、自動回傳及每週回顧必問，另由 "
+          },
+          {
+            "type": "text",
+            "text": "SSP-359",
+            "marks": [
+              {
+                "type": "link",
+                "attrs": {
+                  "href": "https://multiforcedatateam.atlassian.net/browse/SSP-359"
+                }
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": " 交付；以下涉及個人端的敘述作為公司收件契約與整合驗收依據，不重複施工個人 Harness。"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "操作規則",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "bulletList",
+        "content": [
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "個人 AI 在任務收尾核對使用結果並提交：當次問題／查詢、實際採用的知識 ID 與版本、採用片段／做法、適用情境、是否改動建議、實作結果及結果依據。多筆知識及其他處理方式分開註記，避免把所有結果歸功於查到的每筆知識。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "結果為「已解決／部分解決／未解決／確定未採用／查無可用知識／收尾未驗證」。未採用及查無結果必填原因；查無可用知識時不強迫填入不存在的知識 ID。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "「尚未使用／驗證中」只更新進度，仍待最終結果；沒有回報持續列為待回報，不能由沉默、任務結束、沒有追問或模型自評推定已解決。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "同一任務多次查詢可合併回報，但每次查詢都須有明確對應結果及註記，不能只處理最後一次。相同查詢的傳輸重試沿同一查詢識別去重。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "區分同仁回報與可核對的測試／操作紀錄或實際產物。個人 AI 只整理已有結果，不能補造驗證證據；單次成功只代表該情境，單次失敗不直接判整筆知識錯誤。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "公司端成功持久保存並回覆收件結果後，個人端才能標記本次結果回報完成。結果修訂保留原內容、來源、回傳時間與修訂關係，同一案例重送或多次修訂不重複計入獨立成功案例。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "公司控制台提供查詢後待回報追蹤，在既有可見範圍內顯示提交人、查詢／任務、時間、相關知識版本、進度與最終回報。週回顧已完成不代表這些查詢已回報；待結果回報也不改寫原週回顧紀錄。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "常駐 AI 可讀取獲准的使用結果及對應來源作後續評估；需要更正知識或裁決衝突時走既有 Owner 核准，不直接覆寫 KM，也不因每次無答案自動開 Jira。"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "驗收條件",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "orderedList",
+        "attrs": {
+          "order": 1
+        },
+        "content": [
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "同一人發出一筆命中知識的查詢及一筆查無結果的查詢，公司端可逐筆讀回待回報紀錄、查詢與公司回覆；相同識別的重試不新增第二筆。無可確認關聯的回傳不得掛到另一人的查詢。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "使用知識 v2 後公司已發布 v3，提交「已解決」及實作註記後仍連回原查詢、公司回覆、知識 v2 與結果依據，成功收件後該筆回報完成；原週回報紀錄維持。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "一項任務查詢兩次且只採用其中一筆結果，可合併回報並分別註記採用／未採用原因；漏回一筆時該筆仍待回報。查到但未採用的知識不計入成功或失敗。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "「尚未使用／驗證中」成功送出後只更新進度，仍待最終結果。「確定未採用／查無可用知識」未填原因時拒絕完成；有原因後可完成，且不捏造知識 ID 或解決證據。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "傳送或保存失敗時，個人端及公司端不宣稱回報完成，保留失敗原因與待回報；重送成功只更新對應紀錄一次。先未解決、後已解決的修訂均可回讀，不能抹除先前結果。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "控制台切換既有組別／狀態範圍後，待回報件數與清單一致，可追至原查詢、知識版本及最新註記；無權查看的資料不出現。結果供評估使用，但不直接改變知識核准狀態或 KM 本文。"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "依賴與追溯",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "bulletList",
+        "content": [
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "MNG-523",
+                    "marks": [
+                      {
+                        "type": "link",
+                        "attrs": {
+                          "href": "https://multiforcedatateam.atlassian.net/browse/MNG-523"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "text": "：公司知識主線。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "SSP-285",
+                    "marks": [
+                      {
+                        "type": "link",
+                        "attrs": {
+                          "href": "https://multiforcedatateam.atlassian.net/browse/SSP-285"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "text": "：知識查詢、來源與版本。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "SSP-324",
+                    "marks": [
+                      {
+                        "type": "link",
+                        "attrs": {
+                          "href": "https://multiforcedatateam.atlassian.net/browse/SSP-324"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "text": "、"
+                  },
+                  {
+                    "type": "text",
+                    "text": "SSP-352",
+                    "marks": [
+                      {
+                        "type": "link",
+                        "attrs": {
+                          "href": "https://multiforcedatateam.atlassian.net/browse/SSP-352"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "text": "：個人最小佐證與公司收件接點。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "同 repo 規劃：.work/JIRA-KNOWLEDGE-20261005/COMPANY-KNOWLEDGE-CONTINUOUS-LLM-PLAN-20261207.md，「查詢後知識使用結果必回報（獨立功能）」；Owner 2026-12-07 定案。"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "尚未定案的操作值",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "結果回報期限、提醒時點及頻率另定；本票不套用週五 19:00 的員工回顧截止、不啟用 Teams 排程，也不新增未回報就禁止後續查詢的規則。完整常駐評估與商用模型切換依各自範圍接續，本票交付可供它們使用的真實結果紀錄。"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "pm-handoff-identity: SSP|MNG-523|QUERY-OUTCOME-REQUIRED-20261207"
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 3
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "初步回報與明確收尾接續（2026-12-07 定案）"
+          }
+        ]
+      },
+      {
+        "type": "orderedList",
+        "attrs": {
+          "order": 1
+        },
+        "content": [
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "接收 SSP-359 每週回顧產生的結果／初步進度，分開保存「初步回報已收到」與「最終結果回報完成」。專案未完待續或驗證中時，公司先能讀到初步答案，最終結果仍待追蹤；已知結果由個人 LLM 依實作、驗證及既有個人審核紀錄自動整理，不另要求逐筆人工確認上傳。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "只有個人端帶回使用者明確要求收尾的關聯註記，才可接受「收尾／未驗證」作為結束本次結果回報追蹤的處置；不計入知識成功或失敗，並保留日後續作補結果的版本關係。停止使用、關閉程式或長時間無活動不能推定取消或完成。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "以本週有實際調用但沒有新知識提交的樣本驗證：可收到使用結果或初步進度，不受新增知識件數為零影響。傳送／保存失敗不標為收到，重送不重複計算；進度回報不解除最終結果義務，明確收尾且未驗證則按前項結束追蹤。"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "blockers": []
+}

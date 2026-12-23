@@ -1,0 +1,16 @@
+{
+  "full_tests": 217,
+  "full_seconds": 67.992,
+  "focused_tests": 11,
+  "focused_seconds": 38.672,
+  "first_full_failure": "既有未改逾時測試缺raw_usage",
+  "isolated_retry": "1 PASS 1.078s",
+  "failure_cause": "NOT_PROVEN",
+  "logs": {
+    "cua-repair2-full-tests.log": "15e3c2a96456e80035f14f72efebfa5ff8463d5f6cb8c933cbb19f29179a4738",
+    "cua-repair2-focused-tests.log": "cef85c895ba5f4e970b32e4eaad647c6a4f8adf10a1ccd09741efbc27b16577e",
+    "cua-repair2-full-tests-first-failure.log": "3dd0119e048c7f4f92734fc85d268924724c9c277d9d02bd12688a3bf5ea2119",
+    "cua-repair2-isolated-native-timeout.log": "1952a377126da2e022d69917811d1f9273dfcd7f73eb11ed431768adc170f409"
+  },
+  "review_request_sha256": "9dc269b0abbeac2269ac13a5bdacb33550b77c0b7326501c2dda7c37d41eb798"
+}

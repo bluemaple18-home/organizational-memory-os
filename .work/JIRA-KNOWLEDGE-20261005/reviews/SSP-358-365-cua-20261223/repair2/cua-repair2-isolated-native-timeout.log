@@ -1,0 +1,6 @@
+test_native_timeout_preserves_usage_and_reaps_term_resistant_child (test_codex_client.NativeCodexClientTest.test_native_timeout_preserves_usage_and_reaps_term_resistant_child) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 1.078s
+
+OK

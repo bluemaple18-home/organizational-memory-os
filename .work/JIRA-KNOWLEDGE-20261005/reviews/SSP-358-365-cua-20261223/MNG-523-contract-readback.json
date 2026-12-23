@@ -1,0 +1,464 @@
+{
+  "key": "MNG-523",
+  "id": "48423",
+  "summary": "[P1] 公司知識庫 MVP｜個人 Jira 知識匯整、衝突裁決與 KM 留檔 5/26",
+  "status": "進行中",
+  "description": {
+    "type": "doc",
+    "version": 1,
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "背景與目的",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "同仁完成個人知識庫的週回顧後，將適合公司的知識上傳。公司需要統一彙整並淬鍊這些內容、比對公司 KM 既有知識、找出衝突，再由主責知識 Owner 裁決與核准，形成可供 AI 調閱的公司知識。同時，透過中控台掌握每位同仁的每週回報及待處理狀態。"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "五項主要職責",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "orderedList",
+        "attrs": {
+          "order": 1
+        },
+        "content": [
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "串接個人端並接收知識。",
+                    "marks": [
+                      {
+                        "type": "strong"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "text": " 首批從已裝好個人知識庫的同仁開始，安裝完成即可連上公司端並納入週回報追蹤。同仁完成個人 Jira／個人知識庫回顧後上傳，保留提交人、組別、所涵蓋週次、來源與版本。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "彙整、淬鍊與衝突比對。",
+                    "marks": [
+                      {
+                        "type": "strong"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "text": " 系統整合同主題的提交，淬鍊成可重用的知識草稿，保留原始提交與來源。同時比對本次提交及公司 KM 既有知識，列出差異、衝突與缺少佐證之處。LLM 提出整理結果及處置建議，知識內容的採用或不採用由 Owner 確認並留紀錄。分類及入庫位置由 LLM 整理。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "交由主責知識 Owner 裁決及核准。",
+                    "marks": [
+                      {
+                        "type": "strong"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "text": " 審核儀表板提供草稿、來源、衝突與補件狀態。每條知識指定一位主責 Owner，全新知識先交提交人所屬組別的 Owner 確認歸屬，跨組時協調主責 Owner，由他取得相關佐證並裁決。所有正式知識都須經核准，包含沒有衝突的內容。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "追蹤每人每週的回報。",
+                    "marks": [
+                      {
+                        "type": "strong"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "text": " 同仁可自行選擇回顧與上傳時間，每週至少完成一次回顧，週五 19:00（台北時間）為當週回報截止。中控台呈現已提交、已回顧無可提交、未回報及已補回報，保留對應週次和實際時間。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "撰寫公司知識並整合至 KM。",
+                    "marks": [
+                      {
+                        "type": "strong"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "text": " 系統先撰寫完整草稿，附來源、適用條件及衝突處理結果，Owner 看過並核准該版本後寫入公司 KM。公司 KM 是全部知識整合、撰寫與留檔的地方，提供 AI 可理解的調閱方式及內容狀態。"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "分類整理與內容核准（2026-12-07 定案）",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "LLM 負責分類、入庫位置及知識間的關聯整理，隨知識累積判斷是否形成新分類、併入既有分類或調整位置。Owner 負責知識內容、來源、必要佐證與衝突裁決；主責 Owner 的指派與知識分類分開處理。"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "Owner 可回饋「目前無合適分類」，補充說明選填。無合適分類或 LLM 尚未提供分類／位置，均不得單獨阻擋知識內容核准及 KM 入庫。已核准的新知識先留存在公司 KM 待整理區，更新知識保留原條目及既有位置；分類狀態標示「待 LLM 整理」。此狀態與待審核、待裁決、待補件分別呈現。"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "保留原分類建議、Owner 回饋、內容核准版本及入庫結果。後續分類新增、移動或合併保留前後位置、原因、時間及來源關聯；分類整理不改寫已核准的知識主張。涉及內容修訂時仍須 Owner 核准並保留舊版。分類未定的已核准內容仍可供 AI 調閱，原有衝突及來源揭露規則持續適用。"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "目前運作方式與後續方向",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "目前採每週五截止後集中萃取一批，Owner 審核該批草稿。之後收到的資料先收件並更新回報狀態，納入下一輪萃取。已完成回報與知識是否已核准，分別呈現各自進度。"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "後續架構方向為持續接收新知識，由 LLM 隨新提交進行淬鍊、比對及整理待審草稿。每週回顧仍是同仁的最低頻率要求，知識處理可逐步改為持續運作。"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "Owner 審核與紀錄",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "Owner 可直接修改草稿，再核准該版本。缺少佐證時要求原提交人補充，填寫原因後透過既有溝通管道通知。補充資料接回同一筆提案，再由 Owner 審核。"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "每次修改新增版本，保留原內容、修改人、時間及核准紀錄。原始提交、萃取結果、建議理由、補件、裁決、採用或不採用及 KM 留檔，均保留完整處理紀錄。"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "同一主題中可獨立理解、適用條件清楚的已確認內容，可以先由 Owner 核准入庫，衝突部分維持待裁決。儀表板顯示待審天數與積壓件數，供掌握處理進度。"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "衝突處理與 AI 調閱",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "新知識與公司 KM 既有內容發生衝突時，保留原內容並標記「有衝突待裁決」，等 Owner 核准後更新。"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "AI 調閱時須能辨識適用條件、來源、版本與衝突狀態。若存在 A、B 衝突，要說明分歧與相關來源，告知可詢問相關人士處理，禁止自行挑選其中一個答案。查不到可用知識時明確回覆，後續補充需求由使用者提出。"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "週回報、中控台與角色",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "bulletList",
+        "content": [
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "當週回報「已回顧，無可提交」算完成回報，上傳件數為 0。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "已提交後被要求補件，當週仍算已提交，同時保留待補件狀態。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "截止後上傳或回報無可提交，標示「已補回報」，保留實際時間與逾期紀錄。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "同仁可一次說明提交涵蓋「上週＋這週」，中控台將對應兩週標為已回報，從未交清單移除，並保留原有逾期及上傳紀錄。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "專案負責人查看全公司的每週回報總覽，各組 Owner 查看自己組別的提交與待處理事項。其他同仁調閱知識依實際需求處理。"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "後續支線",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "bulletList",
+        "content": [
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "每週未回報的提醒透過 Teams 通知，串接、提醒時間與頻率於該支線定義。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "個人端查看提交處理結果，以及對產出正確知識的貢獻者提供遊戲化獎勵，接回既有北極星的 Achievement／Engagement 規劃。主線保留來源、提交人及核准結果，供貢獻追溯。"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "本主票承載公司線的主要職責、角色與運作共識，後續開發工作依此拆分。"
+          }
+        ]
+      }
+    ]
+  },
+  "blockers": []
+}

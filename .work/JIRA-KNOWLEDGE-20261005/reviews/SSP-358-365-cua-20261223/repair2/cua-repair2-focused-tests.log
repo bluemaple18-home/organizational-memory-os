@@ -1,0 +1,16 @@
+test_disabled_identity_and_cua_failure_do_not_write_reports (test_cua_usage.CuaUsageHTTPTest.test_disabled_identity_and_cua_failure_do_not_write_reports) ... ok
+test_evaluation_storage_faults_do_not_repeat_model_calls_or_invent_completion (test_cua_usage.CuaUsageHTTPTest.test_evaluation_storage_faults_do_not_repeat_model_calls_or_invent_completion) ... ok
+test_evaluation_uses_trusted_model_policy_and_is_not_recalled_on_replay (test_cua_usage.CuaUsageHTTPTest.test_evaluation_uses_trusted_model_policy_and_is_not_recalled_on_replay) ... ok
+test_model_use_outage_and_revocation_are_not_reported_as_success (test_cua_usage.CuaUsageHTTPTest.test_model_use_outage_and_revocation_are_not_reported_as_success) ... ok
+test_old_reply_keeps_its_version_and_checks_old_and_current_source_permissions (test_cua_usage.CuaUsageHTTPTest.test_old_reply_keeps_its_version_and_checks_old_and_current_source_permissions) ... ok
+test_owner_identity_scope_and_batch_validation_do_not_cross_people (test_cua_usage.CuaUsageHTTPTest.test_owner_identity_scope_and_batch_validation_do_not_cross_people) ... ok
+test_partial_source_authority_failure_stops_before_intake_or_model (test_cua_usage.CuaUsageHTTPTest.test_partial_source_authority_failure_stops_before_intake_or_model) ... ok
+test_pending_final_revision_no_hit_and_restart_keep_exact_receipts (test_cua_usage.CuaUsageHTTPTest.test_pending_final_revision_no_hit_and_restart_keep_exact_receipts) ... ok
+test_report_storage_faults_return_retryable_status_and_keep_original_receipt (test_cua_usage.CuaUsageHTTPTest.test_report_storage_faults_return_retryable_status_and_keep_original_receipt) ... ok
+test_revoked_historical_source_cannot_reappear_in_model_or_old_evaluation (test_cua_usage.CuaUsageHTTPTest.test_revoked_historical_source_cannot_reappear_in_model_or_old_evaluation) ... ok
+test_unconfigured_evaluation_rejects_without_persisting_attempt (test_cua_usage.CuaUsageHTTPTest.test_unconfigured_evaluation_rejects_without_persisting_attempt) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 38.672s
+
+OK

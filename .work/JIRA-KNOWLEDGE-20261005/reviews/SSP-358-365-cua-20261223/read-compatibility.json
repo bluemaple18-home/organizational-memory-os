@@ -1,0 +1,21 @@
+{
+  "status": "PASS",
+  "kind": "PREVIOUS_STORE_READ_COMPATIBILITY_NOT_DEPLOYMENT_ROLLBACK",
+  "previous_commit": "c807e2b",
+  "new_candidate": "9c1def695c673815ca9dd0ff43b9021c5fdb5b66",
+  "same_usage_projection": true,
+  "count": 1,
+  "reported_solved": 1,
+  "evaluation_history_retained": true,
+  "same_store_bytes": true,
+  "store_sha256": "82ea37bad9568101ed73f3f4f50a4e905c56bd4be61f156d0bd358f0be1e8870",
+  "model": "synthetic-evaluation",
+  "probe_correction": "以實際案例 identity 與非空 count 驗投影，不以不存在身分的兩份空清單作證。",
+  "applies_to_candidate": "2c1fb6716bfdb0f578096e4ef9d9d2c7107fbca1",
+  "unchanged_core_source_paths": [
+    "product/company-knowledge/python/knowledge_evaluation.py",
+    "product/company-knowledge/python/knowledge_usage.py",
+    "product/company-knowledge/python/knowledge_read.py",
+    "product/company-knowledge/python/company_store.py"
+  ]
+}

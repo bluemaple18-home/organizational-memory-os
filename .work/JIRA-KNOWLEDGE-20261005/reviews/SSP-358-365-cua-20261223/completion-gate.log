@@ -1,0 +1,7 @@
+PHASE workspace_contract start
+[FAIL] workspace 缺少 brief.md
+[FAIL] workspace 缺少 context_manifest.md
+[FAIL] workspace 缺少 status.md
+[FAIL] workspace 缺少 result.md
+[FAIL] workspace 缺少 evidence/
+PHASE workspace_contract fail

@@ -1,0 +1,29 @@
+{
+  "candidate_commit": "2c1fb6716bfdb0f578096e4ef9d9d2c7107fbca1",
+  "candidate_sha256": "b588d5dd66f029c3ae54c0f86ba05a40230f0e4da0348e6a05ca6af62731415a",
+  "review_request_sha256": "9dc269b0abbeac2269ac13a5bdacb33550b77c0b7326501c2dda7c37d41eb798",
+  "CC": {
+    "entry": "/opt/homebrew/bin/claude",
+    "model": "claude-opus-5",
+    "effort": "high",
+    "session_id": "8a101abf-8487-40f1-b648-5e75e257a6e1",
+    "mode": "official print resume",
+    "local_verdict": "GO",
+    "ticket_completion_verdict": "NO_GO",
+    "report_sha256": "50c1edfb8c3fa802bbde8520c996778e1bebab35186d09ce091344970a363a4c",
+    "trace_sha256": "267ef0122cff0e3be92d60b2ce80c21640c94c7c23dbbe35d9e3ec62288f863d"
+  },
+  "GEMINI": {
+    "entry": "/Users/matt/ai-core/.tools/antigravity-cli/agy",
+    "model": "gemini-4-neon-medium",
+    "conversation_id": "e1402ff0-802f-4eea-889d-28380339cdce",
+    "useG1Credits": false,
+    "local_verdict": "GO",
+    "ticket_completion_verdict": "NO_GO",
+    "report_sha256": "bb5ba0646ff87ff013edba7fae26e144aa7e4fa2cc45fc076a83981fef234807",
+    "trace_sha256": "f48967053b0bb845808d1e1041c0ff1b0bf2f0ab8f4d6f8731f9cf53d96434ed"
+  },
+  "reviewer_execution": "兩方只讀內嵌固定來源，未執行測試；實跑由Mainline完成",
+  "cost": "UNKNOWN",
+  "remaining_findings": "只留原未變契約／正式接線與文件精確度觀察，不新增票或改本批程式候選"
+}

@@ -1,0 +1,82 @@
+{
+  "status": "LOCAL_ACCEPTED_TICKETS_NOT_CLOSED",
+  "candidate_commit": "2c1fb6716bfdb0f578096e4ef9d9d2c7107fbca1",
+  "candidate_sha256": "b588d5dd66f029c3ae54c0f86ba05a40230f0e4da0348e6a05ca6af62731415a",
+  "local_review": {
+    "CC": "GO",
+    "GEMINI": "GO",
+    "blocking_findings": []
+  },
+  "tests": {
+    "full_tests": 217,
+    "full_seconds": 67.992,
+    "focused_tests": 11,
+    "focused_seconds": 38.672,
+    "first_full_failure": "既有未改逾時測試缺raw_usage",
+    "isolated_retry": "1 PASS 1.078s",
+    "failure_cause": "NOT_PROVEN",
+    "logs": {
+      "cua-repair2-full-tests.log": "15e3c2a96456e80035f14f72efebfa5ff8463d5f6cb8c933cbb19f29179a4738",
+      "cua-repair2-focused-tests.log": "cef85c895ba5f4e970b32e4eaad647c6a4f8adf10a1ccd09741efbc27b16577e",
+      "cua-repair2-full-tests-first-failure.log": "3dd0119e048c7f4f92734fc85d268924724c9c277d9d02bd12688a3bf5ea2119",
+      "cua-repair2-isolated-native-timeout.log": "1952a377126da2e022d69917811d1f9273dfcd7f73eb11ed431768adc170f409"
+    },
+    "review_request_sha256": "9dc269b0abbeac2269ac13a5bdacb33550b77c0b7326501c2dda7c37d41eb798"
+  },
+  "read_compatibility": "PASS_UNCHANGED_CORE_REBOUND",
+  "jira": {
+    "source": "EXISTING_PERSONAL_PYTHON_OAUTH_READ_ONLY",
+    "mutations": 0,
+    "issues": [
+      {
+        "key": "SSP-358",
+        "id": "48464",
+        "summary": "[公司知識] 查詢後知識使用結果必回報與待回報追蹤",
+        "status": "待辦事項",
+        "status_category": "new",
+        "resolution": null,
+        "updated": "2026-12-08T16:28:11.482+0800"
+      },
+      {
+        "key": "SSP-365",
+        "id": "48491",
+        "summary": "[公司知識] 查用歷程與實作結果持續評估",
+        "status": "待辦事項",
+        "status_category": "new",
+        "resolution": null,
+        "updated": "2026-12-08T16:32:02.948+0800"
+      },
+      {
+        "key": "SSP-361",
+        "id": "48487",
+        "summary": "[公司知識] 公司網路服務與既有模型帳號接線",
+        "status": "待辦事項",
+        "status_category": "new",
+        "resolution": null,
+        "updated": "2026-12-14T14:43:18.009+0800"
+      },
+      {
+        "key": "MNG-523",
+        "id": "48423",
+        "summary": "[P1] 公司知識庫 MVP｜個人 Jira 知識匯整、衝突裁決與 KM 留檔 5/26",
+        "status": "進行中",
+        "status_category": "indeterminate",
+        "resolution": null,
+        "updated": "2026-12-23T14:33:31.610+0800"
+      }
+    ]
+  },
+  "formal_cua": "Owner 明示待工程師，不重新追 Jira OAuth 或 MCP",
+  "ticket_completion": "原兩方均NO_GO，SSP365仍有SSP361前置，正式整合／持續服務未驗；沒有擅改AC或關係",
+  "published_company_commit": "c807e2b",
+  "new_batch_pushed": false,
+  "deployment": false,
+  "completion_gate": "FAIL_LEGACY_CARD_DIRECTORY_MISSING_GENERIC_WORKSPACE_CONTRACT",
+  "nonblocking_decisions": {
+    "R2-NB-1": "保存OS例外回503；裸權限／格式保護仍404。這是既有安全拒絕，尚未擴張Store型別。",
+    "R2-NB-2": "outcome_unknown只在保存OS例外有明示，缺欄位不能推論False。所有傳輸／服務失敗均用原識別對帳；report可能保存後CUA才故障，不採納其餘503一律未寫入的建議。",
+    "R2-NB-3": "保留partial_source測試bytes斷言，作begin前用途核對順序契約。",
+    "R2-NB-4": "Mainline範圍裁決留原未變結構；Owner只有正式CUA待工程師的明示，不宣稱Owner另核這些建議。",
+    "R2-NB-5": "首輪既有逾時測試缺usage原因未證明，保留原件與一次隔離／完整複核，未改或放寬。"
+  }
+}

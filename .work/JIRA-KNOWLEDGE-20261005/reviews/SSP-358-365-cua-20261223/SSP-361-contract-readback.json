@@ -1,0 +1,141 @@
+{
+  "key": "SSP-361",
+  "id": "48487",
+  "summary": "[公司知識] 公司網路服務與既有模型帳號接線",
+  "status": "待辦事項",
+  "description": {
+    "type": "doc",
+    "version": 1,
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "使用者故事：身為已接入同仁，我希望公司電腦開機時能在公司網路連線並使用知識服務，以便個人 AI 穩定提交與調閱知識。"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "本次差異：接續 SSP-352 的連線與收件，補本機固定服務、Python 模型接線、既有帳號額度及中斷恢復；不新增商用計費或遠端入口。"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "驗收條件"
+          }
+        ]
+      },
+      {
+        "type": "orderedList",
+        "attrs": {
+          "order": 1
+        },
+        "content": [
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "在 專案負責人指定的目前電腦啟動後，已接入同仁可由同一公司網路連線，服務沿既有可信身分及來源限制處理；未取得可讀範圍的請求不能取得內容。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "以目前帳號獲准的模型接點執行一項實際整理工作，可讀回模型、輸入版本、結果、實際可取得的用量與耗時；未知費用保持未知，不自動切付費 API 或繞過來源用途限制。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "斷線、程序重啟或逾時後，已保存的提交、待處理工作及結果仍可續接，重送不重複處理；服務不可用與查無可信知識分開呈現。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "額度受限或模型失敗時保留工作、原因及可重試進度；背景工作有明確停止／重試上限，不建立無界思考迴圈或另一套排程引擎。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "實際啟動前完成容量實測、監控、停損及既有回退要求，記錄啟動／檢查／恢復方式；未達條件不啟用常駐，操作不更動個人封存環境。"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "完成定義：由兩個既有身分驗正常／拒絕連線，完成一次真模型工作，重現斷線、程序重啟、額度／逾時與保存失敗；啟動按既有容量閘門。 驗收、限制及回退證據齊備後交付，不以元件示範代替產品完成。"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "依賴：SSP-360。整合驗收接點：SSP-352。\n沿用與關聯：SSP-352、SSP-336。保留原票範圍與狀態。\n詳細規格：.work/JIRA-KNOWLEDGE-20261005/COMPANY-MVP-JIRA-SLICES-20261208.md#cmvp-02；同儲存庫 COMPANY-KNOWLEDGE-CONTINUOUS-LLM-PLAN-20261207.md（2026-12-08 定案）。\n對應需求：FR-CMVP-07。\ntraces_to: FR-CMVP-07\npm-handoff-identity: SSP|MNG-523|COMPANY-MVP-20261208|CMVP-02"
+          }
+        ]
+      }
+    ]
+  },
+  "blockers": [
+    {
+      "key": "SSP-360",
+      "status": "Ready for QA"
+    }
+  ]
+}

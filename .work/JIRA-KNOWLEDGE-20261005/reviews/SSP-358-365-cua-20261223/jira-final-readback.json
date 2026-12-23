@@ -1,0 +1,42 @@
+{
+  "source": "EXISTING_PERSONAL_PYTHON_OAUTH_READ_ONLY",
+  "mutations": 0,
+  "issues": [
+    {
+      "key": "SSP-358",
+      "id": "48464",
+      "summary": "[公司知識] 查詢後知識使用結果必回報與待回報追蹤",
+      "status": "待辦事項",
+      "status_category": "new",
+      "resolution": null,
+      "updated": "2026-12-08T16:28:11.482+0800"
+    },
+    {
+      "key": "SSP-365",
+      "id": "48491",
+      "summary": "[公司知識] 查用歷程與實作結果持續評估",
+      "status": "待辦事項",
+      "status_category": "new",
+      "resolution": null,
+      "updated": "2026-12-08T16:32:02.948+0800"
+    },
+    {
+      "key": "SSP-361",
+      "id": "48487",
+      "summary": "[公司知識] 公司網路服務與既有模型帳號接線",
+      "status": "待辦事項",
+      "status_category": "new",
+      "resolution": null,
+      "updated": "2026-12-14T14:43:18.009+0800"
+    },
+    {
+      "key": "MNG-523",
+      "id": "48423",
+      "summary": "[P1] 公司知識庫 MVP｜個人 Jira 知識匯整、衝突裁決與 KM 留檔 5/26",
+      "status": "進行中",
+      "status_category": "indeterminate",
+      "resolution": null,
+      "updated": "2026-12-23T14:33:31.610+0800"
+    }
+  ]
+}

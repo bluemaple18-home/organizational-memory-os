@@ -1,0 +1,9 @@
+{
+  "full_tests": 216,
+  "full_seconds": 168.854,
+  "focused_tests": 10,
+  "focused_seconds": 34.778,
+  "full_log_sha256": "ce1cc2b20cae99040f7173678cc6a864c83662941cac7c0f5df7cc1ccfce71ad",
+  "focused_log_sha256": "54360a9c24fa4792d0c8dec7bb35ca8c8932a21ca0dc71cf9885f2e44d25008e",
+  "review_request_sha256": "a0b4837423e93a5d974f6c37d26ce8b4ecd73153e324f526daed2ceea5365a1f"
+}

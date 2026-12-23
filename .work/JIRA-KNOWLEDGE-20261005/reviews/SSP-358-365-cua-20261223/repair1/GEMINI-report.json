@@ -1,0 +1,109 @@
+{
+  "candidate_sha256": "ea1a9a964449acc772e70104bd1ec69586ef66b6e83fe1dea59687a8a0a50964",
+  "commit": "ff913ea7aa30d84d806e67a1c5c76415a38c8f3b",
+  "local_verdict": "GO",
+  "ticket_completion_verdict": "NO_GO",
+  "blocking_findings": [],
+  "nonblocking_findings": [
+    {
+      "location": "product/company-knowledge/python/test_cua_usage.py:80-92, 179-221 (CuaUsageHTTPTest)",
+      "cause": "本輪已補齊 Store 保存故障 6 個 subcase 與 attempt_id 純空白測試，但尚有少數邊界反例未以自動化測試覆蓋：query_id 純空白（雖與 attempt_id 共用同一迴圈驗證）、同 attempt_id 跨人重送至各自案件、CompanyHost.__init__ 部分注入評估參數被拒、evaluation_authorize 回傳非布林 truthy 值（如 1 或 'yes'）被拒，以及 HTTP 層衝突側別（readable_conflict）評估。",
+      "impact": "經靜態審查上述路徑皆已 fail-closed，但缺少自動化回歸測試保護；不影響本批有界 seam 的正確性或安全性。",
+      "evidence": "test_cua_usage.py:92 僅測 attempt_id='   '；test_cua_usage.py:58-221 共 10 項測試，未含上述邊界案例。",
+      "minimum_fix": "於 test_cua_usage.py 補充上述邊界情境的單元／HTTP 測試案例。",
+      "verification": "執行 unittest 確認新增案例皆通過。"
+    }
+  ],
+  "coverage": [
+    {
+      "path": "product/company-knowledge/bin/knowledge_server.py",
+      "lines": "1-185 (本次修正 L98-104)",
+      "symbols": [
+        "CompanyHandler._dispatch",
+        "CompanyServer.get_request",
+        "main"
+      ],
+      "checks_and_counterexamples": [
+        "核對 _dispatch L98-104：僅當 isinstance(error.__cause__, OSError) 時回 503 {'status': 'SERVICE_UNAVAILABLE', 'outcome_unknown': error.outcome_unknown}，其餘 StoreRejected 維持 404 {'status': 'NOT_FOUND'}。",
+        "核對原 Store 與呼叫鏈：company_store._with_data (L139-140)、_load (L150-151)、_save (L180-181) 於 OSError 時皆以 from error 保留 __cause__；_save 依 replaced 設定 outcome_unknown（before_replace=False、after_replace=True），_with_data 依 write 設定 outcome_unknown（讀取 False、寫入 True），_load 預設 False。",
+        "反例驗證（不誤判業務／權限拒絕為 503）：核對 company_host.py (L263, L298)、knowledge_read.py (L11 from None, L20/25/28/43/46/56/76/78)、knowledge_usage.py (含 L35/L46 from None)、knowledge_evaluation.py (L182/189/195/213/215) 與 company_store.py 已讀段落（含 JSON 損毀 ValueError/UnicodeError），其 StoreRejected.__cause__ 均非 OSError，在 POST /api/query、/api/usage-report、/api/usage-evaluation 及 GET /api/usage、/retrieve、/knowledge/<id>、/api/usage-reference/<id> 均維持 404，無回歸亦不洩漏案件存在性。"
+      ]
+    },
+    {
+      "path": "product/company-knowledge/python/company_host.py",
+      "lines": "1-332 (本次修正 L288-292)",
+      "symbols": [
+        "CompanyHost.__init__",
+        "CompanyHost._callbacks",
+        "CompanyHost._access",
+        "CompanyHost.usage",
+        "CompanyHost.report",
+        "CompanyHost.evaluate"
+      ],
+      "checks_and_counterexamples": [
+        "核對 evaluate L288-292：以 for key in ('attempt_id', 'query_id') 同時拒絕非字串、純空白（not payload[key].strip()）及長度超出 1..256，觸發 ValueError -> HTTP 400 INVALID_REQUEST；caller 仍無法注入 model、identity、scope 或其他額外欄位。",
+        "核對 evaluate L318-332：begin_usage_evaluation (knowledge_evaluation.py:253) 與 finish_usage_evaluation (L319, L328) 拋出之 StoreRejected(__cause__=OSError) 不被 EvaluationRejected 捕捉，且在無 HostRejected failures 時直接上浮至 _dispatch 回 503＋outcome_unknown；若同時有 CUA/用途 provider 故障，finally 仍優先保留原 HostRejected。"
+      ]
+    },
+    {
+      "path": "product/company-knowledge/python/test_cua_usage.py",
+      "lines": "1-258 (本次修正 L92, L179-237)",
+      "symbols": [
+        "CuaUsageHTTPTest.test_owner_identity_scope_and_batch_validation_do_not_cross_people",
+        "CuaUsageHTTPTest.test_report_storage_faults_return_retryable_status_and_keep_original_receipt",
+        "CuaUsageHTTPTest.test_evaluation_storage_faults_do_not_repeat_model_calls_or_invent_completion",
+        "storage_fault"
+      ],
+      "checks_and_counterexamples": [
+        "核對 L92：以真實 HTTP 請求傳入 attempt_id='   ' 驗證回 400。",
+        "核對 L179-195（回報故障 2 subcase）：透過真 HTTP 子程序與 CompanyStore(fault=storage_fault) 注入 before_replace/after_replace OSError，驗 503、SERVICE_UNAVAILABLE、outcome_unknown（False/True），原 report_id 重送收 200 與相同 receipt 且 history 長度為 1。",
+        "核對 L197-221（評估故障 4 subcase）：涵蓋 begin（save_number=1）與 finish（save_number=2）之 before_replace/after_replace。確認 begin before_replace 失敗不留紀錄且重送呼叫 1 次完成；begin after_replace 失敗已留待處理收件、重送 0 次模型呼叫且 finished_at/result 均為 None；finish before_replace 失敗已呼 1 次模型、重送不重呼且 finished_at/result 仍為 None 不冒充完成；finish after_replace 失敗已落盤、重送不重呼並回已完成結果。均為真實反例而非鏡像測試。",
+        "其餘既有 8 項測試路徑與語意維持不變。"
+      ]
+    },
+    {
+      "path": "product/company-knowledge/README.md",
+      "lines": "1-76 (本次修正 L72)",
+      "symbols": [
+        "公司查用收件與評估接點 (L68-76)"
+      ],
+      "checks_and_counterexamples": [
+        "核對 L72：清楚說明 Store I/O 故障回 503 SERVICE_UNAVAILABLE 並保留 outcome_unknown、呼叫端以原識別重送對帳、評估收件已保存但結果未落盤時同 attempt 只回待處理收件且不自動重呼模型，與程式碼及測試一致。"
+      ]
+    },
+    {
+      "path": "未變動參考檔案（沿前輪已讀行號與 SHA-256）",
+      "lines": "knowledge_evaluation.py:1-331; knowledge_usage.py:1-273; knowledge_read.py:1-99; company_store.py:25-27,51-104,120-184,681-726; test_cua_permissions.py:1-245; test_knowledge_evaluation.py:16-38",
+      "symbols": [
+        "CompanyStore._with_data/_load/_save/get",
+        "evaluate_usage/begin_evaluation/finish_evaluation",
+        "report_usage/list_usage",
+        "allowed/read_reviewed",
+        "FakeCuaAuthority/FakeEvaluationClient"
+      ],
+      "checks_and_counterexamples": [
+        "六檔 SHA-256 與前輪完全一致，沿前輪覆蓋範圍交叉核對 StoreRejected.__cause__ 與 outcome_unknown 傳遞鏈。"
+      ]
+    }
+  ],
+  "failure_recovery": {
+    "store_io_fault_on_report": "before_replace 失敗回 503＋outcome_unknown=False（未落盤），after_replace 失敗回 503＋outcome_unknown=True（已落盤）；兩者皆由呼叫端以原 report_id 重送，前者完成寫入、後者冪等回原 receipt，history 僅留 1 筆。",
+    "store_io_fault_on_evaluation": "begin 階段 before_replace 回 503＋outcome_unknown=False（未留收件、未呼模型，重送可正常執行 1 次）；begin 階段 after_replace 回 503＋outcome_unknown=True（收件已落盤、未呼模型，重送回 finished_at=None/result=None 且 0 次呼叫）；finish 階段 before_replace 回 503＋outcome_unknown=False（模型已呼 1 次但結果未落盤，重送不重呼且維持 finished_at=None/result=None，不冒充完成，新嘗試須明示新 attempt_id）；finish 階段 after_replace 回 503＋outcome_unknown=True（結果已落盤，重送不重呼並取得已完成紀錄）。",
+    "store_io_fault_on_read_and_query": "GET /api/usage、/retrieve、/knowledge/<id>、/api/usage-reference/<id> 與 POST /api/query 若遇 Store OSError，亦經由同一 _dispatch 分支回 503＋outcome_unknown（讀取為 False、寫入依階段為 False/True），避免誤報 404。",
+    "cua_and_policy_faults": "維持前輪保障：CUA 不可用回 503、停用回 401、用途 provider 故障保留原 503、模型中撤用途保存歷史但回 403 拒回件。"
+  },
+  "ticket_blockers": [
+    "正式公司 CUA 身分、權限組與來源 ACL 協定尚未由公司工程師確認並接入，目前僅使用測試用 FakeCuaAuthority。",
+    "SSP-365 的前置票 SSP-361 尚未完成。",
+    "本輪 HTTP seam 測試使用合成 FakeEvaluationClient，未於本輪接入正式模型 client、正式用途授權 provider 或執行真模型端到端驗證（僅延用既有核心之歷史 8+3 題真模型證據）。",
+    "正式公司網路環境（LAN / TLS / 常駐部署 / 兩既有公司身分實測）尚未驗證，目前僅限本機 loopback 子程序與私有合成 Store。",
+    "SSP-358 與 SSP-365 兩票仍為待辦，正式 AC 驗收、個人端銜接（SSP-359）與發版／關單條件均未完成，不可關單或增加 5/26 進度。"
+  ],
+  "unverified": [
+    "獨立實測執行：依唯讀審查規則未執行任何工具、命令或測試；本輪 216 tests PASS（全紀錄 SHA-256 ce1cc2b20cae99040f7173678cc6a864c83662941cac7c0f5df7cc1ccfce71ad）與 test_cua_usage 10 tests PASS 係引用 Mainline 提供之原始實測摘要，本審查者僅靜態讀碼，未自行重跑。",
+    "候選檔案雜湊與 Git 狀態：未存取本機檔案系統或執行 git/shasum，未獨立驗證 commit ff913ea7aa30d84d806e67a1c5c76415a38c8f3b 與各檔案 SHA-256。",
+    "product/company-knowledge/python/company_store.py 未內嵌行號（L1-24, L28-50, L105-119, L185-680, L727 至檔尾）未覆蓋，因此未驗證該等未附行號中是否存在非 I/O 路徑以 from OSError 拋出 StoreRejected（例如 _check_paths/_ensure_directory 等皆屬路徑/檔案系統操作）。",
+    "product/company-knowledge/python/test_knowledge_evaluation.py 未內嵌行號（L1-15, L39 至檔尾）未覆蓋。",
+    "未內嵌之相依模組與測試檔案：knowledge_retrieval.py、synthetic_model.py、codex_client.py、jira_queue.py、test_company_host.py、test_knowledge_usage.py 等均未讀取，未驗證其內部實作。"
+  ]
+}

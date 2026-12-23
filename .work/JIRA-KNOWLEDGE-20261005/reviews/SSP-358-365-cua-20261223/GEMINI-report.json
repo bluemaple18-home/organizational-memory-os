@@ -1,0 +1,214 @@
+{
+  "candidate_sha256": "7e52243c7557f514bc5ba70741b1814376da08ad3ad3486cb7e3f24a63781626",
+  "commit": "9c1def695c673815ca9dd0ff43b9021c5fdb5b66",
+  "local_verdict": "GO",
+  "ticket_completion_verdict": "NO_GO",
+  "blocking_findings": [],
+  "nonblocking_findings": [
+    {
+      "location": "product/company-knowledge/bin/knowledge_server.py:98-100 (CompanyHandler._dispatch)",
+      "cause": "CompanyStore._with_data (company_store.py:139-140) 與 CompanyStore._save (company_store.py:180-181) 在鎖檔或原子寫入發生 OSError 時，拋出 StoreRejected(..., outcome_unknown=...)；而 CompanyHandler._dispatch 統一將所有 StoreRejected 映射為 HTTP 404 NOT_FOUND（延續既有設計）。",
+      "impact": "當 POST /api/usage-report 或 POST /api/usage-evaluation 遭遇磁碟滿、I/O 錯誤或鎖檔異常時，HTTP 呼叫端收到 404 NOT_FOUND 而非 503 SERVICE_UNAVAILABLE，無法從狀態碼區分「查無案件／跨人拒絕／輸入衝突」與「暫時性儲存失敗且 outcome_unknown 須以原 id 重送對帳」。不造成資料毀損、權限洩漏或重複執行，但降低儲存故障下的可觀測性與重試明確性。",
+      "evidence": "knowledge_server.py:98-100 與 company_store.py:25-27, 139-140, 180-181；本批未修改該例外分支，且 test_cua_usage.py 未含 HTTP 層 Store fault injection 測試。",
+      "minimum_fix": "在 CompanyHandler._dispatch 中對 StoreRejected 檢查 getattr(error, 'outcome_unknown', False)（或於 Store 區分 I/O 失敗類型），於儲存層失敗時回傳 503 SERVICE_UNAVAILABLE，保留業務／權限拒絕回 404。",
+      "verification": "於測試中注入 CompanyStore(dir, fault=...) 模擬 before_replace 與 after_replace 故障，確認 /api/usage-report 與 /api/usage-evaluation 回 503，且以相同 report_id / attempt_id 重送可正確對帳。"
+    },
+    {
+      "location": "product/company-knowledge/python/company_host.py:288-291 (CompanyHost.evaluate)",
+      "cause": "對 attempt_id 與 query_id 僅檢查 isinstance(..., str) 與 1 <= len <= 256，未檢查 .strip()（對比 CompanyHost.query:248 與 knowledge_usage._text:19-20 皆要求非純空白）；knowledge_evaluation.begin_evaluation:181 亦僅檢查長度。",
+      "impact": "若呼叫端傳入純空白字串作為 attempt_id（例如 \"   \"），會被視為有效識別寫入評估紀錄，與其他識別欄位驗證規範略不一致，但不影響權限隔離或評估正確性。",
+      "evidence": "company_host.py:289-290 與 knowledge_evaluation.py:181。",
+      "minimum_fix": "於 company_host.py:289 增加 or not payload[key].strip() 檢查，使純空白識別於 HTTP 層即回 400 INVALID_REQUEST。",
+      "verification": "於 test_cua_usage.py 增加 attempt_id='   ' 測試案例，確認回 400 且未寫入 Store。"
+    },
+    {
+      "location": "product/company-knowledge/python/test_cua_usage.py:15-177 (CuaUsageHTTPTest)",
+      "cause": "測試覆蓋了多數核心流程，但尚未針對本批 seam 補齊幾項邊界反例測試：同 attempt_id 跨人重送至各自案件、CompanyHost.__init__ 部分注入評估參數被拒、evaluation_authorize 回傳非布林 truthy 值（如 1 或 'yes'）被拒、HTTP 層衝突側別評估（readable_conflict）及 HTTP 層 Store 保存故障重送。",
+      "impact": "程式碼路徑經靜態審查皆成立（fail-closed），但缺乏對應自動化回歸保護，未來重構時較易退化。",
+      "evidence": "test_cua_usage.py:58-177 僅含 8 項測試，未覆蓋上述 5 個邊界情境。",
+      "minimum_fix": "於 test_cua_usage.py 補充上述邊界情境的單元／HTTP 測試。",
+      "verification": "執行 unittest discover 確認新增案例全數通過。"
+    }
+  ],
+  "coverage": [
+    {
+      "path": "product/company-knowledge/python/company_host.py",
+      "lines": "1-331",
+      "symbols": [
+        "HostRejected",
+        "jira_get",
+        "Principal",
+        "JiraAuthority",
+        "CompanyHost.__init__",
+        "CompanyHost._callbacks",
+        "CompanyHost._access",
+        "CompanyHost.retrieve",
+        "CompanyHost.get",
+        "CompanyHost.query",
+        "CompanyHost.references",
+        "CompanyHost.usage",
+        "CompanyHost.report",
+        "CompanyHost.evaluate"
+      ],
+      "checks_and_counterexamples": [
+        "__init__ (L149-170): 強制 authority 具備 authenticate/current/readable_sources；評估三參數（evaluation_client/evaluation_model/evaluation_authorize）須全為 None 或同時有效，防半套注入。",
+        "usage (L269-274): 讀前後均呼叫 authority.current(principal)，固定傳 identity=principal.account_id、scope=self.scope，不暴露 include_scope；list_usage 不含 reply.context 正文。",
+        "report (L276-283): 嚴格限制 payload 鍵集合為 {'report_id', 'cases'}，寫前後均核 authority.current(principal)，整批驗證與原子寫入委由 store.report_usage。",
+        "evaluate (L285-331): 嚴格限制 payload 為 {'attempt_id', 'query_id'}，HTTP 無法注入 model/client/authorize/scope/identity；未設定 client 時直接 503 EVALUATION_UNAVAILABLE 且不碰 Store；先經 self.usage(principal) 確認本人所有權，再從 usage_evaluation_case 建立 candidates+results 的 versions 映射，交由 _access/_callbacks 同時核對舊版與現行版 source_refs。",
+        "反例驗證（用途 provider 故障）: authorize() 與 can_evaluate() 經 checked() 攔截 HostRejected 寫入 failures，即使 knowledge_read.allowed() 將例外轉為 StoreRejected，finally 區塊仍重拋 failures[0]，保留原 503/401 而非誤回 404。",
+        "反例驗證（模型中撤用途）: evaluate_usage 在模型回件後寫入歷史，回到 evaluate() L322-324 再核 authority.current 與 authorize(last_request)，撤權時拋 403 EVALUATION_NOT_PERMITTED 拒絕回件；後續若無用途權限重送同 attempt_id，會在 evaluate_usage L251 被拒回 403。",
+        "反例驗證（同 attempt_id 跨人）: B 以 A 的 query_id 呼叫時於 L295-297 遭 404 拒；B 以自己 query_id 但沿用 A 的 attempt_id 時，於 knowledge_evaluation.begin_evaluation L186-189 因 query_id/request_digest 不符遭 StoreRejected (404) 拒，無跨人覆蓋或洩漏。",
+        "反例驗證（來源改變後重送同 attempt_id）: 歷史來源撤權後 prepare_evaluation 產出不同 catalog 與 request_digest，begin_evaluation L186 拒回 404，不回傳舊評估結果。"
+      ]
+    },
+    {
+      "path": "product/company-knowledge/bin/knowledge_server.py",
+      "lines": "1-181",
+      "symbols": [
+        "CompanyHandler._reply",
+        "CompanyHandler.do_GET",
+        "CompanyHandler.do_POST",
+        "CompanyHandler._dispatch",
+        "CompanyServer.get_request",
+        "main"
+      ],
+      "checks_and_counterexamples": [
+        "_dispatch (L49-110): 所有請求強制單一 Authorization header 經 authority.authenticate；POST 僅開放 /api/query、/api/usage-report、/api/usage-evaluation，禁 query string 與 Transfer-Encoding，限單一 Content-Length <= 32768、application/json、utf-8，以 _pairs/_constant 擋重複 key 與 NaN/Infinity。",
+        "GET /api/usage (L78-82): 僅接受可選單一 status=PENDING|COMPLETE，額外參數（如 identity/scope）或重複 status 回 400。",
+        "main (L130-177): evaluation_client/evaluation_model/evaluation_authorize 僅為 Python keyword-only 參數，無 CLI 旗標；無 authority 時在綁 port 與開 Store 前回 exit 2；預設 loopback 127.0.0.1，非 loopback 強制 TLS。"
+      ]
+    },
+    {
+      "path": "product/company-knowledge/python/test_cua_usage.py",
+      "lines": "1-203",
+      "symbols": [
+        "CuaUsageHTTPTest",
+        "RecordingClient",
+        "--serve-usage-fixture"
+      ],
+      "checks_and_counterexamples": [
+        "透過原 knowledge_server.main 啟動真 HTTP loopback 子程序，重用 FakeCuaAuthority（五種身分）與 FakeEvaluationClient。",
+        "驗證待回報/終態/無命中/整批原子失敗/重啟重送、跨人與多餘欄位拒絕、停用帳號 401 與 CUA 503 不寫檔、重啟 replay 不重呼模型、來源撤權不重現舊內容、舊版取代後保留舊版並雙重驗權、未設定 503、用途 provider 503 與模型中撤用途 403。"
+      ]
+    },
+    {
+      "path": "product/company-knowledge/README.md",
+      "lines": "1-74",
+      "symbols": [
+        "公司查用收件與評估接點 (L68-74)"
+      ],
+      "checks_and_counterexamples": [
+        "核對文件範圍聲明與程式碼一致：說明固定本人/scope、可信啟動注入三接點、未設定 503、合成測試不等於正式 CUA/部署、SSP-361 前置與個人端 SSP-359 邊界、Jira 唯讀不新增 MCP。"
+      ]
+    },
+    {
+      "path": "product/company-knowledge/python/knowledge_evaluation.py",
+      "lines": "1-331",
+      "symbols": [
+        "EvaluationRejected",
+        "prepare_evaluation",
+        "begin_evaluation",
+        "finish_evaluation",
+        "group_improvement_candidates",
+        "evaluate_usage"
+      ],
+      "checks_and_counterexamples": [
+        "核對與 CompanyHost.evaluate 的接線契約：prepare_evaluation 逐筆重讀核准原件與衝突側、不轉送快取 context；begin_evaluation 在 Store 鎖內做 attempt_id 冪等與輸入摘要核對；模型回件後重核 can_evaluate_case、readable_conflict、readable_knowledge、readable_aspect；finish_evaluation 在 Store 鎖內驗 source_versions；回傳結果固定 implementation_result=UNKNOWN、disposition=REVIEW_REQUIRED、applied=False。"
+      ]
+    },
+    {
+      "path": "product/company-knowledge/python/knowledge_usage.py",
+      "lines": "1-273",
+      "symbols": [
+        "query_request",
+        "_cases",
+        "find_query",
+        "accept_query",
+        "_selection",
+        "_report_case",
+        "report_usage",
+        "list_usage"
+      ],
+      "checks_and_counterexamples": [
+        "核對與 CompanyHost.usage/report 的接線契約：report_usage 整批先驗再更新、identity/scope 強制比對、report_id 冪等重送與衝突拒絕、evidence_verified=False；list_usage 僅回本人（include_scope=False）且不含正文。"
+      ]
+    },
+    {
+      "path": "product/company-knowledge/python/knowledge_read.py",
+      "lines": "1-99",
+      "symbols": [
+        "allowed",
+        "read_reviewed",
+        "read_usage_references",
+        "read_conflicts",
+        "conflicts_current"
+      ],
+      "checks_and_counterexamples": [
+        "核對 allowed() 的 fail-closed 與布林強制檢查，確認為何 CompanyHost.evaluate 需透過 checked() + failures 保留 HostRejected 狀態碼。"
+      ]
+    },
+    {
+      "path": "product/company-knowledge/python/company_store.py",
+      "lines": "25-27, 51-104, 120-184, 681-726",
+      "symbols": [
+        "StoreRejected.__init__",
+        "CompanyStore.__init__",
+        "CompanyStore.accept_query",
+        "CompanyStore.report_usage",
+        "CompanyStore.usage",
+        "CompanyStore.usage_evaluation_case",
+        "CompanyStore.begin_usage_evaluation",
+        "CompanyStore.finish_usage_evaluation",
+        "CompanyStore._with_data",
+        "CompanyStore._load",
+        "CompanyStore._save",
+        "CompanyStore.get"
+      ],
+      "checks_and_counterexamples": [
+        "僅審閱內嵌行號片段：確認 flock 讀寫鎖、權限與 symlink 檢查、mkstemp + fsync + os.replace + dir fsync 原子寫入、outcome_unknown 標記與精確 reviewed_revision 回讀。"
+      ]
+    },
+    {
+      "path": "product/company-knowledge/python/test_cua_permissions.py",
+      "lines": "1-245",
+      "symbols": [
+        "FakeCuaAuthority",
+        "CuaGroupHTTPTest"
+      ],
+      "checks_and_counterexamples": [
+        "確認 test_cua_usage.py 所複用之假 CUA 狀態檔、五種權限組、HTTP client helper 與停用/故障模擬機制。"
+      ]
+    },
+    {
+      "path": "product/company-knowledge/python/test_knowledge_evaluation.py",
+      "lines": "16-38",
+      "symbols": [
+        "FakeEvaluationClient"
+      ],
+      "checks_and_counterexamples": [
+        "僅審閱內嵌行號片段：確認合成模型 client 行為與逐字引文構造方式。"
+      ]
+    }
+  ],
+  "failure_recovery": {
+    "cua_outage_or_disabled_identity": "認證前、usage/report/evaluate 執行前後均透過 authority.current 核對；CUA 不可用回 503、停用帳號回 401。模型前發生故障不寫入 Store；report 寫後才發生 CUA 503 時，原資料已原子落盤，caller 以原 report_id 重送可冪等取得原 receipt。",
+    "evaluation_unconfigured_or_use_policy_outage": "未注入 evaluation_client 時回 503 EVALUATION_UNAVAILABLE 且不碰 Store；用途 provider 故障經 checked() 保留原 HostRejected（如 503 MODEL_USE_UNAVAILABLE），不被 allowed() 吞為 404，且模型前故障不寫入 Store。",
+    "mid_model_revocation_or_model_error": "模型呼叫期間用途被撤銷時，evaluate_usage 保存該次評估歷史（含 model_metadata），CompanyHost.evaluate 於 L322-324 複核失敗回 403 拒回件；若來源或模型驗證於模型後失敗，evaluate_usage 保存 error 與 metadata 避免同 attempt_id 重送時重複呼叫模型；若此時 CUA 同時 503，_access/evaluate 的 finally 仍回 503。",
+    "store_save_failure_and_replay": "CompanyStore._save 以 temp 檔 fsync + os.replace 保護不產生半寫檔；before_replace 失敗保留原檔，after_replace 失敗已落盤。report_usage 以 report_id + request_digest 冪等重送；begin_usage_evaluation 以 attempt_id + request_digest 防重複呼叫模型（若卡在 finished_at=None，重送會回未完成紀錄不重呼模型，須以新 attempt_id 重試）。惟 HTTP 層目前將 StoreRejected(outcome_unknown=...) 映射為 404（見 nonblocking_findings）。",
+    "process_restart_and_crash": "無記憶體快取或新背景佇列，所有收件與評估紀錄均在單一 knowledge.json；SIGKILL 重啟後所有權限與用途重新即時核對，已存回執與評估 attempt 可正確重送對帳。"
+  },
+  "ticket_blockers": [
+    "正式公司 CUA 身分、權限組與來源 ACL 協定尚未由公司工程師確認並接入，目前僅使用測試用 FakeCuaAuthority。",
+    "SSP-365 的前置票 SSP-361 尚未完成。",
+    "本輪 HTTP seam 測試使用合成 FakeEvaluationClient，未於本輪接入正式模型 client、正式用途授權 provider 或執行真模型端到端驗證（僅延用既有核心之歷史 8+3 題真模型證據）。",
+    "正式公司網路環境（LAN / TLS / 常駐部署 / 兩既有公司身分實測）尚未驗證，目前僅限本機 loopback 子程序與私有合成 Store。",
+    "SSP-358 與 SSP-365 兩票仍為待辦，正式 AC 驗收、個人端銜接（SSP-359）與發版／關單條件均未完成。"
+  ],
+  "unverified": [
+    "獨立實測執行：依唯讀審查規則未執行任何命令或測試，測試通過紀錄係引用題目提供之 Mainline 原始輸出（test_cua_usage 8 tests OK、全套 214 tests OK），未由本審查者自行重跑。",
+    "候選檔案雜湊與 Git 狀態：未讀取本機檔案系統或執行 git/shasum，未獨立驗證 commit 9c1def695c673815ca9dd0ff43b9021c5fdb5b66 與各檔案 SHA-256。",
+    "product/company-knowledge/python/company_store.py 未內嵌行號（L1-24, L28-50, L105-119, L185-680, L727 至檔尾），包含 propose、review、proposal_workspace、proposal_conflict、approved_revisions、_check_paths、_ensure_directory 等未覆蓋。",
+    "product/company-knowledge/python/test_knowledge_evaluation.py 未內嵌行號（L1-15, L39 至檔尾）未覆蓋。",
+    "未內嵌之相依模組與測試檔案：knowledge_retrieval.py、synthetic_model.py（_pairs/_constant/METADATA）、codex_client.py、jira_queue.py、test_company_host.py、test_knowledge_usage.py 等均未讀取，未驗證其內部實作。"
+  ]
+}

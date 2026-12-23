@@ -1,0 +1,100 @@
+{
+  "candidate_sha256": "b588d5dd66f029c3ae54c0f86ba05a40230f0e4da0348e6a05ca6af62731415a",
+  "commit": "2c1fb6716bfdb0f578096e4ef9d9d2c7107fbca1",
+  "local_verdict": "GO",
+  "ticket_completion_verdict": "NO_GO",
+  "blocking_findings": [],
+  "nonblocking_findings": [],
+  "coverage": [
+    {
+      "path": "product/company-knowledge/python/company_host.py",
+      "lines": "1-342 (本輪重點核對 L217-227, L286-342)",
+      "symbols": [
+        "CompanyHost._callbacks",
+        "CompanyHost._access",
+        "CompanyHost.retrieve",
+        "CompanyHost.get",
+        "CompanyHost.references",
+        "CompanyHost.evaluate"
+      ],
+      "checks_and_counterexamples": [
+        "_access (L218-227): 新增可選參數 failures=None，未傳入時建立全新局部 list；既有 retrieve (L232)、get (L238)、references (L266) 皆未傳 failures，行為完全不變且無跨請求共用狀態。",
+        "evaluate 共用 failures 與 ensure_available/checked 時序 (L303-321): _access(..., failures) 與 checked() 共用同一 failures 串列。若第一次 prepare_evaluation 遭遇部分來源故障，_callbacks.sources 將 HostRejected 寫入 failures，即使 knowledge_read.allowed() 轉成 StoreRejected 且被 prepare_evaluation L97 continue 跳過，evaluate_usage L251 呼叫 authorize -> checked -> ensure_available() 時即於 begin_usage_evaluation 之前立即拋出 failures[0]，不寫入 Store 亦不呼叫模型。",
+        "CheckedClient 時序 (L322-326, L329): 若第一次備料成功並完成 begin_usage_evaluation，但在第二次備料 (knowledge_evaluation.py:263) 發生間歇性部分來源故障，即便 request_digest 巧合未變，CheckedClient.complete 於呼叫 self.evaluation_client.complete 前再次執行 ensure_available() 阻斷模型呼叫，避免送出截短資料。",
+        "finally 例外保留 (L225-227, L337-342): _access 與 evaluate 的 finally 均在 failures 非空時重拋 failures[0]，保留原 HostRejected 狀態（503/401）；failures 為空時，EvaluationRejected 正常轉 403 EVALUATION_NOT_PERMITTED，StoreRejected(__cause__=OSError) 不受干擾上浮至 Handler 回 503＋outcome_unknown。",
+        "輸入驗證 (L289-292): attempt_id 與 query_id 均拒純空白（not payload[key].strip()）及非 1..256 字串，回 400 INVALID_REQUEST。"
+      ]
+    },
+    {
+      "path": "product/company-knowledge/bin/knowledge_server.py",
+      "lines": "1-185 (同前一候選 SHA-256，核對 L98-104)",
+      "symbols": [
+        "CompanyHandler._dispatch"
+      ],
+      "checks_and_counterexamples": [
+        "StoreRejected 分流 (L98-104): 僅 isinstance(error.__cause__, OSError) 回 503 SERVICE_UNAVAILABLE 並保留 error.outcome_unknown（before_replace=False、after_replace=True）；其餘業務／權限／跨人拒絕仍回 404 NOT_FOUND，涵蓋 POST /api/query、/api/usage-report、/api/usage-evaluation 與 GET 端點，未改變 Store 本體與資料格式。"
+      ]
+    },
+    {
+      "path": "product/company-knowledge/python/test_cua_usage.py",
+      "lines": "1-280 (本輪重點核對 L16-23, L92, L130, L179-259)",
+      "symbols": [
+        "CuaUsageHTTPTest.setUp",
+        "CuaUsageHTTPTest.test_revoked_historical_source_cannot_reappear_in_model_or_old_evaluation",
+        "CuaUsageHTTPTest.test_report_storage_faults_return_retryable_status_and_keep_original_receipt",
+        "CuaUsageHTTPTest.test_evaluation_storage_faults_do_not_repeat_model_calls_or_invent_completion",
+        "CuaUsageHTTPTest.test_partial_source_authority_failure_stops_before_intake_or_model",
+        "readable",
+        "storage_fault"
+      ],
+      "checks_and_counterexamples": [
+        "setUp (L17-19): addCleanup 移至 helper.setUp() 之前，避免初始化失敗漏清子程序或暫存目錄。",
+        "撤權重送斷言 (L130): 收緊為精確斷言 (404, 'NOT_FOUND')，與用途撤銷回 403 區分。",
+        "部分來源故障反例 (L223-249): 對 CUA-rd 每第 2 次重核拋出 503 CUA_SOURCE_UNAVAILABLE（第 1 次通過、第 2 次 read_reviewed 重核失敗，精準重現先前會被 prepare_evaluation 吞掉而送截短資料的路徑），斷言 HTTP 503、model-calls.jsonl 不存在且 Store bytes 不變，屬有效反例。",
+        "Store 保存故障六組 subcase (L179-221): 沿前一輪核對有效，涵蓋 report before/after_replace 與 evaluation begin/finish before/after_replace，驗證 503＋outcome_unknown、同鍵重送不重複 history、不重呼模型，未完成維持 finished_at/result 為 None。"
+      ]
+    },
+    {
+      "path": "product/company-knowledge/README.md",
+      "lines": "1-79 (本輪重點核對 L69-79)",
+      "symbols": [
+        "## 公司查用收件與評估接點"
+      ],
+      "checks_and_counterexamples": [
+        "修正標題為 H2（##）；完整記載 Store I/O 503 與 outcome_unknown 對帳、本人查用清單保留原回執 metadata 供撤權後繼續回報（正文與模型仍重核）、部分來源故障阻斷模型呼叫、以及 report_id/attempt_id 全域去重建議 UUID，與程式碼契約一致。"
+      ]
+    },
+    {
+      "path": "未變動參考檔案（沿首輪已讀行號與同 SHA-256）",
+      "lines": "knowledge_evaluation.py:1-331; knowledge_usage.py:1-273; knowledge_read.py:1-99; company_store.py:25-27,51-104,120-184,681-726; test_cua_permissions.py:1-245; test_knowledge_evaluation.py:16-38",
+      "symbols": [
+        "evaluate_usage/prepare_evaluation/begin_evaluation/finish_evaluation",
+        "report_usage/list_usage",
+        "allowed/read_reviewed",
+        "CompanyStore._with_data/_load/_save/get"
+      ],
+      "checks_and_counterexamples": [
+        "六檔 SHA-256 未變，交叉核對 prepare_evaluation L97 continue、evaluate_usage L251 authorize 與 L263-266 二次備料／呼叫模型順序皆與本次共用 failures 修正精準對齊。"
+      ]
+    }
+  ],
+  "failure_recovery": {
+    "partial_source_authority_outage": "第一次備料中若任一來源重核拋出 HostRejected，共用 failures 使 authorize 前的 ensure_available() 立即阻斷，不執行 begin_usage_evaluation、不寫入 Store、不呼叫模型並回原 503；若發生於 begin 之後的第二次備料，CheckedClient.complete 前再次 ensure_available() 阻斷模型呼叫，回原 503，不送截短資料。",
+    "store_io_fault_and_replay": "report 與 evaluation（begin/finish）之 before_replace 回 503＋outcome_unknown=False、after_replace 回 503＋outcome_unknown=True；原識別重送維持單一 history、不重呼模型；begin 已落盤但 finish 未落盤時，同 attempt 重送只回 finished_at=None/result=None，不冒充完成，新嘗試須明示新 attempt_id。",
+    "cua_and_use_policy_revocation": "停用帳號 401、CUA 故障 503、未設定評估接點 503 EVALUATION_UNAVAILABLE、用途 provider 故障保留原 503；模型中撤用途保存歷史但回 403 拒回件；撤權後同 attempt 重送因輸入摘要變更回 404 NOT_FOUND 且不洩漏舊正文。"
+  },
+  "ticket_blockers": [
+    "正式公司 CUA 身分、權限組與來源 ACL 協定尚未由公司工程師確認並接入，目前僅使用測試用 FakeCuaAuthority。",
+    "SSP-365 的前置票 SSP-361 尚未完成（blocking edge 未解除）。",
+    "本輪 HTTP seam 測試使用合成 FakeEvaluationClient，未於本輪接入正式模型 client、正式用途授權 provider 或執行真模型端到端驗證（僅延用既有核心歷史 8+3 題真模型證據）。",
+    "正式公司網路環境（LAN / TLS / 常駐部署 / 兩既有公司身分實測）尚未啟用與驗證，目前僅限本機 loopback 子程序與私有合成 Store。",
+    "SSP-358 與 SSP-365 兩票仍待正式 AC 驗收、個人端銜接（SSP-359）與發版檢核，不得關單或宣稱正式交付。"
+  ],
+  "unverified": [
+    "獨立實測執行：依唯讀審查規則未執行工具或重跑測試；217 tests PASS（67.992s，全紀錄 SHA-256 15e3c2a96456e80035f14f72efebfa5ff8463d5f6cb8c933cbb19f29179a4738）與 test_cua_usage 11 tests PASS（38.672s）係引用 Mainline 實測摘要。",
+    "既有測試首輪偶發失敗：Mainline 透明保留首輪完整 217 測試中未修改之 NativeCodexClientTest.test_native_timeout_preserves_usage_and_reaps_term_resistant_child 曾出現一次 KeyError raw_usage（1 秒 deadline），隔離重跑與完整複核皆通過；實際缺 usage 原因未獨立驗證，亦未審閱 codex_client.py／test_codex_client.py。",
+    "候選檔案雜湊與 Git 狀態：未讀取本機檔案或執行 git/shasum，未獨立核對 commit 2c1fb6716bfdb0f578096e4ef9d9d2c7107fbca1 與各檔 SHA-256。",
+    "product/company-knowledge/python/company_store.py 未內嵌行號（L1-24, L28-50, L105-119, L185-680, L727 至檔尾）與 test_knowledge_evaluation.py 未內嵌行號（L1-15, L39 至檔尾）未覆蓋。",
+    "未內嵌之相依模組與測試檔案（knowledge_retrieval.py、synthetic_model.py、codex_client.py、jira_queue.py、test_company_host.py、test_knowledge_usage.py 等）均未讀取。"
+  ]
+}

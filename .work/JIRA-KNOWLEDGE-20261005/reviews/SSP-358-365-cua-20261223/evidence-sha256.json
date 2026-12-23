@@ -1,0 +1,16 @@
+{
+  "GEMINI-report.json": "f1a7d6703835b1f57891ec319a20aaad40408158dc8acd95da69dfd205629956",
+  "completion-gate.log": "fda303a05e39fd31358d30b2d26c896b3de2057d200e317378f2def63b9833c2",
+  "read-compatibility.json": "66549cf856a420cf7837887112b3bd9f83495728c4b1fd33ea2447f0d377296e",
+  "CC-report.json": "04df58c8d590419e281d8e7978520d69e22785e9d4108f684f8d8ee1b6a12185",
+  "candidate-files.json": "b98eed196eb46d726bb331cf657503ec689f665565622e771ecd15d4a6cf47a5",
+  "test-evidence.json": "e2f8365839bfb16fdaf53f7a7d11eb46d1662deb6f4e2290a07c0c2e6ae05407",
+  "jira-final-readback.json": "c1b6aa800b8477ee0e3ff654f970b1e03e2ea5a469cc3c2e522ba785d428d163",
+  "repair1/GEMINI-report.json": "2e0df38371d0edcff68361ce6792c7e0eeecf7fd63cc73154828cadf144e65a2",
+  "repair1/candidate-files.json": "c5f1b4fa3590414ce1bfd83aac361d86e21a716d9096a913f9620abace4e0cbb",
+  "repair1/test-evidence.json": "b93e86ec12c7fb31b2dc85c31fafb9380711f005fe37b829c7c1b2f3d055bc17",
+  "repair2/GEMINI-report.json": "bb5ba0646ff87ff013edba7fae26e144aa7e4fa2cc45fc076a83981fef234807",
+  "repair2/CC-report.json": "50c1edfb8c3fa802bbde8520c996778e1bebab35186d09ce091344970a363a4c",
+  "repair2/candidate-files.json": "fd17809ad446541bc0289b5e10f137fdcf552260e2a91253b86db00df5120926",
+  "repair2/test-evidence.json": "bf4ecc0c7dd937c5ba37e6407012e80c53c03ca3a2e6f0e05e5bfa9135e7a38f"
+}
