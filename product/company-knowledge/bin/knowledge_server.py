@@ -60,7 +60,8 @@ class CompanyHandler(BaseHTTPRequestHandler):
                 if len(self.headers.get_all("Content-Length", [])) != 1:
                     raise ValueError("內容長度無效")
                 size = int(self.headers["Content-Length"])
-                if self.headers.get("Content-Type") != "application/json" or not 0 < size <= 32768:
+                if (self.headers.get_content_type() != "application/json"
+                        or self.headers.get_content_charset("utf-8").lower() != "utf-8") or not 0 < size <= 32768:
                     raise ValueError("請求格式無效")
                 raw = self.rfile.read(size)
                 if len(raw) != size:
@@ -105,9 +106,17 @@ class CompanyHandler(BaseHTTPRequestHandler):
 class CompanyServer(HTTPServer):
     """每次只處理一個有界請求，沿 Store 原子鎖維持單一正式寫入。"""
 
+    connection_timeout = 30
+
     def get_request(self):
         connection, address = super().get_request()
-        connection.settimeout(30)
+        connection.settimeout(self.connection_timeout)
+        try:
+            if isinstance(connection, ssl.SSLSocket):
+                connection.do_handshake()
+        except OSError:
+            connection.close()
+            raise
         return connection, address
 
 
@@ -124,7 +133,10 @@ def main(argv=None):
     if not 0 <= args.port <= 65535:
         parser.error("連接埠須為 0 至 65535")
     try:
-        loopback = ipaddress.ip_address(args.listen).is_loopback
+        address = ipaddress.ip_address(args.listen)
+        if address.version != 4:
+            parser.error("目前監聽位置須為 IPv4")
+        loopback = address.is_loopback
     except ValueError:
         parser.error("監聽位置須為明確 IP")
     if bool(args.tls_cert) != bool(args.tls_key) or not loopback and args.tls_cert is None:
@@ -141,7 +153,7 @@ def main(argv=None):
                 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
                 context.minimum_version = ssl.TLSVersion.TLSv1_2
                 context.load_cert_chain(args.tls_cert, args.tls_key)
-                server.socket = context.wrap_socket(server.socket, server_side=True)
+                server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
             print(json.dumps({"status": "READY", "address": server.server_address,
                               "scope": args.scope, "identity_provider": "ATLASSIAN_OAUTH_MYSELF"}), flush=True)
             server.serve_forever()

@@ -4,6 +4,9 @@ import copy
 import importlib.util
 import json
 import os
+import socket
+import ssl
+import threading
 from pathlib import Path
 import subprocess
 import sys
@@ -280,6 +283,47 @@ class CompanyHostHTTPTest(unittest.TestCase):
         principal = authority.authenticate("Bearer qa-a")
         for ref in ("SYNTH-900", "SYNTH-900#/fields/comment/comments/0/body", "https://other.example/private"):
             self.assertFalse(authority.readable_sources(principal, [{"ref": ref, "digest": "a" * 64}]))
+
+    def test_tls_silent_and_plain_connections_expire_then_https_still_works(self):
+        module = load_server()
+        certificate, key = self.directory / "cert.pem", self.directory / "key.pem"
+        subprocess.run(["/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+            "-keyout", str(key), "-out", str(certificate), "-days", "1", "-subj", "/CN=localhost",
+            "-addext", "subjectAltName=IP:127.0.0.1"], capture_output=True, check=True, timeout=10)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(certificate, key)
+        with module.CompanyServer(("127.0.0.1", 0), module.CompanyHandler) as server:
+            server.connection_timeout = 0.2
+            server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            address = server.server_address
+            try:
+                with socket.create_connection(address, timeout=2) as silent:
+                    silent.settimeout(2)
+                    self.assertEqual(b"", silent.recv(1))
+                with socket.create_connection(address, timeout=2) as plain:
+                    plain.sendall(b"GET / HTTP/1.0\r\n\r\n")
+                    self.assertEqual(b"", plain.recv(1))
+                with self.assertRaises(HTTPError) as caught:
+                    urlopen("https://127.0.0.1:" + str(address[1]) + "/api/session",
+                            context=ssl.create_default_context(cafile=str(certificate)), timeout=2)
+                self.assertEqual(401, caught.exception.code)
+                caught.exception.close()
+            finally:
+                server.shutdown()
+                thread.join(timeout=3)
+
+    def test_invalid_query_and_json_charset(self):
+        for query in ("", " ", "中" * 513):
+            self.assertEqual(400, self.retrieve(query=query)[0])
+        for payload in ({"query": " "}, {"request_id": []}, {"task_ref": ""}):
+            self.assertEqual(400, self.query(**payload)[0])
+        data = json.dumps({"request_id": "charset", "task_ref": "qa", "query": "SYNTH-900"}).encode()
+        request = Request(self.url + "/api/query", data=data,
+            headers={"Authorization": "Bearer qa-a", "Content-Type": "application/json; charset=utf-8"})
+        with urlopen(request, timeout=5) as response:
+            self.assertEqual(200, response.status)
 
     def test_network_cli_requires_tls_before_binding(self):
         result = subprocess.run([sys.executable, "-B", str(ROOT / "product/company-knowledge/bin/knowledge_server.py"),

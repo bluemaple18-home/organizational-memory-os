@@ -158,8 +158,9 @@ class CompanyHost:
         def knowledge(row_id):
             try:
                 current = self.store.get(id=row_id, scope=self.scope)
+                selected = row(row_id) if revisions and row_id in revisions else current
                 return (sources(current["source_refs"])
-                        and sources(row(row_id)["source_refs"]))
+                        and (selected["source_refs"] == current["source_refs"] or sources(selected["source_refs"])))
             except StoreRejected:
                 return False
 
@@ -170,7 +171,8 @@ class CompanyHost:
             current = self.store.get(id=row_id, scope=self.scope)
             current_aspect = next((item for item in current.get("aspects", []) if item["id"] == aspect_id), None)
             return (selected is not None and current_aspect is not None
-                    and sources(selected["source_refs"]) and sources(current_aspect["source_refs"]))
+                    and sources(current_aspect["source_refs"])
+                    and (selected["source_refs"] == current_aspect["source_refs"] or sources(selected["source_refs"])))
 
         def conflict(row_id, side):
             for item in self.store.proposal_workspace(scope=self.scope):
@@ -199,6 +201,8 @@ class CompanyHost:
                 raise failures[0]
 
     def retrieve(self, principal, query):
+        if not isinstance(query, str) or not query.strip() or len(query.encode("utf-8")) > 512:
+            raise ValueError("查詢內容無效")
         with self._access(principal) as callbacks:
             return retrieve_readable(self.store, query=query, scope=self.scope, tokenizer=self.tokenizer,
                                      **callbacks)
@@ -216,6 +220,11 @@ class CompanyHost:
         if (not isinstance(payload, dict) or set(payload) - {"scope"} != {"request_id", "task_ref", "query"}
                 or payload.get("scope", self.scope) != self.scope):
             raise ValueError("查詢只接受 request_id、task_ref、query")
+        if any(not isinstance(payload[key], str) or not payload[key].strip()
+               or len(payload[key]) > limit for key, limit in (("request_id", 256), ("task_ref", 256), ("query", 512))):
+            raise ValueError("查詢收件欄位無效")
+        if len(payload["query"].encode("utf-8")) > 512:
+            raise ValueError("查詢內容超過預算")
         result = self.store.accept_query(request_id=payload["request_id"], identity=principal.account_id,
             group=self.scope, scope=self.scope, task_ref=payload["task_ref"], query=payload["query"],
             retrieve_reply=lambda: self.retrieve(principal, payload["query"]))
@@ -223,7 +232,6 @@ class CompanyHost:
         return {**result, **self.references(principal, result["receipt"]["query_id"])}
 
     def references(self, principal, query_id):
-        self.authority.current(principal)
         case = next((row for row in self.store.usage(identity=principal.account_id, scope=self.scope)["items"]
                      if row["query_id"] == query_id), None)
         if case is None:
