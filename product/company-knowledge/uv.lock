@@ -110,6 +110,7 @@ dependencies = [
     { name = "jsonschema" },
     { name = "pyyaml" },
     { name = "referencing" },
+    { name = "requests" },
     { name = "tokenizers" },
 ]
 
@@ -119,6 +120,7 @@ requires-dist = [
     { name = "jsonschema", specifier = "==4.26.0" },
     { name = "pyyaml", specifier = "==6.0.4" },
     { name = "referencing", specifier = "==0.37.0" },
+    { name = "requests", specifier = "==2.34.2" },
     { name = "tokenizers", specifier = "==0.23.3" },
 ]
 

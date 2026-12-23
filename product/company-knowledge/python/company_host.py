@@ -7,8 +7,9 @@ import re
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from urllib.error import HTTPError, URLError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from threading import Lock
+
+import requests
 
 from company_store import StoreRejected
 from jira_queue import CLOUD_ID, SITE
@@ -17,6 +18,11 @@ from knowledge_retrieval import retrieve_readable
 
 API = f"https://api.atlassian.com/ex/jira/{CLOUD_ID}/rest/api/3"
 RESOURCES = "https://api.atlassian.com/oauth/token/accessible-resources"
+# 15 列、129 次新鮮驗權、每次 200ms 的量測約需 28 秒，保留有界餘裕。
+AUTHORITY_BUDGET_SECONDS = 60
+_HTTP = requests.Session()
+_HTTP.trust_env = False
+_HTTP_LOCK = Lock()
 SOURCE = re.compile(r"([A-Z][A-Z0-9_]*-[1-9][0-9]*)(?:#(/.*))?\Z")
 FIELD = re.compile(r"/fields/(?:summary|description)(?:/.*)?\Z")
 COMMENT = re.compile(r"/comments/([1-9][0-9]*)/body(?:/.*)?\Z")
@@ -31,28 +37,29 @@ class HostRejected(Exception):
         self.code = code
 
 
-class _NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, request, fp, code, message, headers, newurl):
-        return None
-
-
 def jira_get(url, token):
-    """Bearer 僅送固定 Atlassian HTTPS 端點，限制時間及回件大小。"""
+    """重用固定官方 HTTPS 連線，逐次傳本人的 bearer 並清除使用者 cookie。"""
     if not (url == RESOURCES or url.startswith(API + "/")):
         raise HostRejected(503, "AUTHORITY_UNAVAILABLE")
-    request = Request(url, headers={"Authorization": "Bearer " + token, "Accept": "application/json"})
-    try:
-        with build_opener(_NoRedirect).open(request, timeout=3) as response:
-            data = response.read(1024 * 1024 + 1)
-            if len(data) > 1024 * 1024:
-                raise HostRejected(503, "AUTHORITY_UNAVAILABLE")
-            return response.status, json.loads(data)
-    except HTTPError as error:
-        if error.code in (401, 403, 404):
-            return error.code, None
-        raise HostRejected(503, "AUTHORITY_UNAVAILABLE") from None
-    except (URLError, OSError, ValueError, RecursionError):
-        raise HostRejected(503, "AUTHORITY_UNAVAILABLE") from None
+    with _HTTP_LOCK:
+        _HTTP.cookies.clear()
+        try:
+            with _HTTP.get(url, headers={"Authorization": "Bearer " + token, "Accept": "application/json"},
+                           timeout=(3, 3), allow_redirects=False, stream=True) as response:
+                if response.status_code in (401, 403, 404):
+                    return response.status_code, None
+                if response.status_code != 200:
+                    raise HostRejected(503, "AUTHORITY_UNAVAILABLE")
+                data = bytearray()
+                for chunk in response.iter_content(chunk_size=8192):
+                    data.extend(chunk)
+                    if len(data) > 1024 * 1024:
+                        raise HostRejected(503, "AUTHORITY_UNAVAILABLE")
+                return response.status_code, json.loads(data)
+        except (requests.RequestException, OSError, ValueError, RecursionError):
+            raise HostRejected(503, "AUTHORITY_UNAVAILABLE") from None
+        finally:
+            _HTTP.cookies.clear()
 
 
 @dataclass(frozen=True)
@@ -61,7 +68,7 @@ class Principal:
 
     account_id: str
     token: str = field(repr=False)
-    deadline: float = field(default_factory=lambda: time.monotonic() + 20, repr=False, compare=False)
+    deadline: float = field(default_factory=lambda: time.monotonic() + AUTHORITY_BUDGET_SECONDS, repr=False, compare=False)
 
 
 class JiraAuthority:

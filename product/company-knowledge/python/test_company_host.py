@@ -12,6 +12,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
+from unittest.mock import patch, MagicMock
+
+import company_host
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -328,6 +332,85 @@ class CompanyHostHTTPTest(unittest.TestCase):
             headers={"Authorization": "Bearer qa-a", "Content-Type": "application/json; charset=utf-8"})
         with urlopen(request, timeout=5) as response:
             self.assertEqual(200, response.status)
+
+    def test_provider_reuses_transport_and_keeps_bearer_and_cookies_request_scoped(self):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status_code = 200
+        response.iter_content.return_value = [b'{"key":"SYNTH-900","id":"10001"}']
+        headers = []
+        def get(url, **kwargs):
+            self.assertEqual([], list(company_host._HTTP.cookies))
+            self.assertFalse(kwargs["allow_redirects"])
+            self.assertEqual((3, 3), kwargs["timeout"])
+            headers.append(kwargs["headers"]["Authorization"])
+            company_host._HTTP.cookies.set("transient", "cookie")
+            return response
+        with patch.object(company_host._HTTP, "get", side_effect=get) as request:
+            company_host._HTTP.cookies.set("previous-user", "cookie")
+            self.assertEqual(200, company_host.jira_get(API + "/issue/SYNTH-900?fields=updated", "qa-a")[0])
+            self.assertEqual(200, company_host.jira_get(API + "/issue/SYNTH-900?fields=updated", "qa-b")[0])
+            self.assertEqual(2, request.call_count)
+        self.assertEqual(["Bearer qa-a", "Bearer qa-b"], headers)
+        self.assertEqual([], list(company_host._HTTP.cookies))
+        self.assertFalse(company_host._HTTP.trust_env)
+
+    def test_provider_rejects_redirect_oversize_and_unknown_endpoint(self):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        with patch.object(company_host._HTTP, "get", return_value=response) as request:
+            for status in (301, 302, 500):
+                response.status_code = status
+                with self.assertRaises(HostRejected):
+                    company_host.jira_get(RESOURCES, "qa-a")
+            for status in (401, 403, 404):
+                response.status_code = status
+                self.assertEqual((status, None), company_host.jira_get(RESOURCES, "qa-a"))
+            response.status_code = 200
+            response.iter_content.return_value = [b"x" * (1024 * 1024 + 1)]
+            with self.assertRaises(HostRejected):
+                company_host.jira_get(RESOURCES, "qa-a")
+            prior = request.call_count
+            with self.assertRaises(HostRejected):
+                company_host.jira_get("https://other.example/private", "qa-a")
+            self.assertEqual(prior, request.call_count)
+
+    def test_deadline_expiry_fails_closed_and_new_budget_retains_each_check(self):
+        self.propose()
+        from tokenizers import Tokenizer
+        calls = []
+        base = FixtureJira(self.state_path)
+        def transport(url, token):
+            calls.append(url)
+            return base(url, token)
+        authority = JiraAuthority(transport)
+        principal = authority.authenticate("Bearer qa-a")
+        host = CompanyHost(self.store, scope="COMPANY", tokenizer=Tokenizer.from_file(str(TOKENIZER)), authority=authority)
+        reply = host.retrieve(principal, "SYNTH-900")
+        self.assertTrue(reply["results"])
+        self.assertGreater(sum("/issue/" in url for url in calls), 1)
+        expired = replace(principal, deadline=0)
+        with self.assertRaises(HostRejected) as caught:
+            host.retrieve(expired, "SYNTH-900")
+        self.assertEqual("AUTHORITY_TIMEOUT", caught.exception.code)
+
+    def test_revocation_during_chunking_is_rechecked_without_request_permission_cache(self):
+        self.propose()
+        from tokenizers import Tokenizer
+        import knowledge_retrieval
+        authority = JiraAuthority(FixtureJira(self.state_path))
+        principal = authority.authenticate("Bearer qa-a")
+        host = CompanyHost(self.store, scope="COMPANY", tokenizer=Tokenizer.from_file(str(TOKENIZER)), authority=authority)
+        original = knowledge_retrieval.chunk_text
+        def chunk_and_revoke(content, tokenizer):
+            result = original(content, tokenizer)
+            self.state["people"]["qa-a"]["sources"] = []
+            self.save_state()
+            return result
+        with patch("knowledge_retrieval.chunk_text", side_effect=chunk_and_revoke):
+            reply = host.retrieve(principal, "SYNTH-900")
+        self.assertEqual([], reply["results"])
+        self.assertNotIn("通知信在整點寄出", json.dumps(reply, ensure_ascii=False))
 
     def test_network_cli_requires_tls_before_binding(self):
         result = subprocess.run([sys.executable, "-B", str(ROOT / "product/company-knowledge/bin/knowledge_server.py"),
