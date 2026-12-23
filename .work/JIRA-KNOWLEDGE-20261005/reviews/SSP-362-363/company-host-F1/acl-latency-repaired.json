@@ -1,0 +1,11 @@
+{
+  "status": "PASS",
+  "results": 5,
+  "rows": 15,
+  "transport_delay_seconds": 0.2,
+  "remote_calls": 129,
+  "elapsed_seconds": 28.65,
+  "authority": "FIXTURE",
+  "candidate": "F1_WORKING_TREE",
+  "company_host_sha256": "b80f814134fbe7d3c0136d36dc588d60c9668e0f802430433457d7ea59008ee1"
+}

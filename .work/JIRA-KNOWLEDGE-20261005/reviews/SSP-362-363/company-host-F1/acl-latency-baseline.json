@@ -1,0 +1,12 @@
+{
+  "status": "REPRODUCED_FAILURE",
+  "error_type": "HostRejected",
+  "reason": "AUTHORITY_TIMEOUT",
+  "rows": 15,
+  "transport_delay_seconds": 0.2,
+  "remote_calls": 96,
+  "elapsed_seconds": 20.525,
+  "authority": "FIXTURE",
+  "candidate": "8c0b9a4",
+  "evidence_origin": "原始 exec session 21382 已輸出的實測結果，probe 重跑後恢復原輪紀錄"
+}

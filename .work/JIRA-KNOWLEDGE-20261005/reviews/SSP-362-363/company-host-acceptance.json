@@ -1,11 +1,11 @@
 {
-  "status": "LOCAL_PASS_DUAL_REVIEW_INCOMPLETE_LIVE_QA_PENDING",
-  "source_commit": "8c0b9a4dbbf6e979dca2f92e2ca88027c1ba2e7b",
-  "candidate_sha256": "8c6b9569c12106afce358988165a9b3fcad5b0cbd4597d9f89acf6646108b870",
+  "status": "LOCAL_DUAL_REVIEW_PASS_FORMAL_OAUTH_PENDING",
+  "source_commit": "5afb6bc882110defb8ffe73ab904f115e800796b",
+  "candidate_sha256": "8840c4160426d2bcfecb4c491b157c23adfd7ddff53f04df3c1991a86ddc6051",
   "tests": {
-    "focused": 13,
-    "full": 195,
-    "full_seconds": 26.829,
+    "focused": 17,
+    "full": 199,
+    "full_seconds": 33.017,
     "result": "PASS",
     "authority": "FIXTURE_JIRA",
     "http": "REAL_SUBPROCESS_HTTP",
@@ -22,16 +22,33 @@
     "result": "UNAUTHENTICATED",
     "http_status": 401,
     "credential_store_modified": false,
-    "real_two_account_revocation_completed": false
+    "real_two_account_revocation_completed": false,
+    "refresh": "SUCCESS",
+    "issue_read_http": 200,
+    "mypermissions_http": 200,
+    "myself_http": 401,
+    "required_scope": "read:jira-user",
+    "owner_approved": true,
+    "application_scope_configured": false,
+    "browser_admin_blocker": "自動核准用量限制，管理頁讀取未執行，原工具顯示15:51可重試"
   },
   "reviews": {
     "gemini": "GO",
-    "claude_code": "NO_VERDICT_TIMEOUT_360S_AND_330S"
+    "claude_code": "GO",
+    "same_candidate": "8840c4160426d2bcfecb4c491b157c23adfd7ddff53f04df3c1991a86ddc6051"
   },
   "jira": {
-    "ready_for_qa_verified": false,
+    "ready_for_qa_verified": true,
     "done": false,
-    "parent_progress": "3/26"
+    "parent_progress": "3/26",
+    "comment_ids": {
+      "SSP-362": "39411",
+      "SSP-363": "39412"
+    },
+    "statuses": {
+      "SSP-362": "Ready for QA",
+      "SSP-363": "Ready for QA"
+    }
   },
   "review_failures": {
     "claude_firstParty_pro_login_verified": true,

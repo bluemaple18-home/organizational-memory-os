@@ -1,3 +1,15 @@
+## F1 修正版定版收件
+
+受測程式 5afb6bc882110defb8ffe73ab904f115e800796b。六份來源摘要 8840c4160426d2bcfecb4c491b157c23adfd7ddff53f04df3c1991a86ddc6051。官方 Claude 原問題線與 Gemini 原對話均已回 GO，主線核精確摘要及磁碟來源相符，無未解阻塞。Claude resumed transcript 同時含舊 NO_GO 及新 GO，依本次摘要選最後相符回件。原問題線及完整本機文字保留，精簡報告收入 Git。
+
+全產品 199 tests PASS，33.017 秒，含17項Host驗收。舊15列、每次200ms來源判定於96次、20.525秒逾時；修正版按量測設60秒有界預算，保留每檢查點新鮮驗權，129次、28.65秒完成。重用現有requests 2.34.2連線，Bearer逐次傳入，鎖內前後清cookie，關閉netrc及環境代理，TLS仍驗、重導拒絕、解壓後1MiB限制。新增provider路徑、跨身分、deadline及讀中撤權反例。uv lock --check --offline通過。
+
+兩方非阻塞觀察仍保留，包括真網路延遲與語料成長的容量邊界、相同request_id改內容回404、來源格式支援範圍、連線與呼叫端timeout對齊、錯誤診斷等。正式環境仍須實測，GO僅涵蓋本次固定程式。
+
+Atlassian連接器已回讀並完成SSP-362兩步轉待QA，SSP-363原已Ready for QA。兩票皆已回貼上述測試與雙審，comment 39411／39412。完成數3/26。OAuth已沿原Python Connection成功刷新，來源票及mypermissions 200，myself仍401，應用設定缺read:jira-user。Owner已明示同意新增scope，但實際應用管理頁未找到既有app，後續讀取遭平台自動核准用量限制拒絕。正式雙真人來源撤權待完成，兩票尚未關單。callback已逾時，無持續listener。
+
+以下保留前批證據。
+
 ## 公司 Host 與身分接線接續
 
 Owner 要求補完公司 Host 後直接續驗。任務分支 `codex/ssp-362-363-company-host` 已新增正常 `bin/knowledge_server` 入口與 `python/company_host.py`。OAuth 本人 API 核 accountId、公司 site、scope 及 active 狀態，沿同 Store、既有檢索回呼、精確版本與查用回執接線。來源與留言、面向及衝突各側分別核讀權，未知來源維持拒絕。POST 相容同公司 scope 欄位，身分與權限由 Host 決定。

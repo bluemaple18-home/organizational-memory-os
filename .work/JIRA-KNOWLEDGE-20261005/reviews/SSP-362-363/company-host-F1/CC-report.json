@@ -1,0 +1,231 @@
+{
+  "candidate_sha256": "8840c4160426d2bcfecb4c491b157c23adfd7ddff53f04df3c1991a86ddc6051",
+  "verdict": "GO",
+  "verdict_basis": "F1 已按本輪量測修復且設計承諾未被偷換：sources() 仍完全沒有記憶化，跨檢查點的新鮮驗權保留（company_host.py:155-160、169-170、181-182 無任何 cache），省下的是連線與握手成本而非驗權次數；129 次檢查在 200ms fixture 下 28.65s 落在明確有界的 60 秒內，且 60 秒是我方自訂值、非 Owner AC，調整未動既有驗收。新增的 provider 路徑在安全面是淨改善（trust_env=False 擋掉 netrc 覆寫 Authorization 與環境 proxy、allow_redirects=False、per-request header 不落在 Session.headers、cookie 在鎖內前後清除、1MiB 上限移到解壓後逐塊檢查）。逐行未發現新的可觸發阻塞：無 token 外洩路徑、無鎖洩漏或重入、無 ACL 繞過。新發現皆為非阻塞的邊界與一致性問題，其中 F12（60 秒預算與 30 秒連線上限不對齊）最值得在正式帳號 QA 前順手處理。正式發布仍待真 OAuth scope 設定與整票 QA。",
+  "f1_assessment": {
+    "status": "RESOLVED_FOR_MEASURED_SCOPE",
+    "what_was_verified_in_code": "舊版每次 jira_get 都 build_opener() 另開 opener（等同每次重做 TCP+TLS），且 20 秒預算是硬編碼於 Principal.deadline。新版改為模組層單一 requests.Session 重用連線、預算抽成具名常數 AUTHORITY_BUDGET_SECONDS=60 並在 company_host.py:21 以量測數字註記依據。驗權次數的結構沒有被偷偷壓低：readable_sources 仍逐來源逐次呼叫 transport（line 130），_callbacks 的 sources() 仍無 per-request memo，唯一的省略仍是同一檢查點內 selected==current 的等值短路（line 170/182）。因此『只保留每個檢查點新鮮驗權、不沿用跨檢查點可讀判定』與程式一致。",
+    "measurement_accepted": "15 列／129 次檢查／每次 200ms → 28.65s、200 等價、5 結果；舊版同條件 96 次 20.525s 撞 AUTHORITY_TIMEOUT。此為 fixture 量測，不等同 Atlassian SLA 或準確率，審查僅用它判斷『是否按量測修復』。",
+    "residual": "檢查次數仍是 O(檢查點 × 列 × 來源)，約 8.6 次/列（129÷15）。以 60 秒上限換算，200ms/次約在 35 列觸頂；若實網單次 400–500ms，約在 14–17 列觸頂，僅略高於目前 15 列 MVP。此殘餘由 Owner 明示承認（『較大語料／實網延遲仍需量測』），列為限制與量測閘，不作阻塞。"
+  },
+  "findings": [
+    {
+      "id": "F12",
+      "severity": "medium",
+      "blocking": false,
+      "path": "product/company-knowledge/python/company_host.py; product/company-knowledge/bin/knowledge_server.py",
+      "line": "company_host.py:22, 105-108, 114, 202; knowledge_server.py:109, 103",
+      "title": "60 秒授權預算與 30 秒連線上限、身分往返未納入預算三者不對齊，最壞請求牆鐘遠超任何一層界線",
+      "trigger": "AUTHORITY_BUDGET_SECONDS 由 20 提到 60，但 CompanyServer.connection_timeout 仍是 30（且它是 per-socket-operation 而非整筆請求上限），測試 client 用 timeout=25。另 deadline 只在 readable_sources 第 114 行檢查，authenticate/current 的身分往返完全不計入預算：/api/query 走 _dispatch.authenticate + retrieve 的 _access.current + references 的 _access.current 共 3 輪、6 次呼叫，每次 (3,3) timeout 最壞約 6 秒 → 身分階段可達 ~36 秒，再加 60 秒來源預算，單筆最壞牆鐘約 96 秒。實務後果：一筆接近預算上限的請求，client／任何中介會先放棄，而單執行緒 server 仍被佔滿整段時間為無人服務；且本輪實測的 28.65s 已貼著常見 30 秒 client 逾時，使尚未修的 F6（第 103 行 _reply 在 try 之外）從理論問題變成實際容易踩到的路徑——client 先斷線後 wfile.write 丟 BrokenPipe，會以 traceback 進 stderr 而非回 503。",
+      "fix": "把三層界線對齊成一個明示數字：connection_timeout 設為 ≥ AUTHORITY_BUDGET_SECONDS + 身分往返上限（例如 90），並在 _access 進入時就把身分往返納入同一個 deadline（current() 前先檢查 principal.deadline，或讓 authenticate 接受 deadline 參數）；同時把第 103 行 _reply 併入 try（F6）以吸收 BrokenPipe。文件層面註明 client 應使用 ≥ 預算的逾時。",
+      "test": "以注入延遲的 transport 讓單筆 /api/query 耗時超過 client 逾時，斷言 server stderr 無 'Traceback' 且仍能服務下一筆請求；另加單測斷言 principal.deadline 已逾期時 current() 即刻回 AUTHORITY_TIMEOUT，而不是先付完 2 次身分往返。"
+    },
+    {
+      "id": "F13",
+      "severity": "medium",
+      "blocking": false,
+      "path": "product/company-knowledge/python/company_host.py",
+      "line": "44-62 (47-48, 53-57)",
+      "title": "單次 provider 呼叫只有逐次 socket 讀逾時，沒有整筆牆鐘上限；壓縮回件的單塊記憶體峰值不受 chunk_size 約束",
+      "trigger": "timeout=(3, 3) 的第二個值是 read timeout，只約束『兩次成功讀取之間』的間隔，不是整筆上限。對端若每 2.9 秒吐一塊，1MiB／8KB＝128 塊最長可拖約 370 秒而不觸發任何逾時，而 deadline 只在 readable_sources 的來源之間檢查（line 114），呼叫進行中不檢查，所以 60 秒預算無法攔截。同時 iter_content 會透明解 gzip，chunk_size=8192 指的是壓縮側讀取量，單塊解壓後可遠大於 8KB，故 data.extend 的峰值是『8KB × 壓縮比』而非 8KB；第 56 行的上限在解壓後逐塊檢查（這點是對的，壓縮炸彈會被擋下），但擋下前已先配置完該塊。實際觸發需要控制 api.atlassian.com 或以受信任 CA MITM，故風險有限，但這是新 provider 唯一仍無界的維度。",
+      "fix": "在 jira_get 內加整筆牆鐘檢查：記錄起始 time.monotonic()，在 iter_content 迴圈每塊比對（例如上限 10 秒）超過即丟 AUTHORITY_UNAVAILABLE；或把 principal.deadline 傳進 transport 共用同一個界線。壓縮側可額外限制已讀原始位元組數。",
+      "test": "以 side_effect 產生每塊之間 sleep 的 iter_content 假回件，斷言 jira_get 在整筆上限內丟 HostRejected(503) 而非無限等待；另以單塊超過 1MiB 的解壓結果斷言既有上限仍擋下（test_provider_rejects_redirect_oversize_and_unknown_endpoint 已涵蓋此半）。"
+    },
+    {
+      "id": "F14",
+      "severity": "low",
+      "blocking": false,
+      "path": "product/company-knowledge/python/company_host.py",
+      "line": "24",
+      "title": "trust_env=False 同時關掉 REQUESTS_CA_BUNDLE 與 proxy，部署環境若改為需要代理或自訂 CA 會全面 503 且無診斷線索",
+      "trigger": "trust_env=False 正確達成了既定目的（擋掉 netrc 覆寫 Authorization、擋掉環境 proxy 自動接管），也符合『原環境已核無 proxy 配置』。副作用是 CA 信任自此固定走 certifi（由 uv.lock 釘住），REQUESTS_CA_BUNDLE／SSL_CERT_FILE 一律被忽略。公司網路若日後啟用 TLS 檢查代理或企業內 CA，每一次授權呼叫都會因驗證失敗落到 HostRejected(503, AUTHORITY_UNAVAILABLE)；由於 log_message 已全關、F6 又把例外收斂成固定狀態碼，營運端看到的只有一片 503，無從分辨是 Atlassian 故障、scope 未設、還是 CA 不被信任。",
+      "fix": "保留 trust_env=False，但把信任來源做成明示參數：新增 --authority-ca（或環境變數白名單）注入 verify 路徑，預設 certifi；並在 503 之外保留一條不含憑證與查詢內容的結構化稽核線（端點、狀態、耗時、例外類別），讓 CA/scope/故障三者可分辨。另於部署說明記明 certifi 更新需走 lock bump。",
+      "test": "以自簽 CA 架一個假的 api 端點（或 monkeypatch Session.get 丟 requests.exceptions.SSLError），斷言回 503 且稽核線記錄到 SSL 類別；設定 REQUESTS_CA_BUNDLE 後斷言行為不變（證明環境確實被忽略）。"
+    },
+    {
+      "id": "F15",
+      "severity": "low",
+      "blocking": false,
+      "path": "product/company-knowledge/pyproject.toml; product/company-knowledge/uv.lock",
+      "line": "pyproject.toml:11; uv.lock:24-37",
+      "title": "requests 的遞移相依在所附 lock 片段中沒有對應 [[package]] 條目，需確認 uv sync --locked 真能解析",
+      "trigger": "uv.lock 第 28-33 行宣告 requests 依賴 certifi、charset-normalizer、idna、urllib3，但所附片段內沒有這四者的 [[package]] 區塊（很可能只是節錄）。若 lock 實際缺項，uv sync --locked 會失敗，而唯一的防線是 bin/knowledge_server 第 12 行『缺產品 Python 環境』那句訊息，操作者看不出是 lock 問題。此外 requests==2.34.2 的 sdist/wheel 雜湊本輪無法核對（禁網路與磁碟），haystack-ai 3.5.0 既有的 requests 範圍是否與固定版相容也僅能由 lock 本身背書。",
+      "fix": "確認 lock 內含四個遞移套件條目與雜湊，並在 CI 加一步 uv sync --locked --project product/company-knowledge 後緊接 python -c 'import requests, certifi'；若 requests 原本只是遞移相依，於 pyproject 註明升為直接相依的理由（provider 連線重用）。",
+      "test": "乾淨容器內執行 uv sync --locked 後跑全部 17 項 Host 測試，斷言零網路以外的解析錯誤；另加一條 smoke 斷言 company_host._HTTP.trust_env is False 且 requests.__version__ 與 lock 一致。"
+    },
+    {
+      "id": "F16",
+      "severity": "low",
+      "blocking": false,
+      "path": "product/company-knowledge/python/company_host.py",
+      "line": "23-25, 44-62",
+      "title": "全域可變 Session 加全域鎖，其正確性建立在 server 為單執行緒；日後若改併發，cookie 隔離與併發會互相抵銷",
+      "trigger": "cookie 不跨身分的保證來自『在 _HTTP_LOCK 內清除→請求→再清除』這個序列，等於把所有授權呼叫序列化。目前 CompanyServer 是單執行緒（knowledge_server.py:106-120），所以鎖不造成任何損失、而且是唯一正確的做法。但若之後為了解 F7 的頭端阻塞改用 ThreadingHTTPServer，這把全域鎖會把所有執行緒的授權呼叫排成一列，併發收益歸零，且每執行緒 60 秒預算會互相擠壓；屆時正確解法是每執行緒（或每請求）一個 Session，而不是放寬鎖。",
+      "fix": "本輪不需改。若日後走併發，改為 threading.local() 持有 Session（或每請求建 Session 並共用 HTTPAdapter 連線池），cookie 隔離自然成立，再移除全域鎖；並在 company_host.py:23 附近留下一行註記說明此相依。",
+      "test": "若改併發：以兩個執行緒同時對不同 Bearer 發授權呼叫，斷言兩者 header 不互串、cookie jar 互不可見，且總耗時明顯小於序列化基準。"
+    },
+    {
+      "id": "F17",
+      "severity": "low",
+      "blocking": false,
+      "path": "product/company-knowledge/python/test_company_host.py",
+      "line": "336-356, 358-376, 378-395",
+      "title": "provider 新測以 mock 為主、『每個檢查點都重驗』的守門斷言偏弱，連線重用與 timeout 語意未被任何測試釘住",
+      "trigger": "(a) 兩項 provider 測試都 patch 掉 Session.get，驗的是 jira_get 自身的紀律（清 cookie、逐次 header、kwargs、狀態分支、端點白名單短路），requests 真實的 cookie 合併、redirect 行為、(3,3) timeout 與連線重用都沒有被執行到；本輪 F1 的核心賣點『重用連線省握手』因此是結構性斷言而非量測。(b) test_deadline_expiry 的 assertGreater(sum('/issue/' in url ...), 1) 只保證『至少兩次』，若日後有人加了跨檢查點 cache 但保留兩次呼叫，這道守門不會響；依 129÷15≈8.6 的量測，單列單來源應有 3 次以上。(c) 全域 _HTTP 被測試直接塞 cookie（line 350），沒有 addCleanup，失敗時狀態可能留給後續測試（目前其餘測試都走 FixtureJira 繞過 jira_get，所以尚未實際污染）。",
+      "fix": "(a) 加一個以 http.server 架的本機假 Atlassian（HTTPS 自簽、沿用 test_tls_ 既有憑證產生流程）跑一次真 requests 路徑，斷言第二次呼叫重用同一條連線（server 端記錄 connection 數）且 302 不被跟隨。(b) 把斷言改成與量測一致的下界，例如單列單來源時 assertGreaterEqual(..., 3) 並附註 129/15 的依據。(c) 在 setUp 加 self.addCleanup(company_host._HTTP.cookies.clear)。",
+      "test": "同 fix 內容；(a) 另斷言假端點回 301 時 jira_get 丟 HostRejected 且假端點沒有收到第二次請求。"
+    },
+    {
+      "id": "F2",
+      "severity": "medium",
+      "blocking": false,
+      "path": "product/company-knowledge/python/company_host.py; product/company-knowledge/bin/knowledge_server.py",
+      "line": "company_host.py:199-208 (202); knowledge_server.py:51-54",
+      "title": "（沿用，未吸收）_access 在 _dispatch 剛 authenticate 後立刻再做一次完整身分驗證",
+      "trigger": "_dispatch 第 54 行已 authenticate（2 次往返），_access 第 202 行以同一 token 再驗一次；/api/query 因 retrieve 與 references 各開一次 _access，共 6 次身分往返。連線重用後單次成本下降，但次數未變，且這 6 次完全不計入 60 秒預算（見 F12）。",
+      "fix": "讓 Principal 帶本請求已驗標記或 verified_at，_access 對剛產生的 principal 跳過 current()，僅在長流程中段（query 的 references 階段）保留一次。",
+      "test": "計數 transport 斷言 /api/session 與 /retrieve 各 2 次身分往返、/api/query 不超過 4 次。"
+    },
+    {
+      "id": "F3",
+      "severity": "medium",
+      "blocking": false,
+      "path": "product/company-knowledge/python/company_host.py",
+      "line": "111",
+      "title": "（沿用，未吸收）readable_sources 對 >100 或空 source_refs 直接回 False，知識永久靜默消失且無診斷",
+      "trigger": "超限與無權限共用同一個回值，retrieve 靜默濾除、exact get 回 404，log 全關使營運端無線索；Host 的 100 上限與 Store propose 的實際上限無測試綁定。",
+      "fix": "與 Store 上限對齊成共用常數；超限改走可分辨狀態（例如 503 SOURCE_SET_TOO_LARGE）。",
+      "test": "以 Store 允許的最大 source_refs 數量 propose 一列，斷言可讀；超過 Host 上限者斷言回可分辨狀態而非 404/空陣列。"
+    },
+    {
+      "id": "F4",
+      "severity": "medium",
+      "blocking": false,
+      "path": "product/company-knowledge/python/company_host.py",
+      "line": "26-28, 118-129",
+      "title": "（沿用，未吸收）來源指標文法與 Store 可接受的 ref 形狀無綁定，分歧即靜默隱藏知識",
+      "trigger": "Host 僅認 /fields/summary、/fields/description、/comments/<n>/body；測試只覆蓋後兩者。Store 若接受其他合法形狀，那些條目經 Host 永遠不可讀且與無權限無法區分。",
+      "fix": "三個 regex 與 Store 的 ref 驗證抽同一處共用，或對『格式不認得』回不同狀態。",
+      "test": "參數化列舉 Store propose 實際接受的所有 ref 形狀，斷言 readable_sources 不因文法不符回 False。"
+    },
+    {
+      "id": "F5",
+      "severity": "medium",
+      "blocking": false,
+      "path": "product/company-knowledge/python/company_host.py",
+      "line": "184-194",
+      "title": "（沿用，未吸收）conflict() 的 expected_revision 競態會讓整筆 retrieve 變 404；owner() 自身不做可讀性判斷",
+      "trigger": "proposal_workspace 取得 revision 後若被他處推進，proposal_conflict 丟 StoreRejected，該例外未被 _callbacks 接住 → 整筆 /retrieve 回 404 而非略過該衝突；缺 conflict／缺 side 則是 KeyError → 503。owner() 僅回 primary_owner，安全性倚賴核心呼叫點紀律（測試 line 264 確認目前部分可讀時未外流）。",
+      "fix": "conflict() 內接 StoreRejected 回 False（與 knowledge() 一致），側邊以 .get 鏈路防缺；owner() 改為通過 sources() 後才回值。",
+      "test": "在取得 workspace 後、proposal_conflict 前注入 revision 推進，斷言 /retrieve 仍 200 且僅少掉該衝突；直接呼叫 conflict_owner 斷言無權限者拿不到 primary_owner。"
+    },
+    {
+      "id": "F6",
+      "severity": "medium",
+      "blocking": false,
+      "path": "product/company-knowledge/bin/knowledge_server.py",
+      "line": "103, 33-41",
+      "title": "（沿用，未吸收；本輪命中率上升）成功路徑 _reply 在 try 之外，序列化失敗或 client 先斷線變成 stderr traceback 而非 503",
+      "trigger": "第 103 行不在 try 範圍內：allow_nan=False 對 inf/NaN 丟 ValueError、非 JSON 型別丟 TypeError、client 提前斷線時 wfile.write 丟 BrokenPipeError，三者都上拋到 socketserver.handle_error 印含內部路徑的 traceback。預算由 20 升到 60 秒後，請求耗時貼近或超過常見 client 逾時的機率明顯提高（本輪實測 28.65s vs 預設 30s），BrokenPipe 分支從理論變常見。",
+      "fix": "把第 103 行移進 try（或在 _reply 內先序列化再送 header），並對 BrokenPipe/ConnectionReset 單獨靜默收斂。",
+      "test": "注入含 float('nan') 的結果斷言回 503 且 stderr 無 traceback；另在 header 後立即關閉 client socket，斷言不印 traceback 且下一筆請求正常。"
+    },
+    {
+      "id": "F7",
+      "severity": "medium",
+      "blocking": false,
+      "path": "product/company-knowledge/bin/knowledge_server.py",
+      "line": "106-120 (109)",
+      "title": "（沿用，未吸收）單執行緒 HTTPServer 加 30 秒連線逾時與 inline TLS 握手，單一慢連線擋住全部請求",
+      "trigger": "TLS 握手搬進 get_request() 已修好無限期阻塞，但握手逾時與請求逾時共用 30 秒；一條只建 TCP 不送 ClientHello 的連線可獨佔 accept 迴圈 30 秒。單請求本身的授權耗時（見 F12）同樣獨佔。",
+      "fix": "握手與請求逾時分開（握手 2–5 秒），其餘屬設計決策不在本輪範圍。",
+      "test": "開一條靜默連線後立刻發正常 HTTPS 請求，斷言後者在握手逾時上限內完成。"
+    },
+    {
+      "id": "F8",
+      "severity": "low",
+      "blocking": false,
+      "path": "product/company-knowledge/bin/knowledge_server.py",
+      "line": "20",
+      "title": "（沿用，未吸收）正式入口自 synthetic_model 匯入私有 _pairs/_constant",
+      "trigger": "production entrypoint 取用合成資料模組的底線私有函式；本包未附 synthetic_model.py，無法確認匯入期有無副作用，且其語意變動會直接改變正式 JSON 解析。",
+      "fix": "抽到共用公開模組（json_strict.py）；抽出前人工確認無匯入期副作用。",
+      "test": "新增測試斷言重複鍵、NaN/Infinity 字面值的 POST 一律 400，讓行為由正式入口自己的測試釘住。"
+    },
+    {
+      "id": "F9",
+      "severity": "low",
+      "blocking": false,
+      "path": "product/company-knowledge/bin/knowledge_server.py",
+      "line": "26-27, 62, 160",
+      "title": "（沿用，未吸收）Server header 洩 Python 版本、Content-Length 寬鬆解析、啟動期例外未完全收斂",
+      "trigger": "(a) 未清 sys_version，未認證的 501/400 仍帶 'Server: CompanyKnowledge Python/3.x.y'。(b) int(Content-Length) 接受 ' 5 '、'+5'、'1_0'，日後若置前置代理會 framing 認知不一致。(c) 第 160 行只接 (OSError, ValueError, StoreRejected)：tokenizers 的 ImportError 與 Tokenizer.from_file 的非 ValueError 例外會以 traceback 洩內部路徑。本輪新增 requests 匯入後，第 145-149 行的匯入面再擴大一層。",
+      "fix": "(a) sys_version = ''。(b) 以 re.fullmatch(r'[0-9]{1,5}') 先驗再 int。(c) 把 import 移出 try 或補 ImportError／Exception 收斂為同一句 stderr 訊息＋return 2。",
+      "test": "斷言未認證回應 Server header 不含 'Python/'；Content-Length ' +5' 回 400；以不存在的 tokenizer 路徑執行 CLI 斷言 returncode 2 且 stderr 無 'Traceback'。"
+    },
+    {
+      "id": "F11",
+      "severity": "low",
+      "blocking": false,
+      "path": "product/company-knowledge/python/test_company_host.py",
+      "line": "154-164, 291-323, 90-99",
+      "title": "（沿用，未吸收）403 只驗狀態族不驗原因碼、TLS 測試隱性依賴、start() 無逾時",
+      "trigger": "(a) test_wrong_site_scope_or_disabled_account 只斷言 403，三個原因碼互換仍會通過。(b) test_tls_ 依賴絕對路徑 /usr/bin/openssl（缺少時 check=True 直接失敗而非 skip），且其 401 斷言成立只因為 _dispatch 第 51 行的 Authorization 計數檢查排在 host = self.server.host 之前（該 server 未設 server.host）；調換 51-54 行會讓測試從 401 變 503。(c) start() 以阻塞 readline() 等 READY，子程序卡在印出前會讓整套測試無限等待。",
+      "fix": "(a) 逐案斷言 payload['status'] 字串。(b) 以 shutil.which('openssl') 找路徑並缺少時 skipTest，並在該測試明確設 server.host = None 加註相依。(c) readline 前加看門狗。",
+      "test": "同 fix；另補 IDENTITY_CHANGED、重複 Authorization header、Transfer-Encoding、重複 Content-Length 的拒絕案例（目前仍零覆蓋）。"
+    }
+  ],
+  "coverage": {
+    "resolved_this_round": [
+      "F1（原唯一阻塞）：連線重用 + 明確有界 60 秒預算，129 次新鮮驗權在 200ms fixture 下 28.65s 完成、200 等價 5 結果；驗權次數結構未被偷偷削減，跨檢查點不共用可讀判定的承諾與程式一致。",
+      "F10（原 proxy/netrc 觀察）：_HTTP.trust_env = False 同時關閉環境 proxy 與 netrc 自動認證。這點實質重要——requests 在 trust_env 為真且未傳 auth 時會以 netrc 條目建 HTTPBasicAuth 並於 prepare_auth 覆寫 Authorization header，等於會把本人的 Bearer 換掉；關閉後第 41 行 docstring 的保證與行為一致。",
+      "新增 provider 路徑單測（同 session 不同 Bearer 不互串、cookie 不跨身分且前後清除、allow_redirects=False 與 timeout=(3,3) kwargs 被釘住、301/302/500 → 503、401/403/404 → 原狀態、>1MiB → 503、非官方主機不發出請求）。",
+      "新增 deadline 逾期單測：replace(principal, deadline=0) 後 retrieve 丟 AUTHORITY_TIMEOUT，且同測並行斷言同一請求內 /issue 檢查次數 > 1（無跨檢查點 cache）。",
+      "新增 chunk 期間撤權單測：以 patch knowledge_retrieval.chunk_text 在切塊後撤權，retrieve 回空結果且回件不含正文——證實後段檢查點確實重讀當下 ACL 而非沿用前段判定。"
+    ],
+    "carried_from_previous_round_still_verified": [
+      "TLS 接線：get_request 先 settimeout 再 do_handshake、listen socket do_handshake_on_connect=False、握手失敗 close 後 raise OSError 由 socketserver 吞掉；真 TLS／靜默 TCP／明文 TCP 後正常 HTTPS 401 三案皆為真 socket。",
+      "身分一律來自 OAuth /myself；payload 的 identity/scope/permissions 無法影響結果；空查詢／空白／超長與欄位型別錯誤落 400；charset=utf-8 變體回 200。",
+      "--listen 0.0.0.0 無 TLS 於 bind 前 exit 2、stdout 無 READY；IPv4 限制以 ip_address().version 明確擋下。",
+      "來源 ACL 在檢索、精確版本讀取、查用引用三路徑重核；qa-b 對 SYNTH-901 檢索回空、exact get 404、面向被濾、衝突僅見可讀側，回件無私有正文／draft id／responsible_owner。",
+      "query replay 身分綁定；撤權後 replay 回 404 而非舊正文，SIGKILL 重啟後仍 404 且 Store 位元組未變，復權後同一 receipt 可重現。",
+      "歷史回件維持精確版本、archive 後 exact get 立刻 404；comment 可見性與 issue 可見性獨立。",
+      "authority 故障與來源 authority 故障皆 503 且不回內容；_access 的 failures 安全網確保核心即使吞掉回呼例外仍以 503 收場。",
+      "URL 注入面：key 限 [A-Z][A-Z0-9_]*-[0-9]+、comment id 限數字、pointer 不進 URL、jira_get 另有端點白名單（新測已證實白名單在發出請求前短路）；Bearer 字元集排除 CR/LF。",
+      "Principal token 以 repr=False 排除於文字表示。"
+    ],
+    "reported_not_independently_verified": [
+      "17 項 Host 測試 PASS（本輪禁工具，未實跑）。",
+      "舊版 96 次／20.525s 與新版 129 次／28.65s 的量測數字。",
+      "requests==2.34.2 的實際存在、雜湊與 uv.lock 完整解析。"
+    ],
+    "not_covered": [
+      "真 Atlassian 端點與真帳號：OAuth scope 設定仍在補，整票 QA 未驗。",
+      "真實網路延遲下的 129 次檢查總耗時、連線重用的實際握手節省、(3,3) timeout 的實際語意皆未量測。",
+      "15 列以上語料的驗權次數與耗時未量測（見 F1 residual 的 ~35 列 @200ms／~14-17 列 @400-500ms 推估）。",
+      "IDENTITY_CHANGED、重複 Authorization header、Transfer-Encoding、重複 Content-Length、readable_sources 的 >100／非 list 路徑仍零覆蓋。"
+    ]
+  },
+  "limitations": [
+    "本輪僅審所附 inline 五個檔案（company_host.py、knowledge_server.py、launcher、test_company_host.py、pyproject.toml/uv.lock 片段）。company_store.py、knowledge_read.py、knowledge_retrieval.py、jira_queue.py、synthetic_model.py 未附來源，行為一律採 Owner 敘述。F1 的殘餘推估建立在 129÷15≈8.6 次/列這個本輪量測比值上，若檢查點數或候選集規模改變需重新量測。",
+    "未執行任何工具、網路、磁碟，未讀其他 Reviewer 回件。測試是否全綠、requests 2.34.2 與遞移相依的 lock 完整性、synthetic_model 匯入期副作用、CompanyStore 對 source_refs 數量與 ref 形狀的實際驗證，皆為未驗證項。",
+    "fixture 量測不等同 Atlassian SLA 或準確率；60 秒為我方接線自訂的有界值，非 Owner AC，本審查不以任何 SLA 當驗收門檻。",
+    "F2／F6／F7／F8／F9／F11 本輪明示未整包吸收，仍為已知非阻塞負債；其中 F6 的命中率因預算提高而上升，建議與 F12 一併處理。",
+    "既有非阻塞限制沿用：同 request_id 重送不同內容由既有 StoreRejected 對映 404；/retrieve 對不可讀回 200 空陣列、/api/usage-reference 回 404（兩種慣例不同但皆不外洩）；首次查詢若 references 丟 StoreRejected，Store 已留 receipt 但 client 收 404 拿不到 query_id。",
+    "IPv4-only、不支援客戶端憑證；0.0.0.0 + 自簽憑證雖允許，等於對所有介面開放，需由網路層另行限制。",
+    "CA 信任自本輪起固定走 certifi 並由 lock 釘住，環境變數無法覆寫（見 F14）。",
+    "本審查未涵蓋部署、復機或產品修改授權；發布判定仍待真帳號 QA。"
+  ],
+  "zoom_out": {
+    "position": "這是公司知識庫接線層在單一阻塞項上的定向修正：把『每檢查點新鮮驗權』這個安全語意保住，改以傳輸層（連線重用）與明確有界的 60 秒預算吸收成本，而不是用快取換速度。選擇的方向正確——若當初改成 per-request 記憶化，省的是驗權次數，代價是把『撤權立即生效』的粒度從檢查點放寬到請求，正是本包最不該讓步的那條性質；新增的 chunk 期間撤權測試現在把這條性質釘住了。核心未動，scope 未擴，17 項測試覆蓋面比上一輪實質增加（provider 真實程式路徑、deadline、撤權時序三塊從零到有）。",
+    "impact": "安全面本輪是淨改善而非持平：trust_env=False 關掉了一條真實的 Bearer 覆寫路徑（netrc → HTTPBasicAuth 覆寫 Authorization），cookie 在鎖內前後清除讓同一條連線不會把上一位使用者的 Set-Cookie 帶給下一位，1MiB 上限移到解壓後逐塊檢查比舊版 read(n) 更正確。效能面則是把天花板從『20 秒、必撞』抬到『60 秒、15 列有 2 倍餘裕』——結構性放大（O(檢查點 × 列 × 來源)）沒有消失，只是被換算成一個可量測的列數上限（200ms 約 35 列、實網 400-500ms 約 14-17 列）。這個數字離目前 MVP 的 15 列很近，所以真正該帶走的不是『還有問題』，而是『語料成長與實網延遲必須成為一道量測閘，而不是等 503 出現才發現』。新發現中最值得順手處理的是 F12：預算抬到 60 秒但 30 秒連線上限與 client 期待沒有跟著調，使尚未修的 F6 變成容易踩到的 BrokenPipe traceback。",
+    "failure_recovery": "失敗分層維持清楚且全部 fail-closed：401 UNAUTHENTICATED／403 三種原因碼／404 NOT_FOUND（含不可讀）／503 AUTHORITY_UNAVAILABLE・AUTHORITY_TIMEOUT・SERVICE_UNAVAILABLE；_access 的 failures 安全網把『核心吞掉回呼例外』也導回 503。server 完全無狀態，Store 原子性承擔持久化，SIGKILL 後重啟即恢復且位元組未變（已測）。復機面新增一個考量：授權呼叫現在共用一條長命連線，對端或中介若單方面斷線，requests 會以 RequestException 落到 503 而非自動重試——這對正確性是好的（不重試就不會放大），但代表短暫網路抖動會直接可見為 503。配合 F14 所述的『503 無從分辨 CA／scope／故障』，正式帳號 QA 前最值得補的單一項目仍是一條不含憑證與查詢內容的結構化稽核線（端點、狀態、耗時、例外類別、檢查次數）；它同時是 F1 殘餘的量測工具、F12 的對齊依據、以及真帳號 QA 失敗時唯一能分辨『是 scope 沒設好還是接線有問題』的線索。"
+  },
+  "next_gate": [
+    "1. 補一條不含憑證／查詢內容的結構化稽核線（端點、狀態碼、耗時、例外類別、本請求檢查次數），作為後續所有量測與真帳號 QA 的診斷基礎。",
+    "2. 處理 F12 + F6：把 connection_timeout 與 AUTHORITY_BUDGET_SECONDS 對齊、身分往返納入同一 deadline、第 103 行 _reply 併入 try。",
+    "3. 確認 uv sync --locked 在乾淨環境成功（F15），再跑全部 17 項測試。",
+    "4. 真 OAuth scope 設定完成後，以稽核線實測單筆 /retrieve 與 /api/query 的檢查次數與耗時，回填 F1 殘餘的實網列數上限。",
+    "5. 整票 QA 通過後再談發布；F2/F3/F4/F5/F7/F8/F9/F11 以既有負債清單追蹤，不阻塞本輪。"
+  ]
+}

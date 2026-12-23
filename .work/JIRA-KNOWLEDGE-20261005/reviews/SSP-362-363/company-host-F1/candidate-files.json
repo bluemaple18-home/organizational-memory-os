@@ -1,0 +1,12 @@
+{
+  "commit": "5afb6bc882110defb8ffe73ab904f115e800796b",
+  "digest": "8840c4160426d2bcfecb4c491b157c23adfd7ddff53f04df3c1991a86ddc6051",
+  "files": {
+    "product/company-knowledge/python/company_host.py": "b80f814134fbe7d3c0136d36dc588d60c9668e0f802430433457d7ea59008ee1",
+    "product/company-knowledge/bin/knowledge_server.py": "8dede613120719d3311f22fd4fbf561f63293d2e2d935005451b4d567ef7bbb1",
+    "product/company-knowledge/bin/knowledge_server": "4201d995ec4a59fa696da5c43c5652f9eb522a74556aac863ab1b7be3bd6abdd",
+    "product/company-knowledge/python/test_company_host.py": "9a164f438e1a8cfbb821a9c66921e21c593e1b16f00771f52ab4da770abe6af2",
+    "product/company-knowledge/pyproject.toml": "6bfcd0727b6ff3905d374afd374450dc4edb8df8094e4d9a09fb9d1c944739f9",
+    "product/company-knowledge/uv.lock": "3f7ab1eb264792965ac9f75183594fdcdd4e2ac47fbf23a4f7d2c73025d64763"
+  }
+}

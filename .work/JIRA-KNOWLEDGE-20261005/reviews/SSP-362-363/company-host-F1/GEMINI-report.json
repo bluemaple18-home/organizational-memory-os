@@ -1,0 +1,53 @@
+{
+  "candidate_sha256": "8840c4160426d2bcfecb4c491b157c23adfd7ddff53f04df3c1991a86ddc6051",
+  "verdict": "GO",
+  "findings": [
+    {
+      "id": "F-NONBLOCK-1",
+      "severity": "low",
+      "blocking": false,
+      "path": "product/company-knowledge/python/company_host.py",
+      "line": 22,
+      "trigger": "保留的非阻塞容量邊界：AUTHORITY_BUDGET_SECONDS 調為 60 秒並重用 requests.Session 連線後，已按量測解決 MVP 15 列（129 次驗權、200ms／次約 28.65 秒）之逾時缺口；但因維持每檢查點新鮮驗權且單執行緒伺服器一次服務一請求，當核准語料顯著超過 15 列或真實 Atlassian 網路延遲高於 200ms 時，單次請求仍可能觸及 60 秒 AUTHORITY_TIMEOUT（503）或超過呼叫端 HTTP client 逾時（例如 25–30 秒）。",
+      "fix": "本次不需變動安全模型或擴大範圍；於正式公司 OAuth scope 補齊後的雙真人帳號實測階段，量測實際語料規模與真實網路延遲，並確保呼叫端 client timeout 與 60 秒有界預算一致。",
+      "test": "於正式公司 Atlassian 帳號驗收時，以真實環境記錄 /retrieve 與 /api/query 的端到端耗時與 Atlassian API 延遲分佈。"
+    },
+    {
+      "id": "F-NONBLOCK-2",
+      "severity": "low",
+      "blocking": false,
+      "path": "product/company-knowledge/bin/knowledge_server.py",
+      "line": 91,
+      "trigger": "保留的已知非阻塞限制：以相同 request_id 搭配不同 query 或 task_ref 重送 POST /api/query 時，底層 knowledge_usage 拋出 StoreRejected，經第 91-92 行回傳 404 NOT_FOUND 而非 409 CONFLICT（fail-closed 且不覆寫原紀錄）。",
+      "fix": "本次依範圍保留，後續若呼叫端需要區分 idempotency 衝突與查無內容再行細分例外對應。",
+      "test": "維持現有 replay 與撤權測試，後續調整狀態碼時補測 409。"
+    }
+  ],
+  "coverage": {
+    "reviewed_files": [
+      "product/company-knowledge/python/company_host.py",
+      "product/company-knowledge/bin/knowledge_server.py",
+      "product/company-knowledge/bin/knowledge_server",
+      "product/company-knowledge/python/test_company_host.py",
+      "product/company-knowledge/pyproject.toml",
+      "product/company-knowledge/uv.lock"
+    ],
+    "verified_fixes": [
+      "F1 預算與連線重用修復（company_host.py 第 21-25、40-63、71 行）：AUTHORITY_BUDGET_SECONDS 明確設為有界 60 秒並重用現有鎖定相依 requests==2.34.2 之 Session，在保留每個檢查點新鮮驗權（不跨檢查點快取權限）的前提下，按量測解決 15 列 200ms 場景觸及舊 20 秒預算的問題。",
+      "共享 requests.Session 安全隔離（company_host.py 第 23-25、40-63 行）：_HTTP.trust_env = False 避免環境 netrc／proxy 自動覆寫 Bearer 或攔截連線；以 _HTTP_LOCK 互斥保護整次請求生命週期，前後皆執行 _HTTP.cookies.clear()；逐次顯式傳入 Authorization Bearer（不寫入 Session.headers）；預設 verify=True 維持 SSL 驗證；allow_redirects=False 拒絕重導；固定官方 RESOURCES 與 API 白名單；timeout=(3, 3) 限制連線與讀取逾時；stream=True 搭配 8192 bytes 分塊讀取並於超過 1 MiB 立即中斷拋 503，異常退出 with 時關閉未讀完之 response 避免連線池殘留。",
+      "新增回歸單測（test_company_host.py 第 336-414 行）：覆蓋同 Session 不同 Bearer 與 cookie 不跨身分、拒絕 301/302/500／超過 1 MiB／非官方端點、401/403/404 回傳語意、deadline 逾期 503 AUTHORITY_TIMEOUT、以及 chunking 期間撤權後不依賴請求內快取仍拒絕回文。",
+      "相依性核對（pyproject.toml、uv.lock）：requests==2.34.2 已存在於既有專案相依與 lock 檔，未引入未鎖定套件；knowledge_server.py 與 launcher 未引入新回歸。"
+    ]
+  },
+  "limitations": [
+    "本次僅對內嵌原始碼進行靜態定向複審，未執行測試、未讀取磁碟、未存取網路，亦未參考其他 Reviewer 意見。",
+    "正式公司 Atlassian API 尚在補齊 OAuth scope 設定，整票 QA 與雙真人帳號實測（含真實權限模型、真實網路延遲與 TLS 正式部署）尚未完成；fixture 測量僅代表合成延遲下的接線驗證，不代表真實 Atlassian SLA 或檢索準確率。",
+    "單執行緒 HTTPServer 搭配 60 秒有界驗權預算僅針對 MVP 15 列量測缺口收斂，較大語料與多使用者同時查詢的排隊延遲仍待實測評估。",
+    "發布判定仍待實際公司雙真人帳號完成整票 QA 驗收。"
+  ],
+  "zoom_out": {
+    "position": "修正版精準針對實測 15 列 200ms 觸及 20 秒逾時的缺口，以既有的 requests.Session 安全連線重用與 60 秒有界預算收斂，同時守住「不跨檢查點快取權限、不跨身分共享憑證／cookie、不改動既有核心模組」的架構邊界。",
+    "impact": "無新引入之安全漏洞或功能阻塞，provider 傳輸層與撤權重核路徑皆已補齊單元測試，程式碼已達可進入真實公司 OAuth 雙真人帳號實測驗收的狀態。",
+    "failure_recovery": "任何 Atlassian 網路錯誤、重導、超時（單次 3 秒或整體 60 秒）、非 200 回應或超過 1 MiB 回件皆於鎖內清除 cookie 並以 503 fail-closed 拒絕，不回傳內容亦不污染後續其他使用者的請求；Store 原子寫入與 TLS 握手逾時隔離維持既有恢復能力。"
+  }
+}
