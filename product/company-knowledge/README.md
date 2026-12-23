@@ -42,20 +42,26 @@ product/company-knowledge/.venv/bin/python -B .work/JIRA-KNOWLEDGE-20261005/revi
 166項回歸含真HTTP衝突／換版／封存／冷重啟；單側衝突不洩對立主責或裁決進度，歷史引用仍按目前權限精確回讀。四配置同26題比較已完成，選最低足夠BM25＋匹配判讀。修正版已通過 Claude Code 與 Gemini 同版雙審，正式公司環境仍待驗收；詳細證據與限制見.work/JIRA-KNOWLEDGE-20261005/reviews/SSP-362-363/acceptance.md。
 
 
-## 公司 Host 與身分接線
+## 公司 CUA 身分與權限組接點
 
-SSP-362／363 的公司查用入口為 `bin/knowledge_server`，沿現有私有 CompanyStore 與相同 tokenizer。啟動讀取既有知識，核准與修訂仍由原知識入口處理。
+Owner 指定公司 CUA 提供身分與權限組，正式協定待工程師確認。目前使用假 CUA 資料驗正常公司 HTTP 查詢入口。公司 Host 接受可信啟動端明示注入 authority，呼叫端 JSON 只提供查詢，不能自填身分、權限組或擴大 scope。
+
+CompanyHost 使用三個既有接點，authenticate 從可信登入回件取得 employee 身分，current 重核目前帳號狀態，readable_sources 依目前權限組核可讀來源。正式 adapter 由工程師接入。可讀面向、衝突側、歷史引用與結果回報沿同一 Store 與這些回呼處理。JiraAuthority 保留為既有來源 adapter，CompanyHost 不再預設以 Jira 登入。
+
+公司 server 的 main(argv, authority=...) 使用同一 CompanyHandler、Store 與 tokenizer。未提供 CUA adapter 時，啟動在綁定連接埠及建立資料前回 exit 2。假 CUA 僅存在驗收程式，採 loopback 子程序與私有合成 Store。正常應用頁面與原審核工作台保留。
 
 ```sh
-product/company-knowledge/bin/knowledge_server --store /absolute/private/company-store --scope COMPANY --tokenizer /absolute/models/bge-small-zh/tokenizer.json
+product/company-knowledge/.venv/bin/python -B -m unittest discover -s product/company-knowledge/python -p test_cua_permissions.py -v
 ```
 
-預設監聽 127.0.0.1。公司網路監聽明示 `--listen`、`--tls-cert`、`--tls-key`。Ctrl-C 停止服務，原件與查用回執保存在同一 Store。回退時停止此入口、切回前版程式並保留 Store。
+同一查詢的假資料權限矩陣如下。
 
-`Authorization` 使用呼叫者的 Atlassian OAuth bearer。Host 核對固定公司 Jira site、`read:jira-work` 與 `read:jira-user` scope，再由本人 API 取得 active Atlassian accountId。帳號識別與公司 scope 由 Host 傳入 Store。既有個人端只有 read:jira-work 的授權，會收到 IDENTITY_SCOPE_REQUIRED，需要對公司登入接點完成本人讀取 scope 的授權。本服務不刷新或改寫個人憑證。
+| 身分 | 權限組 | 可讀資料 |
+| --- | --- | --- |
+| 一般同仁 | staff | 共用 |
+| 研發同仁 | staff、rd | 共用、研發 |
+| 財務同仁 | staff、finance | 共用、財務 |
+| 跨組同仁 | staff、rd、finance | 共用、研發、財務 |
+| 無授權組同仁 | 空 | 空結果 |
 
-正常路由有 GET `/api/session`、GET `/retrieve?q=...`、GET `/knowledge/{id}?revision=2`、POST `/api/query` 與 GET `/api/usage-reference/{query_id}`。POST JSON 沿用 request_id、task_ref、query，可帶與 Host 相同的 scope。查用回執與精確引用由相同 OAuth accountId 隔離，重送保留回執並重新核對內容權限。
-
-每次來源判定均由同一身分查 Jira。支援 `SSP-123#/fields/summary`、description 的原文定位及 `SSP-123#/comments/456/body` 的穩定留言 ID。留言獨立核可讀權限。缺少精確來源、未知來源或未支援定位維持拒絕，需沿既有 SourceAnchor 映射補齊。核准版本、歷史版本、目前來源及面向權限均重核，衝突各側分別核對。來源故障回 503，缺身分回 401，無權精確引用回 404。
-
-本機整合驗收使用明示 authority fixture 與真 HTTP／Store，包含兩身分、撤權、封存、裁決與 SIGKILL 重啟。正式 Atlassian 帳號驗收仍以實際登入及來源撤權結果記錄。
+驗收另覆蓋不得自填組別擴權、跨身分引用拒絕、權限組與來源撤權、SIGKILL重啟後仍重核、復權後同回執續用、限權面向及A／B衝突各側。停用帳號回401，CUA故障回503。這份假資料與正式CUA接線的交接範圍見原票驗收紀錄。

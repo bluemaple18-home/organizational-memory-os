@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""以現有 Python Store 與 Jira OAuth 提供公司知識查用入口。"""
+"""以現有 Python Store 與公司 CUA 接點提供知識查用入口。"""
 
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ class CompanyHandler(BaseHTTPRequestHandler):
                 result = host.query(principal, payload)
             elif url.path == "/api/session" and not params:
                 result = {"identity": principal.account_id, "scope": host.scope,
-                          "identity_basis": "ATLASSIAN_OAUTH_MYSELF"}
+                          "identity_basis": host.identity_basis}
             elif url.path == "/retrieve" and set(params) == {"q"} and len(params["q"]) == 1:
                 result = host.retrieve(principal, params["q"][0])
             elif match := re.fullmatch(r"/knowledge/([0-9a-f-]{36})", url.path):
@@ -120,7 +120,7 @@ class CompanyServer(HTTPServer):
         return connection, address
 
 
-def main(argv=None):
+def main(argv=None, *, authority=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--store", type=Path, required=True)
     parser.add_argument("--scope", required=True)
@@ -141,12 +141,16 @@ def main(argv=None):
         parser.error("監聽位置須為明確 IP")
     if bool(args.tls_cert) != bool(args.tls_key) or not loopback and args.tls_cert is None:
         parser.error("公司網路監聽須同時提供 TLS certificate 與 private key")
+    if authority is None:
+        print("公司 CUA 接點待工程師接入；測試請由驗收程式注入假資料 authority", file=sys.stderr)
+        return 2
     try:
         from tokenizers import Tokenizer
         store = CompanyStore(args.store)
         # 唯讀驗既有原件，啟動不播種合成資料。
         store.approved_revisions(scope=args.scope)
-        host = CompanyHost(store, scope=args.scope, tokenizer=Tokenizer.from_file(str(args.tokenizer)))
+        host = CompanyHost(store, scope=args.scope, tokenizer=Tokenizer.from_file(str(args.tokenizer)),
+                           authority=authority)
         with CompanyServer((args.listen, args.port), CompanyHandler) as server:
             server.host = host
             if args.tls_cert:
@@ -155,7 +159,7 @@ def main(argv=None):
                 context.load_cert_chain(args.tls_cert, args.tls_key)
                 server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
             print(json.dumps({"status": "READY", "address": server.server_address,
-                              "scope": args.scope, "identity_provider": "ATLASSIAN_OAUTH_MYSELF"}), flush=True)
+                              "scope": args.scope, "identity_provider": host.identity_basis}), flush=True)
             server.serve_forever()
     except (OSError, ValueError, StoreRejected):
         print("公司服務無法開啟，請核對私有 Store、tokenizer 及 TLS 設定", file=sys.stderr)

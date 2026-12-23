@@ -74,6 +74,8 @@ class Principal:
 class JiraAuthority:
     """不保存 session／權限快取，身分及來源權限隨請求重新核實。"""
 
+    identity_basis = "ATLASSIAN_OAUTH_MYSELF"
+
     def __init__(self, transport=jira_get):
         self.transport = transport
 
@@ -149,7 +151,11 @@ class CompanyHost:
         self.store = store
         self.scope = scope
         self.tokenizer = tokenizer
-        self.authority = authority or JiraAuthority()
+        if authority is None or any(not callable(getattr(authority, name, None))
+                                    for name in ("authenticate", "current", "readable_sources")):
+            raise ValueError("缺公司 CUA 身分與可讀接點")
+        self.authority = authority
+        self.identity_basis = getattr(authority, "identity_basis", "COMPANY_CUA")
 
     def _callbacks(self, principal, revisions, failures):
         def sources(refs):
