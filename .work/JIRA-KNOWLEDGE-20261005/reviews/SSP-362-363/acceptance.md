@@ -1,3 +1,7 @@
+## 最新本批假 CUA 驗收通過
+
+Owner 明示本批按假CUA權限組驗收，通過關362／363，正式接線待工程師。固定四檔摘要53f360caa0c14dfba800f0f0cf52cf73a5376e4ed76438f92c0358c6e9801ab7已收官方CC＋Gemini同版GO，無阻塞。原開發工作樹206項、兩票獨立公司交付190項回歸通過。詳cua-groups-review/acceptance.md、acceptance.json及原回件。以下舊授權待回覆與JiraOAuth限制皆為歷史，本批以本節為準。
+
 ## 最新 CUA 假資料權限驗收
 
 Owner 指定公司CUA身分與權限組，正式接線待工程師確認。本機候選73f35e2已驗五種假身分的同查詢差異與權限變動，7項CUA案例及全產品206項測試通過。原Jira登入設計停止作為公司預設。新版雙審外送被平台要求具體同意，尚無新版審查結論。詳cua-groups-review/acceptance.md及acceptance.json。以下先前JiraOAuth候選與GO保留為歷史。

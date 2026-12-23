@@ -86,5 +86,20 @@
   "focused_tests": 7,
   "full_tests": 206,
   "full_seconds": 60.199,
-  "review": "PENDING_SPECIFIC_PAYLOAD_APPROVAL"
+  "review": {
+    "claude_code": "GO",
+    "gemini": "GO",
+    "candidate_sha256": "53f360caa0c14dfba800f0f0cf52cf73a5376e4ed76438f92c0358c6e9801ab7",
+    "blocking_findings": 0
+  },
+  "status": "ACCEPTED_CUA_FIXTURE_SCOPE",
+  "acceptance_scope": "Owner明示先按假CUA權限組驗收，通過關362／363，正式CUA接線待工程師",
+  "delivery_tests": {
+    "passed": 190,
+    "seconds": 31.664,
+    "base_commit": "5a8047d",
+    "scope": "僅362／363公司交付內容"
+  },
+  "rollback": "PASS_OLD_STORE_READ_IDENTICAL_BYTES",
+  "jira": "READY_TO_CLOSE"
 }

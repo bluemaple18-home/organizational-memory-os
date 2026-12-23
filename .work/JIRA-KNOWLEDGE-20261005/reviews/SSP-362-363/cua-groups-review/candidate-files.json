@@ -19,5 +19,5 @@
     "官方 Google Gemini"
   ],
   "purpose": "SSP-362／363 CUA 假權限組同版獨立審查",
-  "send_status": "NOT_SENT_AUTO_REVIEW_REJECTED"
+  "send_status": "OWNER_EXPLICIT_APPROVED_SENT"
 }

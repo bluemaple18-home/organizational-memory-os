@@ -1,5 +1,5 @@
 {
-  "status": "LOCAL_DUAL_REVIEW_PASS_FORMAL_OAUTH_PENDING",
+  "status": "SUPERSEDED_BY_ACCEPTED_CUA_FIXTURE_SCOPE",
   "source_commit": "5afb6bc882110defb8ffe73ab904f115e800796b",
   "candidate_sha256": "8840c4160426d2bcfecb4c491b157c23adfd7ddff53f04df3c1991a86ddc6051",
   "tests": {
@@ -55,5 +55,6 @@
     "claude_same_task_timeout_count": 2,
     "gemini_legacy_cli": "UNSUPPORTED_CLIENT",
     "gemini_official_antigravity_r2": "GO"
-  }
+  },
+  "current_acceptance": "cua-groups-review/acceptance.json"
 }

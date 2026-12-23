@@ -1,0 +1,50 @@
+{
+  "candidate_sha256": "53f360caa0c14dfba800f0f0cf52cf73a5376e4ed76438f92c0358c6e9801ab7",
+  "verdict": "GO",
+  "findings": [
+    {
+      "id": "F-CUA-LOW-1",
+      "severity": "low",
+      "blocking": false,
+      "path": "product/company-knowledge/python/test_cua_permissions.py",
+      "line": 198,
+      "trigger": "test_aspects_and_conflict_sides_follow_cua_groups 在單側衝突可見（len(sides) == 1）時，已驗證 sides 鍵集合僅含授權側且回應不含 draft ID 與 fixture-owner，但未顯式斷言未授權對側的衝突正文（例如 cua-rd 回應不含「財務衝突內容」、cua-finance 回應不含「研發衝突內容」），以及 test_client_cannot_grant_itself_groups_or_read_another_identity_receipt 未在此檔補列 scope 跨區測試（雖已由 test_company_host.py 覆蓋同路徑）。不影響程式正確性，僅屬測試斷言完整度觀察。",
+      "fix": "無須本次阻擋；後續維護測試時可在 len(sides) == 1 分支補上對未授權側正文與來源 ref 的 assertNotIn 斷言，並移除第 4 行未使用的 import os。",
+      "test": "維持現有 7 項 test_cua_permissions.py 與全產品 206 項回歸即可。"
+    },
+    {
+      "id": "F-CUA-LOW-2",
+      "severity": "low",
+      "blocking": false,
+      "path": "product/company-knowledge/bin/knowledge_server.py",
+      "line": 24,
+      "trigger": "CompanyHandler 類別 docstring 仍寫「身分取自 OAuth」，與第 2 行模組說明及本次改為可信啟動端注入公司 CUA authority 的實作略有措辭落差（純文件註解，不影響執行行為）。",
+      "fix": "後續整併正式 CUA adapter 時順手更新 docstring 即可，無須單獨重送。",
+      "test": "無須新增測試。"
+    }
+  ],
+  "coverage": {
+    "reviewed_files": [
+      "product/company-knowledge/python/company_host.py",
+      "product/company-knowledge/bin/knowledge_server.py",
+      "product/company-knowledge/python/test_cua_permissions.py",
+      "product/company-knowledge/README.md"
+    ],
+    "cua_seam_and_security_verified": [
+      "強制注入接點（company_host.py 第 148-158 行；knowledge_server.py 第 123、144-146、152-153 行）：CompanyHost 不再預設回退至 JiraAuthority，強制要求可信啟動端提供具 authenticate、current、readable_sources 三個可呼叫方法的 authority；knowledge_server.main() 在建立 Store 或綁定 socket 之前檢查 authority is None，缺件立即輸出錯誤至 stderr 並回傳 exit 2。",
+      "身分與組別不可由請求自填（company_host.py 第 232-245 行；knowledge_server.py 第 51-73 行）：所有 HTTP 路由皆先經 host.authority.authenticate 核對 Authorization header；POST /api/query 嚴格限制 payload 僅含 request_id、task_ref、query（及可選之同 scope），拒絕 groups、identity、permissions 或異 scope 並回 400；/api/session 與啟動 READY 訊息改用 host.identity_basis（如 CUA_FIXTURE），不再硬編碼 ATLASSIAN_OAUTH_MYSELF。",
+      "假 CUA 測試來源與隔離性評估（test_cua_permissions.py）：FakeCuaAuthority 嚴格限定於測試檔案，無任何假權限或測試分支滲入產品碼；子程序以真 knowledge_server.main(argv, authority=FakeCuaAuthority(...)) 啟動同一 CompanyHandler、CompanyHost 與私有 CompanyStore，cua-fixture.json 以暫存檔原子替換模擬動態權限變更，每次呼叫皆即時重讀不快取。",
+      "假 CUA 驗收結果核對：五身分同查詢矩陣（staff→common、staff+rd→common+rd、staff+finance→common+finance、staff+rd+finance→common+rd+finance、無組→空）完全符合群組交集語意且未授權 ID／正文零外洩、直讀未授權 /knowledge/{id}?revision=2 回 404；另完整覆蓋防自填 groups 擴權、跨身分回執 404、組別與來源撤權使舊回執失效、SIGKILL 冷重啟後 Store 位元組不變且撤權維持、復權後重送保留原回執、限權面向與 A/B 單側衝突隔離、chunking 中即時撤權回空、停用帳號 401、CUA 故障 503，以及無 adapter 啟動前拒絕（exit 2 且不建 Store）；全產品 206 項測試 PASS（60.199 秒）。"
+    ]
+  },
+  "limitations": [
+    "本次僅針對內嵌四份檔案、exact delta 與檢附驗收紀錄進行靜態同版審查，未呼叫任何工具、未讀取磁碟或網路，亦未參考其他 Reviewer 回件。",
+    "正式公司 CUA 登入／權限組協定與正式 adapter 尚未由公司工程師提供，本批依 Owner 授權以 FakeCuaAuthority 假權限組完成驗收；正式 CUA 接線、真員工帳號與正式環境整合驗收將於工程師提供協定後另行執行。",
+    "既有非阻塞限制維持不變（包含同 request_id 帶不同內容重送沿 StoreRejected 回 404、以及較大語料於真實 CUA 網路延遲下的耗時仍須於正式接線後實測）。"
+  ],
+  "zoom_out": {
+    "position": "此變更將 CompanyHost 與 knowledge_server.main() 的身分／可讀授權層收斂為明確的啟動期依賴注入接點（authority seam），移除對 Jira OAuth 的隱性預設耦合，並以完全隔離於測試檔的假 CUA 權限組完成真 HTTP＋真 Store 端到端驗證，符合 Owner「先按假 CUA 權限組驗收關單，正式 CUA 接線待工程師」的階段目標。",
+    "impact": "在現有核心（CompanyStore、knowledge_read、knowledge_retrieval、knowledge_usage）零改動的前提下，驗證了權限組驅動的來源／面向／衝突側／歷史引用隔離皆可直接沿用既有安全不變量；無新增產品依賴、無新增權限資料庫或常駐狀態，後續工程師只需實作三個接點方法即可無痛接入正式 CUA。",
+    "failure_recovery": "未注入 CUA adapter 時服務於綁定 port 與建立 Store 前即以 exit 2 fail-closed 退出，不會留下未受保護的入口或半成品資料目錄；執行期間停用帳號以 401 拒絕、CUA 不可用時透過 _access() failures 機制以 503 fail-closed 拒絕且不洩漏內容；SIGKILL 冷重啟後 Store 位元組保持原子一致且撤權狀態立即生效。"
+  }
+}

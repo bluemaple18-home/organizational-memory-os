@@ -1,0 +1,119 @@
+{
+  "candidate_sha256": "53f360caa0c14dfba800f0f0cf52cf73a5376e4ed76438f92c0358c6e9801ab7",
+  "source_commit": "73f35e2590c1c5cca9267664f4befc5ef8b9ad9c",
+  "verdict": "GO",
+  "verdict_basis": "本批唯一 scope 的三條承諾在同版來源逐行成立：(1) 身分只能由可信啟動端注入——CompanyHost 移除 `authority or JiraAuthority()` 預設改為缺接點即 ValueError（company_host.py:154-157），main() 的 authority is None 檢查落在 try 之前（knowledge_server.py:144-146），綁埠與建 Store 之前即 return 2，測試同時以 CompanyServer 未被呼叫與目錄不存在雙重釘住；(2) HTTP 請求無法自填身分／組別／擴 scope——身分僅來自 authority.authenticate（knowledge_server.py:54），POST 以 set(payload)-{'scope'} 嚴格比對擋掉 groups／identity／permissions（company_host.py:233-234），accept_query 的 identity 與 group 皆由 Host 填（241-242），GET 路由也只收既定參數；(3) 假 CUA 權限組矩陣、撤權、引用與重啟皆以真 HTTP 子程序走真 main()／CompanyHandler／CompanyStore 驗過，五身分同查詢的結果集與 ACCEPTANCE 矩陣一致。回歸面：既有所有 CompanyHost 建構點都已明示傳 authority，TLS／監聽驗證仍在 authority 檢查之前，206 項全產品測試 PASS。未發現可重現的 correctness／security／regression 阻塞。以下 findings 全為非阻塞，其中 F18／F19 建議在把假資料交接給工程師之前處理，但不影響本批以假權限組關單。",
+  "findings": [
+    {
+      "id": "F18",
+      "severity": "medium",
+      "blocking": false,
+      "path": "product/company-knowledge/python/company_host.py; product/company-knowledge/python/test_cua_permissions.py",
+      "line": "company_host.py:154-158; test_cua_permissions.py:36-51",
+      "trigger": "新的 authority 接點只做鴨子型別檢查（authenticate／current／readable_sources 三者 callable），接點該遵守什麼義務完全沒有成文或可執行的契約；而 FakeCuaAuthority 事實上成了唯一範本，它的義務集合明顯弱於 JiraAuthority，工程師照抄就會靜默偏離：(a) 不檢查 principal.deadline，AUTHORITY_TIMEOUT 這條有界保證只存在於 JiraAuthority（company_host.py:116-117），換成真 CUA adapter 後 60 秒預算形同無效；(b) 沒有 len(sources) 上限與型別檢查，第 51 行直接 row['ref'] 索引，來源缺 ref 會丟 KeyError，經核心穿到 _dispatch 收斂成 503 而非 fail-closed 的 False；(c) readable_sources 第 48 行每個來源都再呼叫 current() 重新驗身，若真 adapter 照此實作，上一輪量測的 129 次新鮮驗權會變成約 258 次遠端呼叫，直接推翻 F1 的有界結論；(d) HostRejected 的 code 會被 _dispatch 原文回給呼叫端（knowledge_server.py:89，本批已由 CUA_UNAVAILABLE 驗證），adapter 若把帳號或組別細節寫進 code 就是外洩管道；(e) 組別以 principal.token 為鍵（第 50 行），但 Store 的回執與查用是以 account_id 分區（company_host.py:241、248），同一員工多 session 的語意沒有被 fixture 表達。",
+      "fix": "在 company_host.py 旁新增一份可執行的接點契約（abstract base 或 Protocol + 一組 conformance 測試），至少明述：readable_sources 必須在每個來源前檢查 principal.deadline 並丟 HostRejected(503,'AUTHORITY_TIMEOUT')、必須對非 list／空／超量／缺 ref 回 False 而非拋例外、授權判定以 principal.account_id 為準、HostRejected.code 僅得為固定常數集合、以及是否允許在 readable_sources 內重新驗身（建議禁止，改由 CompanyHost._access 的 current() 負責）。把 JiraAuthority 與 FakeCuaAuthority 都跑過同一組 conformance 測試。",
+      "test": "新增 test_authority_contract.py，以參數化方式對 JiraAuthority（FixtureJira）與 FakeCuaAuthority 各跑同一組斷言：deadline 已逾期時丟 AUTHORITY_TIMEOUT；sources 為 None／[]／101 筆／[{'digest':...}]（缺 ref）時回 False 且不拋非 HostRejected 例外；同一 account_id 不同 token 時授權結果一致。"
+    },
+    {
+      "id": "F19",
+      "severity": "medium",
+      "blocking": false,
+      "path": "product/company-knowledge/python/company_host.py; product/company-knowledge/python/test_cua_permissions.py",
+      "line": "company_host.py:26-28, 120-131; test_cua_permissions.py:81-89",
+      "trigger": "本批的 fixture 首次提供了硬證據：CompanyStore.propose + review 接受並核准了 source_refs 為 {'ref': 'CUA-common'} 的原件（第 81-89 行，測試 PASS 即證明 Store 不強制 KEY#/pointer 文法）。同一份 Store 若由 JiraAuthority 讀，company_host.py:120-125 的 SOURCE.fullmatch 會因 pointer is None 直接回 False，整列知識變成永久不可讀，且與「無權限」共用同一個回值——retrieve 靜默濾除、精確版本讀取回 404，log_message 又全關，營運端拿不到任何線索。反向亦然：JiraAuthority 時代寫入的 'SSP-123#/fields/description' 在 FakeCuaAuthority 下會落到 data['sources'].get(ref, []) 的未知分支回 False。這不是本批可觸發的缺陷（一次只裝一個 adapter，且假 CUA 正確處理扁平 ref），但它把先前只是推測的文法耦合變成了已證實的跨 adapter 不相容。",
+      "fix": "把來源 ref 的可接受文法集中到一處並讓 Store 與各 adapter 共用：於 company_store 的 propose 驗證與 company_host 的 SOURCE／FIELD／COMMENT 之間抽出共用模組，或至少讓 adapter 對「文法不認得」回可分辨狀態（例如 HostRejected(503,'SOURCE_REF_UNSUPPORTED')）而非與無權限同值的 False；正式 CUA adapter 接入時一併確認它消費的是 Store 現存 ref 的實際形狀。",
+      "test": "新增一條跨 adapter 測試：以 CUA 風格扁平 ref propose 一列後，分別用 FakeCuaAuthority 與 JiraAuthority(FixtureJira) 讀同一列，斷言兩者的拒絕原因可被分辨（不得都只是空結果／404）；另以 'SSP-900#/fields/description' 反向重跑一次。"
+    },
+    {
+      "id": "F20",
+      "severity": "low",
+      "blocking": false,
+      "path": "product/company-knowledge/python/test_cua_permissions.py",
+      "line": "148-150",
+      "trigger": "本批宣稱的核心性質是「HTTP 請求不能自填身分、組別或擴 scope」，但只有 POST /api/query 這條通道被證明（三種自填欄位 → 400）。GET 通道完全未驗：/retrieve?q=x&groups=finance 會因 set(params)=={'q'} 不成立而落到 else 分支回 404；/api/session?identity=employee-both 因 not params 不成立同樣回 404；/knowledge/<id>?revision=2&groups=finance 則因 set(params)!={'revision'} 丟 ValueError 回 400。三種形狀目前都正確不被採納，但沒有任何測試釘住，日後若有人放寬 params 比對（例如改成 params.get('q')）會無聲打開自填通道。",
+      "fix": "本輪程式不需改，補測試即可。",
+      "test": "在 test_client_cannot_grant_itself_groups_or_read_another_identity_receipt 內追加：assertEqual(404, self.request('/retrieve?q=權限驗收&groups=finance')[0])、assertEqual(404, self.request('/api/session?identity=employee-both')[0])、assertEqual(400, self.request(f'/knowledge/{self.ids[\"rd\"]}?revision=2&groups=finance', 'cua-staff')[0])，並各自斷言回件不含未授權列的 id。"
+    },
+    {
+      "id": "F21",
+      "severity": "low",
+      "blocking": false,
+      "path": "product/company-knowledge/python/company_host.py; product/company-knowledge/python/test_cua_permissions.py",
+      "line": "company_host.py:154-156; test_cua_permissions.py:235-236",
+      "trigger": "新增的接點驗證有兩個分支，測試只覆蓋 authority is None 這一半（第 235-236 行）；any(not callable(...)) 這一半零覆蓋。相關的邊界也未被釘住：傳入 class 而非 instance 時三個名稱都是 function 故 callable 成立、驗證通過，直到請求期才因 authenticate 少了 self 丟 TypeError，由 _dispatch 收斂成 503——啟動看起來成功但每筆請求都 503，對操作者是最難診斷的失敗形態。注入端為可信啟動端，故僅屬健壯性。",
+      "fix": "可選擇在驗證時加一道 instance 檢查（例如 inspect.signature 核 authenticate 接受單一位置參數），或維持現狀但以測試明示行為。",
+      "test": "追加三個 case：CompanyHost(..., authority=object()) 丟 ValueError；authority 的 readable_sources 設為非 callable 屬性時丟 ValueError；傳入 FakeCuaAuthority 類別（非實例）時，斷言目前行為（啟動成功但請求回 503）已被文件化。"
+    },
+    {
+      "id": "F22",
+      "severity": "low",
+      "blocking": false,
+      "path": "product/company-knowledge/python/test_cua_permissions.py",
+      "line": "4, 160, 183-186, 194-200, 143-145, 227-234",
+      "trigger": "新驗收程式的幾處體質問題：(a) 第 183、185、160 行在未先斷言狀態碼的情況下直接取 [1] 再索引 ['aspects']／['receipt']，一旦回歸成 404，失敗會以 KeyError 呈現而非清楚的狀態斷言；(b) 第 194-200 行只在 len(sides)==1 時做負面斷言，沒有正面釘住 cua-both 確實拿得到 responsible_owner，所以「全權限者看得到主責」這個方向若回歸成消失不會被發現；(c) 第 143-145 行的洩漏斷言涵蓋 id 與正文，但未涵蓋標題字串 '權限驗收 <name>'（目前靠 id 斷言間接覆蓋）；(d) 無「格式正確但不存在的 token」案例（cua-unknown → 401）；(e) 第 4 行 import os 未使用；(f) 第 227-234 行的無 adapter 測試讓 main() 的提示直接印到真 stderr，在全套輸出中夾了一行雜訊（已可在 FULL TEST LOG 第 74 點後看到）。",
+      "fix": "逐項補齊：索引前先 assertEqual(200, status)；對 cua-both 加 assertEqual('fixture-owner', conflict['responsible_owner'])；洩漏迴圈加入標題字串；加 cua-unknown 的 401 案例；移除 import os；以 patch('sys.stderr') 或 contextlib.redirect_stderr 包住無 adapter 測試。",
+      "test": "同 fix 內容，皆為既有測試方法內的追加斷言，不需新檔。"
+    },
+    {
+      "id": "F23",
+      "severity": "low",
+      "blocking": false,
+      "path": "product/company-knowledge/bin/knowledge_server; product/company-knowledge/bin/knowledge_server.py",
+      "line": "bin/knowledge_server:9-15; knowledge_server.py:144-146",
+      "trigger": "launcher shim 仍存在且可執行，但 main() 在無 authority 時一律 return 2，所以這個對外命令現在恆定失敗；README 已把該命令整段移除改為 unittest 指令，等於留下一個不再被任何文件指向、卻仍會被操作者嘗試的入口。其訊息「測試請由驗收程式注入假資料 authority」對正式操作者而言是要他注入假資料，語意偏離。",
+      "fix": "二擇一：在 shim 內先行偵測並印出「正式 CUA adapter 未接入，暫無正式啟動路徑」後 exit 2；或保留 main() 現行訊息但於 README 的 CUA 段落明寫「bin/knowledge_server 在正式 adapter 接入前不可用」，避免操作者誤以為是環境問題。",
+      "test": "新增一條 subprocess 測試執行 bin/knowledge_server（或 knowledge_server.py）不帶 authority，斷言 returncode 2 且 stderr 不含「假資料」字樣（視採用哪個修法調整斷言字串）。"
+    }
+  ],
+  "coverage": {
+    "scope_claims_verified_in_source": [
+      "可信啟動端明示傳 authority：CompanyHost 不再有 JiraAuthority 預設（company_host.py:154-157），缺接點或接點不完整即 ValueError；main(argv, *, authority=None) 在 argparse 驗證之後、try 區塊之前就以 authority is None 返回 2（knowledge_server.py:144-146），因此 CompanyStore 不被建立、tokenizer 不被載入、連接埠不被綁定。",
+      "HTTP 不能自填身分：_dispatch 強制恰一個 Authorization header，principal 僅來自 authority.authenticate（knowledge_server.py:51-54）；identity_basis 由 Host 端決定（73 行）而非呼叫端。",
+      "HTTP 不能自填組別或擴 scope：POST 以 set(payload)-{'scope'} 嚴格等值比對擋下任何額外鍵（company_host.py:233），scope 必須等於啟動指定值（234），accept_query 的 identity／group 由 Host 填入（241-242），references 以 account_id 分區查用紀錄（248）。GET 三條路由各自只收既定參數，其餘形狀落到 404 或 400。",
+      "正式 CUA 協定確實未被本批實作：JiraAuthority 完整保留為既有來源 adapter 並只多了一個 identity_basis 類別屬性，company_host.py 其餘核心與 Store／read_reviewed／read_usage_references／retrieve_readable 的介面零變動。"
+    ],
+    "fake_cua_tests_assessment": {
+      "strengths": [
+        "接線真實度高：子程序入口（第 239-243 行）呼叫的是真正的 module.main()，用的是同一個 CompanyHandler、CompanyServer、CompanyStore 與真 tokenizer，只有 authority 被替換。這正是本批要驗的那道 seam，不是旁路。",
+        "權限矩陣雙向嚴格：第 134-146 行對五身分同一查詢同時做正面集合相等與三重負面斷言（未授權列的 id 不在回件、正文不在回件、精確版本讀取回 404），空組身分回空結果也被明確釘住；與 ACCEPTANCE 的五筆矩陣（result_count 1/2/2/3/0、unauthorized_content_found 全 false）互相吻合。",
+        "自填擴權用的是攻擊者真的會送的欄位名（groups／identity／permissions）而非抽象佔位，三者皆 400。",
+        "跨身分回執隔離測得比預期深：第 155-157 行用同一個 request_id 'same-request' 以另一身分再查，斷言 query_id 不同——這同時驗了 Store 的冪等分區是以 identity 切開的，是很容易寫錯而測不到的一點。",
+        "撤權測了兩條彼此獨立的軸（身分的 groups 與來源的 ACL），且涵蓋舊回執、SIGKILL 重啟、Store 位元組不變（第 168、173 行）、復權後同一 receipt 續用（177 行）；以位元組比對證明這一連串被拒讀取完全沒有寫入，比單純比對回件強。",
+        "面向與衝突側各自依組別判定（第 179-200 行），且單側可讀時同時斷言 draft id 與 fixture-owner 不出現在回件，涵蓋了主責與裁決進度不外洩這條既有性質。",
+        "chunk 期間撤權（第 210-225 行）斷言 reply['context'] == ''，驗的是組包後的實際內容欄位而不只是 substring 不存在，比上一輪的 assertNotIn 更強。",
+        "啟動拒絕以兩個層次釘住：CLI 層（CompanyServer 未被建構、store 目錄不存在）與建構子層（ValueError 訊息含 CUA）。",
+        "fixture 寫入採 .tmp + replace 原子更名（第 74-77 行），併行讀取的子程序不會看到半份 ACL——這對「撤權立即生效」這類時序斷言的可信度是必要前提。",
+        "start() 以 selectors 設 10 秒就緒逾時（第 96-101 行），沒有重蹈既有 test_company_host.py 以阻塞 readline() 等待的問題。"
+      ],
+      "gaps": [
+        "GET 通道的自填擴權完全未驗（見 F20）。",
+        "新接點驗證的 any(not callable(...)) 分支零覆蓋（見 F21）。",
+        "假 CUA 的義務集合弱於 JiraAuthority 且無成文契約：不檢查 deadline、無來源數量上限、缺 ref 會丟 KeyError 而非回 False、每來源重新驗身（見 F18）。",
+        "fixture 使用扁平 ref（CUA-common）因此完全未經過 FIELD／COMMENT 指標路徑；留言層級可讀性、未支援指標拒絕等既有性質在本批不被覆蓋（它們由上一輪的 Jira 批次覆蓋）。",
+        "格式正確但不存在的 token、重複／缺少 Authorization header 在本檔未驗（後者由既有 handler 批次覆蓋）。",
+        "若干斷言在未先驗狀態碼下直接索引，回歸會以 KeyError 呈現（見 F22）。",
+        "未正面斷言全權限身分確實取得 responsible_owner。"
+      ],
+      "results_consistency": "FULL TEST LOG 的 206 項 PASS／60.199s 與 ACCEPTANCE 的 full_tests／full_seconds 一致；focused_tests=7 與 CuaGroupHTTPTest 的七個 test 方法數相符；log 中第 74 點後出現的那行「公司 CUA 接點待工程師接入…」正是 test_without_cua_adapter_startup_refuses 走到 knowledge_server.py:145 的實證，與 delta 吻合。矩陣中 employee-both 的 returned_knowledge 為排序後的三項，與測試的集合比對不衝突。所有 query_id／reply_id 皆為合成 UUID，未見真帳號、憑證或正式業務正文。"
+    },
+    "regression_checks": [
+      "移除 CompanyHost 的 authority 預設後，既有建構點全部已明示傳入（knowledge_server.py:152-153 的 main、test_company_host.py 的 --serve-fixture 入口與兩處 in-process host、test_cua_permissions.py:215／242），未見遺漏的呼叫點。",
+      "TLS 與監聽位置驗證仍在 authority 檢查之前（knowledge_server.py:133-143 → 144），既有 test_network_cli_requires_tls_before_binding 的 exit 2 與 stderr 含 'TLS' 不受影響。",
+      "identity_basis 由硬編碼字串改為 host.identity_basis 後，JiraAuthority 仍回傳原值 ATLASSIAN_OAUTH_MYSELF（company_host.py:77），既有 /api/session 與 READY 行的內容對 Jira 路徑不變。",
+      "test_cua_permissions 以 from test_company_host import load_server, TOKENIZER 重用既有工具，不會造成 unittest discover 重複執行 CompanyHostHTTPTest；子程序以腳本路徑啟動，sys.path[0] 自帶 python/ 目錄，故未設 PYTHONPATH 亦可 import。"
+    ]
+  },
+  "limitations": [
+    "本輪僅審內嵌的四份檔案、delta 與 ACCEPTANCE。company_store.py、knowledge_read.py、knowledge_retrieval.py、jira_queue.py、synthetic_model.py、test_company_host.py 未附同版來源，其行為一律採 Owner 敘述（歷史精確版、未核准／封存拒絕、面向與單側衝突、每檢查點重核）。因此「核心未改」只能就介面與呼叫點核對，不能逐行確認。",
+    "禁用所有工具，未讀磁碟、網路或其他審查回件；206 項 PASS／60.199s、矩陣數值與 source_commit 皆為所附報告內容，未獨立重跑。",
+    "正式 CUA 協定、正式 adapter 與真帳號依 Owner 指示不列為本批 blocking，亦不在本輪審查範圍；本批結論僅就假 CUA 權限組這一層成立。",
+    "上一輪已記錄且本批明示不吸收的非阻塞負債仍然存在，未在本輪 findings 重列以免擴 scope：_access 重複驗身、readable_sources 的 100 筆上限與空來源靜默不可讀、conflict() 的 expected_revision 競態與 owner() 自身不核權、_reply 在 try 之外、單執行緒 server 與 30 秒連線上限、synthetic_model 私有函式耦合、Server header 版本外洩與 Content-Length 寬鬆解析、60 秒預算與傳輸層界線未對齊。其中 _reply 與 identity_basis 的互動值得一提：adapter 若給出非 JSON 可序列化的 identity_basis，失敗點會落在 try 之外。",
+    "假 CUA 的扁平 ref 與群組-來源對照表不代表正式 CUA 的資料模型；本批不能據以推論正式 adapter 的延遲、可用性或 ACL 語意。",
+    "發布判定不在本批：README 第 16 行的 release NO_GO 與正式公司網路驗收仍然有效。"
+  ],
+  "zoom_out": {
+    "position": "這批把身分來源從「寫死 Jira OAuth」改成「由可信啟動端注入的 authority 接點」，是從單一身分供應商走向公司 CUA 的結構性轉折，但刻意只走了一半：接點抽出來了、注入點明示了、假權限組把行為釘住了，正式協定留給工程師。方向正確的關鍵在於它把預設值拿掉而不是加個新預設——CompanyHost 現在缺接點就拒絕建構，main() 缺 adapter 就在綁埠與建資料前退出，等於把「沒有明確身分來源就不提供服務」變成型別層級的事實，而不是文件上的約定。假 CUA 只存在於驗收程式、只在 loopback 子程序、只對私有合成 Store 生效，沒有新增任何 authority DB、registry 或 runtime，交接面因此是乾淨的。",
+    "impact": "安全面本批是收緊而非放寬：移除預設 adapter 消掉了「忘記注入就悄悄用 Jira 登入」這類誤設風險；權限組矩陣證明同一查詢在五種可讀範圍下回件互斥且未授權內容連 id 都不出現；跨身分回執隔離加上同 request_id 不同 query_id，說明冪等是以身分切開的。真正的影響不在本批已驗的部分，而在交接面：FakeCuaAuthority 事實上成了正式 adapter 的唯一範本，而它的義務比 JiraAuthority 弱（不理 deadline、無來源上限、每來源重新驗身、缺 ref 會拋例外）。工程師照著寫，上一輪才剛量測定案的 60 秒有界預算與 129 次新鮮驗權會在無人察覺下失效。這就是 F18 要補一份可執行接點契約的理由——成本是一支 conformance 測試，省下的是在正式接線後才發現有界性保證已經不存在。F19 則把先前只是推測的 ref 文法耦合變成了已證實：Store 接受扁平 ref，JiraAuthority 對扁平 ref 一律回 False，兩者混用會讓知識靜默消失。",
+    "failure_recovery": "失敗路徑維持全線 fail-closed 且本批新增了兩個明確的早退點：缺 adapter 時在綁埠與建 Store 之前 exit 2（可逆、無副作用、目錄都不會留下），以及 CUA 故障時 authority 的 HostRejected 原碼直通呼叫端（CUA_UNAVAILABLE → 503）。撤權語意經得起最嚴的檢查：群組撤權、來源撤權、SIGKILL、冷重啟四者串起來之後 Store 位元組完全未變，復權後同一 receipt 原樣續用，代表所有被拒的讀取都沒有在持久層留下任何痕跡，回復只需把權限改回去、不需要任何資料修補。仍然缺的是診斷面——log_message 全關、各種拒絕共用 404／503、adapter 的錯誤碼又是唯一對外訊號，所以正式 CUA 接線當天若出問題，手上能分辨「adapter 契約不符／ref 文法不符／CUA 真的掛了」的線索依舊近乎零；在 F18 的 conformance 測試之外，補一條不含憑證與查詢內容的結構化稽核線仍是接線前投報率最高的一項。"
+  }
+}

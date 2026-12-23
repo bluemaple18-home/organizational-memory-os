@@ -1,0 +1,8 @@
+{
+  "status": "PASS",
+  "rollback_commit": "5a8047d",
+  "contract": "同一合成Store以已發布前版Store程式精確回讀核准版本，內容及原件bytes一致",
+  "data_modified_by_rollback_read": false,
+  "store_sha256": "39999bf0378e680dae714b1992ae67e9f5311c9c6157180e21b40948d22e323e",
+  "new_store_matches_prior_implementation": true
+}
