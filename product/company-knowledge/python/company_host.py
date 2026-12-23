@@ -286,7 +286,8 @@ class CompanyHost:
         """一次明示評估本人一案；模型、用途與來源權限由可信接點提供。"""
         from knowledge_evaluation import EvaluationRejected, evaluate_usage
         if (not isinstance(payload, dict) or set(payload) != {"attempt_id", "query_id"}
-                or any(not isinstance(payload[key], str) or not 1 <= len(payload[key]) <= 256
+                or any(not isinstance(payload[key], str) or not payload[key].strip()
+                       or not 1 <= len(payload[key]) <= 256
                        for key in ("attempt_id", "query_id"))):
             raise ValueError("評估只接受 attempt_id 與 query_id")
         if self.evaluation_client is None:

@@ -89,6 +89,7 @@ class CuaUsageHTTPTest(unittest.TestCase):
         self.assertEqual(400, self.helper.request("/api/usage-report", payload={"report_id": "x", "cases": [], "identity": "employee-finance"})[0])
         self.assertEqual(404, self.evaluate(other)[0])
         self.assertEqual(400, self.evaluate(mine, model="caller-model")[0])
+        self.assertEqual(400, self.evaluate(mine, "   ")[0])
 
     def test_disabled_identity_and_cua_failure_do_not_write_reports(self):
         receipt = self.query()
@@ -175,11 +176,65 @@ class CuaUsageHTTPTest(unittest.TestCase):
         self.assertEqual(403, self.evaluate(receipt, "use-revoked-during-model")[0])
         self.assertEqual(1, len((self.helper.directory / "model-calls.jsonl").read_text().splitlines()))
 
+    def test_report_storage_faults_return_retryable_status_and_keep_original_receipt(self):
+        for stage in ("before_replace", "after_replace"):
+            with self.subTest(stage=stage):
+                receipt = self.query(stage)
+                case = self.case(receipt, "SOLVED")
+                self.helper.state["save_fault"] = {"stage": stage, "remaining": 1}
+                self.helper.save_state()
+                status, error = self.report([case], stage)
+                self.assertEqual(503, status)
+                self.assertEqual("SERVICE_UNAVAILABLE", error["status"])
+                self.assertEqual(stage == "after_replace", error["outcome_unknown"])
+                status, accepted = self.report([case], stage)
+                self.assertEqual(200, status)
+                self.assertEqual(accepted["receipt"], self.report([case], stage)[1]["receipt"])
+                row = next(row for row in self.helper.request("/api/usage")[1]["items"]
+                           if row["query_id"] == receipt["query_id"])
+                self.assertEqual(1, len(row["history"]))
+
+    def test_evaluation_storage_faults_do_not_repeat_model_calls_or_invent_completion(self):
+        calls = self.helper.directory / "model-calls.jsonl"
+        for stage in ("before_replace", "after_replace"):
+            for save_number in (1, 2):
+                key = stage + str(save_number)
+                with self.subTest(stage=stage, save_number=save_number):
+                    receipt = self.query(key)
+                    before = len(calls.read_text().splitlines()) if calls.exists() else 0
+                    self.helper.state["save_fault"] = {"stage": stage, "remaining": save_number}
+                    self.helper.save_state()
+                    status, error = self.evaluate(receipt, key)
+                    self.assertEqual(503, status)
+                    self.assertEqual(stage == "after_replace", error["outcome_unknown"])
+                    status, replay = self.evaluate(receipt, key)
+                    self.assertEqual(200, status)
+                    expected_calls = 0 if stage == "after_replace" and save_number == 1 else 1
+                    after = len(calls.read_text().splitlines()) if calls.exists() else 0
+                    self.assertEqual(expected_calls, after - before)
+                    pending = (stage == "after_replace" and save_number == 1
+                               or stage == "before_replace" and save_number == 2)
+                    self.assertEqual(pending, replay["attempts"][0]["finished_at"] is None)
+                    if pending:
+                        self.assertIsNone(replay["attempts"][0]["result"])
+                    self.assertEqual(replay["attempts"], self.evaluate(receipt, key)[1]["attempts"])
+                    self.assertEqual(after, len(calls.read_text().splitlines()) if calls.exists() else 0)
+
 
 if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "--serve-usage-fixture":
     module = load_server()
     store, path, tokenizer = sys.argv[2:]
     authority = cua_tests.FakeCuaAuthority(path)
+    def storage_fault(stage):
+        data = authority._data()
+        fault = data.get("save_fault", {})
+        if fault.get("stage") == stage and fault.get("remaining", 0) > 0:
+            fault["remaining"] -= 1
+            Path(path).write_text(json.dumps(data))
+            if fault["remaining"] == 0:
+                raise OSError("合成保存故障")
+    original_store = module.CompanyStore
+    module.CompanyStore = lambda directory: original_store(directory, fault=storage_fault)
     class RecordingClient(FakeEvaluationClient):
         def complete(self, **request):
             with (Path(path).parent / "model-calls.jsonl").open("a") as output:

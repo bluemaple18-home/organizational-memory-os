@@ -69,6 +69,8 @@ product/company-knowledge/.venv/bin/python -B -m unittest discover -s product/co
 
 CUA Host 沿用同一 Store 的查詢／回覆識別。`POST /api/usage-report` 接受原 `report_id`／`cases` 格式；`GET /api/usage` 可帶單一 `status=PENDING` 或 `COMPLETE`。這兩個入口只處理 CUA 本人、Host 固定 scope 的案例，caller 不能指定身分或權限。初步進度仍待回報；同仁回報的已解決不代表實作證據已核驗。
 
+Store 的 I/O 故障回 `503 SERVICE_UNAVAILABLE`，並保留 `outcome_unknown`。呼叫端須以原查詢、回報或評估識別重送對帳。評估收件已保存、模型結果尚未落盤時，同 attempt 只回原待處理收件，不能當成已評估，也不自動再叫模型；新嘗試仍須明示新識別。
+
 可信啟動程式可在 `knowledge_server.main` 注入 `evaluation_client`、`evaluation_model`、`evaluation_authorize(principal, request)` 三者，並使用原 CUA authority。用途接點須明確回 `True` 才能送模型。未設定時 `POST /api/usage-evaluation` 回 `503 EVALUATION_UNAVAILABLE`。設定後此入口只接受 `{ "attempt_id": "原操作識別", "query_id": "本人原查詢識別" }`，每次明示處理一案，沿用既有一次模型呼叫、重送不重呼、逐字引文及精確舊版驗證。模型與來源用途不由 HTTP JSON 控制，模型結果只形成待審建議。
 
 `test_cua_usage.py` 以五種既有假 CUA 身分、真 HTTP 與合成模型驗回報／評估接線，不代表正式公司 CUA 或常駐部署完成。SSP-365 的 SSP-361 前置仍依原票驗收；個人端 SSP-359 不在本批重做。讀 Jira 沿用個人已交付的 Python 唯讀連線，不需為產品新增 MCP，該唯讀連線也不執行 Jira 寫入。

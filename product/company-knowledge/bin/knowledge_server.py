@@ -95,8 +95,12 @@ class CompanyHandler(BaseHTTPRequestHandler):
         except HostRejected as error:
             self._reply(error.status, {"status": error.code})
             return
-        except StoreRejected:
-            self._reply(404, {"status": "NOT_FOUND"})
+        except StoreRejected as error:
+            # 原 Store 以 cause 保留 I/O 故障；業務拒絕仍不洩漏案件是否存在。
+            if isinstance(error.__cause__, OSError):
+                self._reply(503, {"status": "SERVICE_UNAVAILABLE", "outcome_unknown": error.outcome_unknown})
+            else:
+                self._reply(404, {"status": "NOT_FOUND"})
             return
         except RetrievalRejected:
             self._reply(503, {"status": "SERVICE_UNAVAILABLE"})
