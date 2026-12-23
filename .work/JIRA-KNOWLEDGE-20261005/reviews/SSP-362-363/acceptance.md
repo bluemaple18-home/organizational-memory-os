@@ -1,3 +1,15 @@
+## 公司 Host 與身分接線接續
+
+Owner 要求補完公司 Host 後直接續驗。任務分支 `codex/ssp-362-363-company-host` 已新增正常 `bin/knowledge_server` 入口與 `python/company_host.py`。OAuth 本人 API 核 accountId、公司 site、scope 及 active 狀態，沿同 Store、既有檢索回呼、精確版本與查用回執接線。來源與留言、面向及衝突各側分別核讀權，未知來源維持拒絕。POST 相容同公司 scope 欄位，身分與權限由 Host 決定。
+
+固定修正版指紋見 company-host-R2/candidate-files.json。13 項 Host 回歸與全產品 195 項測試通過，26.829 秒。測試使用明示 FixtureJira、真 HTTP 子程序、私有 Store、SIGKILL 重啟。正常 launcher 另以可驗證自簽憑證實跑 HTTPS，無登入回 401，未播種知識。TLS 回歸驗空 TCP、明文 TCP 關閉後正常 HTTPS 仍可用。
+
+Gemini R1 指出 TLS 同步握手可能在設定 timeout 前卡住。修正版先設定 timeout 再顯式握手，失敗關閉連線，並補真連線回歸。相同 Gemini 對話 R2 已回 GO。另修查詢欄位驗證、JSON charset、IPv4 訊息及同次 callback 重複來源檢查。保留非阻塞限制包含同 request_id 改內容仍回 404，以及真網路下多次重核的延遲需量測。Claude Code 官方 firstParty Pro 登入已核。R1 360 秒逾時，R2 較小固定來源與官方 macOS PTY 於 330 秒仍逾時，兩輪均無有效結論。原件保留，依同類失敗停損停止此路重送，雙審仍未齊。
+
+真實 Atlassian 傳輸路徑已唯讀實跑，現有個人 OAuth access token 回 401 UNAUTHENTICATED，憑證檔未改寫。現有個人 Python OAuth 僅請求 read:jira-work 與 offline_access，公司本人 API 另需 read:jira-user。正式雙真人來源撤權尚未完成，兩票仍待正式 QA，母票 3/26。
+
+回退時停止新增公司服務入口並保留同一私有 Store。已核對測試子程序回收，原工作區個人與 Ruby WIP 指紋相同。實測與雙審原件保留 company-host-R1／R2。此接續紀錄優先於下方尚缺 Host 實作的歷史描述。
+
 # SSP-362／363 本批施工與驗收
 
 ## 最新驗收與雙審結果

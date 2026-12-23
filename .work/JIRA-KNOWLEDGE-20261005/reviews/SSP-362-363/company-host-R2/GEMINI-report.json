@@ -1,0 +1,49 @@
+{
+  "candidate_sha256": "8c6b9569c12106afce358988165a9b3fcad5b0cbd4597d9f89acf6646108b870",
+  "verdict": "GO",
+  "findings": [
+    {
+      "severity": "low",
+      "blocking": false,
+      "path": "product/company-knowledge/bin/knowledge_server.py",
+      "line": 91,
+      "trigger": "保留的已知非阻塞限制：當已認證使用者以相同 request_id 搭配不同 query 或 task_ref 重送 POST /api/query 時，底層 knowledge_usage.find_query 拋出 StoreRejected(\"查詢識別已用於不同內容\")，經第 91-92 行統一回傳 404 NOT_FOUND，而非 409 CONFLICT。不影響資料一致性或權限邊界（fail-closed 且不覆寫原紀錄）。",
+      "fix": "若後續呼叫端需區分 idempotency 衝突與查無資料，可於 Store/Host 層為衝突情境提供獨立錯誤類型並映射至 409 CONFLICT；現階段維持現狀不阻塞。",
+      "test": "後續若調整狀態碼，可於 test_company_host.py 補測相同 request_id 帶不同 query 重送之預期 HTTP 狀態碼。"
+    },
+    {
+      "severity": "low",
+      "blocking": false,
+      "path": "product/company-knowledge/python/company_host.py",
+      "line": 158,
+      "trigger": "已消除單次 knowledge()/aspect() callback 內對相同 source_refs 的雙重呼叫與 references() 重複核身；但在真實 Atlassian 網路延遲下，因設計上維持不快取權限且檢索核心於多個檢查點重核，當單一 scope 累積較多核准知識或片段時，仍可能在單次 /retrieve 或 /api/query 內觸及 Principal.deadline（20 秒）並以 503 AUTHORITY_TIMEOUT fail-closed。",
+      "fix": "無須在本次變更安全模型；建議於正式雙真人帳號實測時量測實際 Atlassian API 延遲與單次請求呼叫次數，作為後續調整依據。",
+      "test": "於正式雙真人帳號驗收時記錄 /retrieve 與 /api/query 的實際耗時與 Atlassian API 呼叫次數，確認未誤觸 503 AUTHORITY_TIMEOUT。"
+    }
+  ],
+  "coverage": {
+    "reviewed_files": [
+      "product/company-knowledge/python/company_host.py",
+      "product/company-knowledge/bin/knowledge_server.py",
+      "product/company-knowledge/bin/knowledge_server",
+      "product/company-knowledge/python/test_company_host.py"
+    ],
+    "verified_fixes": [
+      "TLS 阻塞修復（knowledge_server.py 第 109-120、156 行）：listen socket 使用 do_handshake_on_connect=False，CompanyServer.get_request() 先設定 connection_timeout（預設 30 秒）再對 SSLSocket 執行 do_handshake()，握手逾時或異常時確實 close socket 並重拋 OSError 由 BaseServer 丟棄；test_tls_silent_and_plain_connections_expire_then_https_still_works 以真自簽憑證、無資料靜默 TCP、明文 HTTP TCP 及後續正常 HTTPS 401 驗證伺服器恢復能力。",
+      "輸入驗證與錯誤碼修復（company_host.py 第 203-205、223-227 行；knowledge_server.py 第 63-65 行）：空查詢、超長查詢與無效 query 欄位皆於進入核心前拋出 ValueError 回傳 400 INVALID_REQUEST，不再誤報 503 或 404；Content-Type 改以 get_content_type() 與 get_content_charset(\"utf-8\") 驗證，正確支援 application/json; charset=utf-8 且拒絕非 UTF-8 charset。",
+      "IPv4 明確限制（knowledge_server.py 第 135-141 行）：CLI 參數驗證明確拒絕非 IPv4 位址，避免傳入 IPv6 位址時於 AF_INET 綁定失敗。",
+      "重複遠端驗權縮減（company_host.py 第 158-176、234-242 行）：knowledge() 與 aspect() 在所選版本與目前版本 source_refs 相同時不再重複呼叫兩次 sources()（不同時仍兩者皆核）；references() 移除進入 _access() 前多餘的重複 current() 呼叫，且 HTTP 入口已先完成 authenticate()、進入讀回前 _access() 仍會重核 current()，不影響安全邊界。"
+    ]
+  },
+  "limitations": [
+    "本次為基於完整 inline 原始碼的靜態定向複審，未執行測試指令、未讀取磁碟檔案，也未重做未變動之核心模組（knowledge_read / knowledge_retrieval / knowledge_usage）整包審查。",
+    "所有 HTTP 與權限回歸仍以 FixtureJira 合成 authority 驗證；正式公司 Atlassian 雙真人帳號、真實 OAuth token、Jira 權限與真實網路延遲尚未實測。",
+    "bin/knowledge_server launcher 入口與 CLI --listen 非 IPv4 錯誤訊息尚未有獨立自動化測試覆蓋。",
+    "發布判定仍待實際公司雙真人帳號驗收完成後方可最終確認。"
+  ],
+  "zoom_out": {
+    "position": "修正版已解除先前單執行緒 TLS 同步無逾時握手的阻塞風險，並收斂錯誤碼、Content-Type charset、IPv4 驗證與單次 callback 重複遠端驗權問題；整體維持 CompanyHost 作為私有原子 Store 與核心檢索/回讀模組之薄 OAuth ACL 接線定位，未動搖既有安全與一致性不變量。",
+    "impact": "程式碼層面已具備進入正式公司雙真人帳號實測驗收的條件。核心安全邊界（OAuth 固定端點、無 redirect、token 不入 repr/log、來源與面向雙重 ACL、衝突單側隔離、replay 依目前 ACL 重建）皆保持完整。",
+    "failure_recovery": "TLS 靜默或異常連線於 connection_timeout 到期或握手失敗後會立即關閉 socket 並釋放控制權，不阻塞後續正常 HTTPS 請求；Store 維持單寫入原子性（SIGKILL 重啟不損壞），authority 異常維持 503 fail-closed 且不洩漏內容。"
+  }
+}

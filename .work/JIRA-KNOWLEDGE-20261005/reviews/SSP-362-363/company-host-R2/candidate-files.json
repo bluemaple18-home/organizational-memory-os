@@ -1,0 +1,10 @@
+{
+  "commit": "8c0b9a4dbbf6e979dca2f92e2ca88027c1ba2e7b",
+  "digest": "8c6b9569c12106afce358988165a9b3fcad5b0cbd4597d9f89acf6646108b870",
+  "files": {
+    "product/company-knowledge/python/company_host.py": "9699c85135e40cd70764e28ff83022998ddbb098dc1442865579d41f22caf720",
+    "product/company-knowledge/bin/knowledge_server.py": "8dede613120719d3311f22fd4fbf561f63293d2e2d935005451b4d567ef7bbb1",
+    "product/company-knowledge/bin/knowledge_server": "4201d995ec4a59fa696da5c43c5652f9eb522a74556aac863ab1b7be3bd6abdd",
+    "product/company-knowledge/python/test_company_host.py": "6e2e0805860d4b5585394e180fe5936dd67edb7b9a158d54958897109a3bfecf"
+  }
+}

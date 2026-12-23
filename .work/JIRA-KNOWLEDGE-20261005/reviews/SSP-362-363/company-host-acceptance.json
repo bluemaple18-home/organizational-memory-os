@@ -1,0 +1,42 @@
+{
+  "status": "LOCAL_PASS_DUAL_REVIEW_INCOMPLETE_LIVE_QA_PENDING",
+  "source_commit": "8c0b9a4dbbf6e979dca2f92e2ca88027c1ba2e7b",
+  "candidate_sha256": "8c6b9569c12106afce358988165a9b3fcad5b0cbd4597d9f89acf6646108b870",
+  "tests": {
+    "focused": 13,
+    "full": 195,
+    "full_seconds": 26.829,
+    "result": "PASS",
+    "authority": "FIXTURE_JIRA",
+    "http": "REAL_SUBPROCESS_HTTP",
+    "restart": "SIGKILL"
+  },
+  "tls": {
+    "normal_launcher": "PASS",
+    "tls_verified": "PASS",
+    "missing_identity_http": 401,
+    "store_seeded": false
+  },
+  "live_oauth": {
+    "provider": "Atlassian",
+    "result": "UNAUTHENTICATED",
+    "http_status": 401,
+    "credential_store_modified": false,
+    "real_two_account_revocation_completed": false
+  },
+  "reviews": {
+    "gemini": "GO",
+    "claude_code": "NO_VERDICT_TIMEOUT_360S_AND_330S"
+  },
+  "jira": {
+    "ready_for_qa_verified": false,
+    "done": false,
+    "parent_progress": "3/26"
+  },
+  "review_failures": {
+    "claude_firstParty_pro_login_verified": true,
+    "claude_same_task_timeout_count": 2,
+    "gemini_legacy_cli": "UNSUPPORTED_CLIENT",
+    "gemini_official_antigravity_r2": "GO"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "GEMINI-report.json": "37b016252d03352888d2d5ed5a18f410ae4acdbcf55c7e6eec55e2b2252f6d00",
+  "GEMINI-events.jsonl": "f6d031b4b53ca6392180cef8b6fde8acb6c8fd27e448d8ef3f56421091637960",
+  "candidate-files.json": "1c504b91f674d5773610feaff38698e585ee6fd6078d6989fcc5b8731a7ffbce",
+  "gemini-settings.json": "1c4e1527e49c2cf35a9656019143ae92ba5560d3dbdd114d0c877286410447e4",
+  "GEMINI-stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "CC-stderr.log": "b0ed9a69d11ea04e28ef1bb38737736777a2827d5e38d97af9c035554a34d254",
+  "GEMINI-exit.txt": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+  "review-request.md": "ce2396409574f6717be63eb5cf00463fc9ff42a77963d7e0e420cc839237bb2f"
+}

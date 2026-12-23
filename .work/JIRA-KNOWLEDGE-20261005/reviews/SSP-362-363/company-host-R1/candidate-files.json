@@ -1,0 +1,13 @@
+{
+  "commit": "1af676776c96e5797068df7f8cc5ac4a47635d8b",
+  "digest": "4d0200f245b26d1f1db928f8df4285994e7dd5165a35ddc0ee9530a3e0e9992f",
+  "files": {
+    "product/company-knowledge/python/company_host.py": "be10a30c5ab62eeae908ead6a71a3387321a65d0873076da7ec7fc09b87cd153",
+    "product/company-knowledge/bin/knowledge_server.py": "34f653d4247430a31f7bdf949d53e2ee1aeeb329ad2028602f7eb76ee0c369b7",
+    "product/company-knowledge/bin/knowledge_server": "4201d995ec4a59fa696da5c43c5652f9eb522a74556aac863ab1b7be3bd6abdd",
+    "product/company-knowledge/python/test_company_host.py": "6988b7c4b50dc43e48c484e42d61893e75fc714038b4d15203e60a1831c23734",
+    "product/company-knowledge/python/knowledge_read.py": "0e1d64af29ca54604e0e60023f00953062dfff236eb17a7114717366df8ecfd9",
+    "product/company-knowledge/python/knowledge_retrieval.py": "89dbff5a23054a483a18e8b224d7db77d459f838caf799ca6110d9a262e9e144",
+    "product/company-knowledge/python/knowledge_usage.py": "5ee3554b56579ae414140217e9ea5c62aa3ce0576d34d135876ccd8de12eef83"
+  }
+}

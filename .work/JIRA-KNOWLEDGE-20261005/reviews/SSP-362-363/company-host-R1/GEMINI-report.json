@@ -1,0 +1,73 @@
+{
+  "candidate_sha256": "4d0200f245b26d1f1db928f8df4285994e7dd5165a35ddc0ee9530a3e0e9992f",
+  "verdict": "NO_GO",
+  "findings": [
+    {
+      "severity": "high",
+      "blocking": true,
+      "path": "product/company-knowledge/bin/knowledge_server.py",
+      "line": 144,
+      "trigger": "以公司網路模式（非 loopback 搭配 --tls-cert / --tls-key）啟動服務時，第 144 行呼叫 context.wrap_socket(server.socket, server_side=True) 使用預設的 do_handshake_on_connect=True。由於 CompanyServer 繼承單執行緒 HTTPServer，SSLSocket.accept() 會在 CompanyServer.get_request()（第 108-111 行）執行 connection.settimeout(30) 之前，就對新連線同步執行無逾時（blocking）的 TLS handshake。只要任一客戶端建立 TCP 連線後不送出 TLS ClientHello（例如網路斷線、port scanner、LB 探測或慢速連線），整個服務進程將永久阻塞掛死，無法回應任何其他公司使用者的請求。",
+      "fix": "將第 144 行改為 context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)；並在 CompanyServer.get_request() 中於 connection.settimeout(30) 之後，若 isinstance(connection, ssl.SSLSocket) 再顯式呼叫 connection.do_handshake()，若發生 OSError/ssl.SSLError 則先呼叫 connection.close() 再重新拋出，讓 BaseServer._handle_request_noblock 安全丟棄該連線。",
+      "test": "新增 TLS 驗收測試：啟動啟用自簽憑證 TLS 的 CompanyServer，先開啟一條原始 TCP socket 連線但不送出任何資料（模擬卡住的握手），確認在握手逾時後，另一條正常 HTTPS 請求仍能成功取得回應；同時驗證送入明文非 TLS 資料後伺服器不會崩潰或阻塞。"
+    },
+    {
+      "severity": "medium",
+      "blocking": false,
+      "path": "product/company-knowledge/bin/knowledge_server.py",
+      "line": 90,
+      "trigger": "異常對應過度簡化導致客戶端錯誤與服務故障／查無資料混淆：(1) 已認證使用者呼叫 GET /retrieve?q=（空字串、純空白或超過 512 UTF-8 bytes）時，retrieve_readable 拋出 RetrievalRejected，第 93-95 行回傳 503 SERVICE_UNAVAILABLE 而非 400 INVALID_REQUEST，會誤觸發維運故障告警；(2) 呼叫 POST /api/query 帶空白或非字串的 request_id/task_ref/query，或以相同 request_id 重送不同 query/task_ref 時，knowledge_usage 拋出 StoreRejected，第 90-92 行回傳 404 NOT_FOUND 而非 400 INVALID_REQUEST 或 409 CONFLICT。",
+      "fix": "在 CompanyHost.retrieve() 與 CompanyHost.query() 呼叫核心 Store/Retrieval 前，先驗證 query、request_id、task_ref 的型別、非空與長度上限並拋出 ValueError（對應 400 INVALID_REQUEST）；針對 POST /api/query 重複 request_id 但內容不同的衝突情境，於 Host 層或明確例外分類回應 409（或 400），保留 404 僅用於資源不存在／無權讀取、503 僅用於上游或核心故障。",
+      "test": "於 test_company_host.py 新增測試：驗證 GET /retrieve?q= 與超長 q 回傳 400（非 503）；驗證 POST /api/query 傳入空白欄位回傳 400，以及同 request_id 搭配不同 query 重送回傳 409（或約定之 4xx，非 404）。"
+    },
+    {
+      "severity": "medium",
+      "blocking": false,
+      "path": "product/company-knowledge/python/company_host.py",
+      "line": 160,
+      "trigger": "單次 HTTP 請求對真實 Atlassian API 產生大量不必要的重複序列呼叫，在正式網路延遲下極易超過 Principal.deadline（20 秒）而觸發 503 AUTHORITY_TIMEOUT：(1) 單次 POST /api/query 在 knowledge_server.py 第 54 行呼叫 authenticate() 後，又於 retrieve() 的 _access()（第 193 行）、references() 第 226 行與第 232 行 _access() 共重複呼叫 3 次 current()，尚未核對任何來源前已發出 8 次序列 OAuth 請求；(2) _callbacks 的 knowledge()（第 160-162 行）在 revisions 為 None（如 /retrieve）時，current 與 row(row_id) 為完全同一筆資料，卻對相同 source_refs 呼叫兩次 readable_sources()；aspect()（第 166-173 行）亦同，搭配 knowledge_retrieval 各檢查點重核，即使僅有少數知識條目也會放大為數十至上百次序列 HTTPS 請求。",
+      "fix": "在不引入跨請求快取的前提下：(1) 在 knowledge() 與 aspect() 中，若 revisions 未指定該 row_id 或 selected 與 current 的 source_refs 相同，避免同一次 callback 內重複呼叫兩次 sources()；(2) 移除 references() 第 226 行與第 232 行之間多餘的重複 current() 呼叫。",
+      "test": "於 test_company_host.py 統計 FixtureJira 在單次 /retrieve、/knowledge/{id}?revision=N 與 /api/query 期間的呼叫次數，確認相同 source_refs 不會在單次 knowledge()/aspect() 檢查內被重複請求兩次，且 references() 不會連續執行兩次重複的身分核對。"
+    },
+    {
+      "severity": "low",
+      "blocking": false,
+      "path": "product/company-knowledge/bin/knowledge_server.py",
+      "line": 63,
+      "trigger": "(1) 第 63 行以字串全等 self.headers.get(\"Content-Type\") != \"application/json\" 驗證，若標準 HTTP 客戶端送出 Content-Type: application/json; charset=utf-8（與本服務第 36 行自身回應格式一致）將被拒為 400 INVALID_REQUEST；(2) 第 127 行以 ipaddress.ip_address(args.listen).is_loopback 允許 IPv6 位址（例如 ::1），但第 105 行 CompanyServer 繼承 HTTPServer 固定使用 AF_INET，導致傳入 IPv6 位址時綁定失敗並回傳 exit code 2。",
+      "fix": "(1) 改以 self.headers.get_content_type() == \"application/json\" 驗證媒體類型，若有 charset 參數則確認其為 utf-8；(2) 依 ipaddress.ip_address(args.listen).version == 6 動態設定 address_family = socket.AF_INET6，或於 CLI 參數驗證明確限制僅接受 IPv4 位址。",
+      "test": "新增測試驗證 POST /api/query 搭配 Content-Type: application/json; charset=utf-8 可成功回傳 200；以及驗證 --listen ::1 可正確啟動或於參數解析階段回報明確錯誤。"
+    }
+  ],
+  "coverage": {
+    "reviewed_files": [
+      "product/company-knowledge/python/company_host.py",
+      "product/company-knowledge/bin/knowledge_server.py",
+      "product/company-knowledge/bin/knowledge_server",
+      "product/company-knowledge/python/test_company_host.py",
+      "product/company-knowledge/python/knowledge_read.py",
+      "product/company-knowledge/python/knowledge_retrieval.py",
+      "product/company-knowledge/python/knowledge_usage.py"
+    ],
+    "verified_invariants": [
+      "OAuth Bearer token 僅送往固定 Atlassian HTTPS 端點（accessible-resources 與固定 CLOUD_ID 之 REST v3 API），停用 HTTP redirect（_NoRedirect）、限制 3 秒單次逾時與 1 MiB 回應大小上限，且 Principal.__repr__ 排除 token。",
+      "每次請求皆由 Authorization header 驗證公司 CLOUD_ID、SITE、read:jira-work 與 read:jira-user scopes、active=True 且 accountType=atlassian；拒絕客戶端 JSON 注入 identity、permissions 或跨 scope 欄位。",
+      "來源 ref 僅允許嚴格正規化之 ISSUE_KEY#/fields/(summary|description) 與 ISSUE_KEY#/comments/<id>/body（使用 \\Z 避免尾端換行繞過），comment 可見性獨立於 issue 可見性核對。",
+      "歷史精確版本與面向讀取（get、references）同時重核所選版本與目前版本的 source_refs，且透過 _access() 的 failures 機制保留 authority 503 故障，避免被 knowledge_read 的 StoreRejected 吞併而誤報為 404。",
+      "衝突檢視依 A/B 側獨立核對來源 ACL，僅一側可讀時輸出 PARTIAL_VISIBILITY 且不洩漏另一側內容、proposal_id 或 primary_owner。",
+      "query replay 綁定 (request_id, identity, scope)，重送時不直接回傳快取正文，而是透過 references() 依目前 ACL 重新核對並重建精確核准片段；撤權與 SIGKILL 重啟後不寫壞 Store 且不洩漏內容。",
+      "launcher（bin/knowledge_server）直接以 os.execv 呼叫產品 .venv Python，無 shell 注入風險；非 loopback 監聽於綁定前強制要求同時提供 TLS cert 與 key。"
+    ]
+  },
+  "limitations": [
+    "本次審查僅針對提供的 inline 原始碼進行靜態審查，未執行測試、未讀取磁碟上其他未附入之既有核心檔案（如 company_store.py、jira_queue.py、context_budget.py、synthetic_model.py）。",
+    "現有測試使用 FixtureJira 合成 authority，尚未以正式公司 Atlassian 雙真人帳號實測真實 OAuth token、Jira 權限模型（含專案權限、issue security level、comment role/group visibility、issue move 後 key 變更）與真實網路延遲。",
+    "現有測試未涵蓋 bin/knowledge_server launcher 入口，也未涵蓋啟用 TLS 時的實際 HTTPS 連線與異常握手情境。",
+    "發布判定仍待修復阻塞項並完成正式公司雙真人帳號驗收。"
+  ],
+  "zoom_out": {
+    "position": "此批新碼作為公司既有原子 Store（CompanyStore）與檢索／回讀核心（knowledge_retrieval / knowledge_read / knowledge_usage）之外的薄 HTTP Host 與 Jira OAuth ACL 接線層，核心安全邊界（不快取權限、嚴格來源白名單、歷史版本與面向雙重 ACL 核對、authority 故障與無權限分離）設計扎實且未改動既有核心語意。",
+    "impact": "在安全隔離與權限防洩漏方面已具備良好基礎，但因單執行緒 TLS 監聽存在無逾時同步握手漏洞，若直接部署至公司網路，任何異常或閒置 TCP 連線即可造成全服務掛死（阻斷可用性）；此外過多的重複遠端 API 序列呼叫與錯誤碼混用，會在正式真人帳號驗收時提高 503 逾時與誤判風險。",
+    "failure_recovery": "Store 層維持既有原子寫入且單執行緒無並行寫入競爭，SIGKILL 重啟後狀態一致不損壞；authority 故障時以 503 fail-closed 且不回傳內容。修正 TLS 非同步/有逾時握手後，單一異常連線失敗可立即關閉並恢復服務，無需重啟整個進程。"
+  }
+}

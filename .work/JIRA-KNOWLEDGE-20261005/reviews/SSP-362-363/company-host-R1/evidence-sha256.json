@@ -1,0 +1,13 @@
+{
+  "GEMINI-report.json": "297e1d0e12e4805289777be36de7742137d40038f7390c963589e8bdab27bae7",
+  "AGY-events.jsonl": "30a663ac7ed78b4a8d755187c9e29d0e7e074edd389f3d6a0a4977bbd762a8ed",
+  "AGY-stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "candidate-files.json": "fce18d48f3557b9024a24bc9c9776bf74a61200705193b163cffa1c17e7ae4a9",
+  "gemini-settings.json": "1c4e1527e49c2cf35a9656019143ae92ba5560d3dbdd114d0c877286410447e4",
+  "GEMINI-stderr.log": "928a7d4a82fca4178e6a60ace890d5211556f66fbc14e19464e4aa7c622e22b6",
+  "CC-stderr.log": "1d44ad7979d972dfc94da20b9f633c6b08f23c70ea01ec5d5b1f46222d275a6c",
+  "deny-tools.toml": "bbe90ffc3d0e278d68f49a79d0b897430a08c3e41bd303fae96b56deabb072c5",
+  "GEMINI-stdout.json": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "review-request.md": "31cee204928c0dc8deee5a9c55d589bc21dd55907f0090f08ac868251cb6dac0",
+  "AGY-exit-code.txt": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+}
