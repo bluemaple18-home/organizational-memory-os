@@ -1,0 +1,23 @@
+{
+  "source_commit": "73f35e2590c1c5cca9267664f4befc5ef8b9ad9c",
+  "candidate_sha256": "53f360caa0c14dfba800f0f0cf52cf73a5376e4ed76438f92c0358c6e9801ab7",
+  "files": {
+    "product/company-knowledge/python/company_host.py": "4ca9756b759215c11f099c2c6e26675eaf0ef8d60a2598b9d82fb857f7177fe1",
+    "product/company-knowledge/bin/knowledge_server.py": "a370c244013b7ad72cfb00897d2a986dfd78daf507692a20804444701c723ea1",
+    "product/company-knowledge/python/test_cua_permissions.py": "76a4d32176fb65afdae76298864826ce3f72f2e7423d1931ef897d98ecbc6fd6",
+    "product/company-knowledge/README.md": "b8cf5e6f8173881d5ca5713576c79d6d72f632a422bbdfab889be8cd0364117d"
+  },
+  "data_scope": "公司 CUA 接點通用源碼、假身分權限組與假來源測試、使用說明",
+  "excluded": [
+    "憑證",
+    "真實帳號",
+    "客戶資料",
+    "正式業務正文"
+  ],
+  "destinations": [
+    "官方 Anthropic Claude Code",
+    "官方 Google Gemini"
+  ],
+  "purpose": "SSP-362／363 CUA 假權限組同版獨立審查",
+  "send_status": "NOT_SENT_AUTO_REVIEW_REJECTED"
+}

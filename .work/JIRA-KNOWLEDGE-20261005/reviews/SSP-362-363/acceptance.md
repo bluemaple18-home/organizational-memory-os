@@ -1,3 +1,7 @@
+## 最新 CUA 假資料權限驗收
+
+Owner 指定公司CUA身分與權限組，正式接線待工程師確認。本機候選73f35e2已驗五種假身分的同查詢差異與權限變動，7項CUA案例及全產品206項測試通過。原Jira登入設計停止作為公司預設。新版雙審外送被平台要求具體同意，尚無新版審查結論。詳cua-groups-review/acceptance.md及acceptance.json。以下先前JiraOAuth候選與GO保留為歷史。
+
 ## F1 修正版定版收件
 
 受測程式 5afb6bc882110defb8ffe73ab904f115e800796b。六份來源摘要 8840c4160426d2bcfecb4c491b157c23adfd7ddff53f04df3c1991a86ddc6051。官方 Claude 原問題線與 Gemini 原對話均已回 GO，主線核精確摘要及磁碟來源相符，無未解阻塞。Claude resumed transcript 同時含舊 NO_GO 及新 GO，依本次摘要選最後相符回件。原問題線及完整本機文字保留，精簡報告收入 Git。

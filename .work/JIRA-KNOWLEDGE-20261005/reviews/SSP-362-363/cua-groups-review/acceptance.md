@@ -1,0 +1,11 @@
+# CUA 假權限組驗收
+
+Owner 定案先驗假資料的權限身分差異，正式CUA接法待與工程師確認。受測程式73f35e2，四檔摘要53f360caa0c14dfba800f0f0cf52cf73a5376e4ed76438f92c0358c6e9801ab7。
+
+沿原CompanyStore、CompanyHandler及正常server main注入可信假CUA。公司身分不再預設JiraOAuth。缺CUA接點在bind與Store建立前exit2。原HTTP請求格式保留，不能自填組別或身分擴權。假CUA只存於測試程式，沒有新增產品帳號DB或權限管理系統。
+
+五身分實際HTTP回件與query／reply識別存acceptance.json。staff取common；staff＋rd取common／rd；staff＋finance取common／finance；staff＋rd＋finance取全部三筆；無組回空。測試另斷言私有ID／正文不外流及直接引用拒絕。7項CUA驗收通過，包含換組、來源撤權、原引用、重啟、復權同回執、面向與衝突各側、讀中撤權、故障及停用。全產品206tests PASS／60.199秒。
+
+本批官方CC／Gemini外送被自動核准拒絕，理由是先前候選授權不足以涵蓋這批新增payload。未執行外送，已問Owner針對四檔、目的地與資料範圍具體同意。candidate-files.json及source為固定可審查產物。此結果僅為本機假資料驗收，新版雙審尚待收件。
+
+正式CUA協定、公司網路及正式帳號留待工程師接入後驗。兩票待QA，完成數3/26。本批採用正常服務Python注入接點，CLI獨立啟動需工程師提供authority，這是Owner修正公司登入來源後的預期行為。回退切回7c812e7程式，原Store及回執保留。

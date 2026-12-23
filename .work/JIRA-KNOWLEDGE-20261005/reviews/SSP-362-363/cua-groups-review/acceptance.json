@@ -1,0 +1,90 @@
+{
+  "source_commit": "73f35e2590c1c5cca9267664f4befc5ef8b9ad9c",
+  "environment": "CUA_FIXTURE_REAL_HTTP_SUBPROCESS",
+  "formal_cua_integration": "ENGINEER_INTERFACE_PENDING",
+  "matrix": [
+    {
+      "identity": "employee-staff",
+      "identity_basis": "CUA_FIXTURE",
+      "groups": [
+        "staff"
+      ],
+      "query": "權限驗收",
+      "returned_knowledge": [
+        "common"
+      ],
+      "result_count": 1,
+      "query_id": "e4776483-90b7-4d46-8b22-9f783cd5fc5c",
+      "reply_id": "b2e416ee-d700-46f4-9bea-5e2cf1e859bc",
+      "unauthorized_content_found": false
+    },
+    {
+      "identity": "employee-rd",
+      "identity_basis": "CUA_FIXTURE",
+      "groups": [
+        "staff",
+        "rd"
+      ],
+      "query": "權限驗收",
+      "returned_knowledge": [
+        "common",
+        "rd"
+      ],
+      "result_count": 2,
+      "query_id": "432d8aeb-02e0-4b73-b47b-90dc33bf14eb",
+      "reply_id": "112e3ec9-ff83-4941-b5cf-72ff9faa56f5",
+      "unauthorized_content_found": false
+    },
+    {
+      "identity": "employee-finance",
+      "identity_basis": "CUA_FIXTURE",
+      "groups": [
+        "staff",
+        "finance"
+      ],
+      "query": "權限驗收",
+      "returned_knowledge": [
+        "common",
+        "finance"
+      ],
+      "result_count": 2,
+      "query_id": "370baca5-539e-43da-ace9-b38178431871",
+      "reply_id": "7bfca589-2ea9-4d96-8f54-81fd616be203",
+      "unauthorized_content_found": false
+    },
+    {
+      "identity": "employee-both",
+      "identity_basis": "CUA_FIXTURE",
+      "groups": [
+        "staff",
+        "rd",
+        "finance"
+      ],
+      "query": "權限驗收",
+      "returned_knowledge": [
+        "common",
+        "finance",
+        "rd"
+      ],
+      "result_count": 3,
+      "query_id": "3e48d121-6cff-488e-b081-72d56445141e",
+      "reply_id": "47a5ebc7-eedb-4b4d-a287-9c0baabacd34",
+      "unauthorized_content_found": false
+    },
+    {
+      "identity": "employee-empty",
+      "identity_basis": "CUA_FIXTURE",
+      "groups": [],
+      "query": "權限驗收",
+      "returned_knowledge": [],
+      "result_count": 0,
+      "query_id": "8ae12de6-a281-4d80-8907-611d35cabfb5",
+      "reply_id": "52f41687-5da7-487e-afd1-b013fa83ddae",
+      "unauthorized_content_found": false
+    }
+  ],
+  "focused_tests": 7,
+  "full_tests": 206,
+  "full_seconds": 60.199,
+  "review": "PENDING_SPECIFIC_PAYLOAD_APPROVAL"
+}
