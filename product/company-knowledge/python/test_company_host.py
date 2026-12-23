@@ -304,7 +304,11 @@ class CompanyHostHTTPTest(unittest.TestCase):
                     self.assertEqual(b"", silent.recv(1))
                 with socket.create_connection(address, timeout=2) as plain:
                     plain.sendall(b"GET / HTTP/1.0\r\n\r\n")
-                    self.assertEqual(b"", plain.recv(1))
+                    try:
+                        closed = plain.recv(1)
+                    except ConnectionResetError:
+                        closed = b""
+                    self.assertEqual(b"", closed)
                 with self.assertRaises(HTTPError) as caught:
                     urlopen("https://127.0.0.1:" + str(address[1]) + "/api/session",
                             context=ssl.create_default_context(cafile=str(certificate)), timeout=2)
