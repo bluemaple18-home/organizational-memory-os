@@ -15,8 +15,8 @@ from test_knowledge_evaluation import FakeEvaluationClient
 class CuaUsageHTTPTest(unittest.TestCase):
     def setUp(self):
         self.helper = cua_tests.CuaGroupHTTPTest()
-        self.helper.setUp()
         self.addCleanup(self.helper.doCleanups)
+        self.helper.setUp()
         self.helper.stop()
         self.helper.state["evaluation_allowed"] = True
         self.helper.save_state()
@@ -127,7 +127,7 @@ class CuaUsageHTTPTest(unittest.TestCase):
         self.helper.state["identities"]["cua-rd"]["groups"] = ["staff"]
         self.helper.save_state()
         status, replay = self.evaluate(receipt)
-        self.assertIn(status, (403, 404))
+        self.assertEqual((404, "NOT_FOUND"), (status, replay["status"]))
         self.assertNotIn("權限驗收正文 rd", json.dumps(replay, ensure_ascii=False))
         self.assertEqual(200, self.evaluate(receipt, "after-revoke")[0])
         calls = [json.loads(line) for line in (self.helper.directory / "model-calls.jsonl").read_text().splitlines()]
@@ -220,11 +220,33 @@ class CuaUsageHTTPTest(unittest.TestCase):
                     self.assertEqual(replay["attempts"], self.evaluate(receipt, key)[1]["attempts"])
                     self.assertEqual(after, len(calls.read_text().splitlines()) if calls.exists() else 0)
 
+    def test_partial_source_authority_failure_stops_before_intake_or_model(self):
+        receipt = self.query()
+        before = self.helper.store.path.read_bytes()
+        self.helper.state["source_outage_ref"] = "CUA-rd"
+        self.helper.state["source_outage_every"] = 2
+        self.helper.save_state()
+        status, error = self.evaluate(receipt, "partial-source-outage")
+        self.assertEqual((503, "CUA_SOURCE_UNAVAILABLE"), (status, error["status"]))
+        calls = self.helper.directory / "model-calls.jsonl"
+        self.assertFalse(calls.exists())
+        self.assertEqual(before, self.helper.store.path.read_bytes())
+
 
 if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "--serve-usage-fixture":
     module = load_server()
     store, path, tokenizer = sys.argv[2:]
     authority = cua_tests.FakeCuaAuthority(path)
+    original_readable = authority.readable_sources
+    source_checks = [0]
+    def readable(principal, sources):
+        data = authority._data()
+        if any(source["ref"] == data.get("source_outage_ref") for source in sources):
+            source_checks[0] += 1
+            if source_checks[0] % data.get("source_outage_every", 1) == 0:
+                raise cua_tests.HostRejected(503, "CUA_SOURCE_UNAVAILABLE")
+        return original_readable(principal, sources)
+    authority.readable_sources = readable
     def storage_fault(stage):
         data = authority._data()
         fault = data.get("save_fault", {})

@@ -65,11 +65,14 @@ product/company-knowledge/.venv/bin/python -B -m unittest discover -s product/co
 | 無授權組同仁 | 空 | 空結果 |
 
 驗收另覆蓋不得自填組別擴權、跨身分引用拒絕、權限組與來源撤權、SIGKILL重啟後仍重核、復權後同回執續用、限權面向及A／B衝突各側。停用帳號回401，CUA故障回503。這份假資料與正式CUA接線的交接範圍見原票驗收紀錄。
-# 公司查用收件與評估接點
+
+## 公司查用收件與評估接點
 
 CUA Host 沿用同一 Store 的查詢／回覆識別。`POST /api/usage-report` 接受原 `report_id`／`cases` 格式；`GET /api/usage` 可帶單一 `status=PENDING` 或 `COMPLETE`。這兩個入口只處理 CUA 本人、Host 固定 scope 的案例，caller 不能指定身分或權限。初步進度仍待回報；同仁回報的已解決不代表實作證據已核驗。
 
 Store 的 I/O 故障回 `503 SERVICE_UNAVAILABLE`，並保留 `outcome_unknown`。呼叫端須以原查詢、回報或評估識別重送對帳。評估收件已保存、模型結果尚未落盤時，同 attempt 只回原待處理收件，不能當成已評估，也不自動再叫模型；新嘗試仍須明示新識別。
+
+本人查用清單保留原回執的知識識別、版本與來源中繼資料，供撤權後繼續回報；正文與模型資料仍依目前來源權限重核。來源權限服務部分故障也會阻斷模型呼叫，不以截短資料產生改善建議。`report_id`／`attempt_id` 沿原 Store 的全域去重契約，呼叫端應用 UUID 等唯一識別；不同人重用同一字串會拒絕，不會回傳別人的結果。
 
 可信啟動程式可在 `knowledge_server.main` 注入 `evaluation_client`、`evaluation_model`、`evaluation_authorize(principal, request)` 三者，並使用原 CUA authority。用途接點須明確回 `True` 才能送模型。未設定時 `POST /api/usage-evaluation` 回 `503 EVALUATION_UNAVAILABLE`。設定後此入口只接受 `{ "attempt_id": "原操作識別", "query_id": "本人原查詢識別" }`，每次明示處理一案，沿用既有一次模型呼叫、重送不重呼、逐字引文及精確舊版驗證。模型與來源用途不由 HTTP JSON 控制，模型結果只形成待審建議。
 

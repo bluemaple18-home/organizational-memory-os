@@ -215,10 +215,11 @@ class CompanyHost:
                 "readable_conflict": conflict, "conflict_owner": owner}
 
     @contextmanager
-    def _access(self, principal, revisions=None):
+    def _access(self, principal, revisions=None, failures=None):
         """保留 authority 故障，避免核心失敗關閉後被誤報為查無內容。"""
         self.authority.current(principal)
-        failures = []
+        if failures is None:
+            failures = []
         try:
             yield self._callbacks(principal, revisions, failures)
         finally:
@@ -300,7 +301,11 @@ class CompanyHost:
         versions = {row["id"]: row["revision"]
                     for row in [*original["reply"].get("candidates", []), *original["reply"]["results"]]}
         failures, last_request = [], None
+        def ensure_available():
+            if failures:
+                raise failures[0]
         def checked(callback, *arguments):
+            ensure_available()
             try:
                 return callback(*arguments)
             except HostRejected as error:
@@ -314,9 +319,14 @@ class CompanyHost:
             last_request = copy.deepcopy(request)
             checked(self.authority.current, principal)
             return checked(self.evaluation_authorize, principal, request) is True
+        class CheckedClient:
+            def complete(_client, **request):
+                # 第二次備料也可能遇到間歇故障，模型呼叫前再核同一失敗集合。
+                ensure_available()
+                return self.evaluation_client.complete(**request)
         try:
-            with self._access(principal, versions) as callbacks:
-                result = evaluate_usage(self.store, self.evaluation_client, attempt_id=payload["attempt_id"],
+            with self._access(principal, versions, failures) as callbacks:
+                result = evaluate_usage(self.store, CheckedClient(), attempt_id=payload["attempt_id"],
                     authorize=authorize, query_ids=[query_id], scope=self.scope, model=self.evaluation_model,
                     can_evaluate_case=can_evaluate,
                     **{key: callbacks[key] for key in ("readable_knowledge", "readable_aspect", "readable_conflict")})
