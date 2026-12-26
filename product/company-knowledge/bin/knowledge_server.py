@@ -7,8 +7,10 @@ import argparse
 import ipaddress
 import json
 import re
+import shutil
 import ssl
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -18,6 +20,28 @@ from company_host import CompanyHost, HostRejected
 from company_store import CompanyStore, StoreRejected
 from knowledge_retrieval import RetrievalRejected
 from synthetic_model import _constant, _pairs
+
+
+class ServiceStopped(Exception):
+    """有限前景服務在原生週期停止，不增加背景執行引擎。"""
+
+
+def storage_capacity(path, max_store_bytes):
+    """只算實際寫入卷，預留原件／原子暫存與既有模型有界輸出。"""
+    root = path.absolute()
+    while not root.exists():
+        root = root.parent
+    usage = shutil.disk_usage(root)
+    reserve = max(20 * 1024 ** 3, usage.total // 10)
+    projected = 2 * max_store_bytes + 64 * 1024 ** 2
+    file = path / "knowledge.json"
+    size = file.stat().st_size if file.exists() else 0
+    if usage.free - projected < reserve:
+        raise ServiceStopped("LOW_STORAGE")
+    if size > max_store_bytes:
+        raise ServiceStopped("STORE_BUDGET_EXCEEDED")
+    return {"device": root.stat().st_dev, "total_bytes": usage.total, "free_bytes": usage.free,
+            "reserve_bytes": reserve, "projected_bytes": projected, "store_bytes": size}
 
 
 class CompanyHandler(BaseHTTPRequestHandler):
@@ -52,6 +76,7 @@ class CompanyHandler(BaseHTTPRequestHandler):
                 raise HostRejected(401, "UNAUTHENTICATED")
             host = self.server.host
             principal = host.authority.authenticate(self.headers["Authorization"])
+            self.server.check_resources()
             url = urlsplit(self.path)
             params = parse_qs(url.query, keep_blank_values=True, errors="strict")
             if post:
@@ -73,6 +98,11 @@ class CompanyHandler(BaseHTTPRequestHandler):
             elif url.path == "/api/session" and not params:
                 result = {"identity": principal.account_id, "scope": host.scope,
                           "identity_basis": host.identity_basis}
+            elif url.path == "/api/health" and not params:
+                host.authority.current(principal)
+                host.store.approved_revisions(scope=host.scope)
+                result = {"status": "READY", "storage": "AVAILABLE",
+                          "model": "CONFIGURED" if host.evaluation_client is not None else "DISABLED"}
             elif url.path == "/retrieve" and set(params) == {"q"} and len(params["q"]) == 1:
                 result = host.retrieve(principal, params["q"][0])
             elif url.path == "/api/usage":
@@ -95,9 +125,13 @@ class CompanyHandler(BaseHTTPRequestHandler):
         except HostRejected as error:
             self._reply(error.status, {"status": error.code})
             return
+        except ServiceStopped as error:
+            self.server.stop_reason = str(error)
+            self._reply(503, {"status": "SERVICE_UNAVAILABLE"})
+            return
         except StoreRejected as error:
             # 原 Store 以 cause 保留 I/O 故障；業務拒絕仍不洩漏案件是否存在。
-            if isinstance(error.__cause__, OSError):
+            if self.path == "/api/health" or isinstance(error.__cause__, OSError):
                 self._reply(503, {"status": "SERVICE_UNAVAILABLE", "outcome_unknown": error.outcome_unknown})
             else:
                 self._reply(404, {"status": "NOT_FOUND"})
@@ -118,6 +152,25 @@ class CompanyServer(HTTPServer):
     """每次只處理一個有界請求，沿 Store 原子鎖維持單一正式寫入。"""
 
     connection_timeout = 30
+
+    def check_resources(self):
+        """每個請求前及原生idle週期重核，不在低容量時接新寫入。"""
+        if not hasattr(self, "capacity"):
+            return
+        if getattr(self, "stop_reason", None):
+            raise ServiceStopped(self.stop_reason)
+        if time.monotonic() >= self.deadline:
+            raise ServiceStopped("TIME_LIMIT")
+        current = storage_capacity(self.host.store.directory, self.max_store_bytes)
+        if current["device"] != self.capacity["device"]:
+            raise ServiceStopped("FILESYSTEM_CHANGED")
+
+    def service_actions(self):
+        if not hasattr(self, "deadline"):
+            return
+        self.check_resources()
+        if time.monotonic() >= self.deadline:
+            raise ServiceStopped("TIME_LIMIT")
 
     def get_request(self):
         connection, address = super().get_request()
@@ -140,9 +193,14 @@ def main(argv=None, *, authority=None, evaluation_client=None, evaluation_model=
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--tls-cert", type=Path)
     parser.add_argument("--tls-key", type=Path)
+    parser.add_argument("--max-seconds", type=float, default=900)
+    parser.add_argument("--max-store-bytes", type=int, default=16 * 1024 ** 2)
+    parser.add_argument("--check-only", action="store_true")
     args = parser.parse_args(argv)
     if not 0 <= args.port <= 65535:
         parser.error("連接埠須為 0 至 65535")
+    if not 0 < args.max_seconds <= 900 or not 1 <= args.max_store_bytes <= 1024 ** 3:
+        parser.error("服務期限須在900秒內，Store預算須在1 byte至1 GiB內")
     try:
         address = ipaddress.ip_address(args.listen)
         if address.version != 4:
@@ -157,22 +215,35 @@ def main(argv=None, *, authority=None, evaluation_client=None, evaluation_model=
         return 2
     try:
         from tokenizers import Tokenizer
+        capacity = storage_capacity(args.store, args.max_store_bytes)
+        if args.check_only and not (args.store / "knowledge.json").is_file():
+            raise ValueError("check-only須指定已初始化Store")
         store = CompanyStore(args.store)
         # 唯讀驗既有原件，啟動不播種合成資料。
         store.approved_revisions(scope=args.scope)
         host = CompanyHost(store, scope=args.scope, tokenizer=Tokenizer.from_file(str(args.tokenizer)),
                            authority=authority, evaluation_client=evaluation_client, evaluation_model=evaluation_model,
                            evaluation_authorize=evaluation_authorize)
+        if args.check_only:
+            print(json.dumps({"status": "CHECKED", "capacity": capacity, "scope": args.scope}), flush=True)
+            return 0
         with CompanyServer((args.listen, args.port), CompanyHandler) as server:
             server.host = host
+            server.capacity = capacity
+            server.max_store_bytes = args.max_store_bytes
+            server.deadline = time.monotonic() + args.max_seconds
             if args.tls_cert:
                 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
                 context.minimum_version = ssl.TLSVersion.TLSv1_2
                 context.load_cert_chain(args.tls_cert, args.tls_key)
                 server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
             print(json.dumps({"status": "READY", "address": server.server_address,
-                              "scope": args.scope, "identity_provider": host.identity_basis}), flush=True)
-            server.serve_forever()
+                              "scope": args.scope, "identity_provider": host.identity_basis,
+                              "max_seconds": args.max_seconds, "capacity": capacity}), flush=True)
+            server.serve_forever(poll_interval=0.2)
+    except ServiceStopped as error:
+        print(json.dumps({"status": "STOPPED", "reason": str(error)}), flush=True)
+        return 0 if str(error) == "TIME_LIMIT" else 3
     except (OSError, ValueError, StoreRejected):
         print("公司服務無法開啟，請核對私有 Store、tokenizer 及 TLS 設定", file=sys.stderr)
         return 2

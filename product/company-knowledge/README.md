@@ -68,6 +68,12 @@ product/company-knowledge/.venv/bin/python -B -m unittest discover -s product/co
 
 ## 公司查用收件與評估接點
 
+公司入口新增 `--check-only`，只驗已初始化的私有 Store、tokenizer、注入接點與容量，不綁定連接埠或改知識原件。正常啟動預設前景900秒，可用 `--max-seconds` 縮短；到期後在目前有界請求結束時停止接新件。模型 client 必須保留自己的 deadline，既有 CodexClient 會回收逾時子程序，未完成評估沿原 attempt 留存，不自動重呼。
+
+啟動、每次請求前及原生服務週期都核對實際寫入卷，保留 `max(20 GiB, filesystem容量10%)` 並預扣 Store 原件／暫存與模型有界輸出。Store 預算預設16 MiB，`--max-store-bytes` 可明示調整；容量不足、超限或寫入卷改變時停止，原件保留、不清除其他專案資料。執行期間的 `GET /api/health` 須先通過 CUA，回可用狀態及評估模型是否設定，不回儲存路徑或知識內容。
+
+假 CUA 驗收由既有可信測試程式注入，正式 adapter 留公司工程師接線。公司 NIC 監聽仍須 TLS；本批以目前機器的 NIC 上兩個獨立 TCP 請求驗兩個假身分，未冒稱兩台實體電腦。沒有安裝開機自啟或常駐排程，production 啟用另依實際部署驗收。
+
 CUA Host 沿用同一 Store 的查詢／回覆識別。`POST /api/usage-report` 接受原 `report_id`／`cases` 格式；`GET /api/usage` 可帶單一 `status=PENDING` 或 `COMPLETE`。這兩個入口只處理 CUA 本人、Host 固定 scope 的案例，caller 不能指定身分或權限。初步進度仍待回報；同仁回報的已解決不代表實作證據已核驗。
 
 Store 的 I/O 故障回 `503 SERVICE_UNAVAILABLE`，並保留 `outcome_unknown`。呼叫端須以原查詢、回報或評估識別重送對帳。評估收件已保存、模型結果尚未落盤時，同 attempt 只回原待處理收件，不能當成已評估，也不自動再叫模型；新嘗試仍須明示新識別。
