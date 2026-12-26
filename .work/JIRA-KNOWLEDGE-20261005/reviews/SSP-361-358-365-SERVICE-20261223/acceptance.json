@@ -1,0 +1,92 @@
+{
+  "status": "PHASE_ACCEPTED_TICKETS_CLOSED",
+  "source_commit": "fb126314535ce675b64d1302fd3f5f07d3d49142",
+  "candidate_sha256": "701e58c160624f957def758452100f2a5ca6c51a5d6600cb65860cbd36acc78d",
+  "progress": "9/26",
+  "closed_tickets": [
+    "SSP-360",
+    "SSP-361",
+    "SSP-358",
+    "SSP-365"
+  ],
+  "dual_review": {
+    "CC": "GO",
+    "GEMINI": "GO",
+    "blocking_findings": [],
+    "same_candidate": true,
+    "independent": true
+  },
+  "tests": {
+    "full": 223,
+    "full_seconds": 65.181,
+    "service": 6,
+    "service_seconds": 4.068,
+    "nic_tls_integration_seconds": 17.791,
+    "actual_model_calls": 1,
+    "restart_model_replay_calls": 0
+  },
+  "ui": {
+    "status": "PASS_BROWSER_OBSERVED",
+    "same_store": true,
+    "query_id": "83e9123c-0bc3-4106-9a33-5c4623191b12",
+    "task": "公司查用整合驗收",
+    "source_version": "v2",
+    "pending_before": 3,
+    "pending_after": 2,
+    "completed_after": 1,
+    "outcome": "已解決／同仁回報",
+    "evidence": "證據未核對",
+    "console_errors_warnings": [],
+    "screenshot": "對話工具中已輸出，未另存本機檔",
+    "additional_http_readback": "沙箱拒絕本機socket，未取得；不以此替代已觀察的UI結果",
+    "cleanup": "具名程序7816退出0；finally清除測試Store與服務"
+  },
+  "identity": "FAKE_CUA_OWNER_AUTHORIZED",
+  "production": "NO_GO",
+  "formal_cua": "Owner詢問工程師後接線",
+  "deployment": false,
+  "completion_gate": "FAIL_LEGACY_CARD_DIRECTORY_MISSING_GENERIC_WORKSPACE_CONTRACT",
+  "nonblocking_decisions": {
+    "S-1": "原生週期容量／期限退出已驗；請求撞上ServiceStopped路徑未單獨覆蓋，保留限制。",
+    "S-2": "health為Store讀取成功；缺檔原Store讀空的語意未改，不將READY宣稱為資料完整性保證。",
+    "S-3": "health帶query時錯誤映射保留非阻塞觀察；正常精確路徑已驗。",
+    "S-4": "精確ID集合已斷言；unauthorized_body不是獨立全文掃描結果，不擴大該欄位證據。",
+    "S-5": "原同步main先配置後serve；尚未配置即啟動不是本批用法。",
+    "S-6": "維持容量不足即停；不新增重試器。",
+    "S-7": "驗收腳本使用私有接點，僅測試用途；不新增產品預覽API。",
+    "S-8": "正式adapter與production按Owner延後。",
+    "Gemini": "重複deadline檢查等非阻塞建議保留；不更動已通過候選。"
+  },
+  "jira_readback": {
+    "SSP-360": {
+      "summary": "[公司知識] 知識入庫與既有來源版本接續",
+      "status": "完成",
+      "resolution": "完成",
+      "updated": "2026-12-26T23:35:43.136+0800"
+    },
+    "SSP-361": {
+      "summary": "[公司知識] 公司網路服務與既有模型帳號接線",
+      "status": "完成",
+      "resolution": "完成",
+      "updated": "2026-12-26T23:39:20.432+0800"
+    },
+    "SSP-358": {
+      "summary": "[公司知識] 查詢後知識使用結果必回報與待回報追蹤",
+      "status": "完成",
+      "resolution": "完成",
+      "updated": "2026-12-26T23:40:57.119+0800"
+    },
+    "SSP-365": {
+      "summary": "[公司知識] 查用歷程與實作結果持續評估",
+      "status": "完成",
+      "resolution": "完成",
+      "updated": "2026-12-26T23:42:40.599+0800"
+    },
+    "MNG-523": {
+      "summary": "[P1] 公司知識庫 MVP｜個人 Jira 知識匯整、衝突裁決與 KM 留檔 9/26",
+      "status": "進行中",
+      "resolution": null,
+      "updated": "2026-12-26T23:44:15.557+0800"
+    }
+  }
+}

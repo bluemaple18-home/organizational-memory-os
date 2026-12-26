@@ -1,0 +1,136 @@
+{
+  "candidate_sha256": "701e58c160624f957def758452100f2a5ca6c51a5d6600cb65860cbd36acc78d",
+  "commit": "fb126314535ce675b64d1302fd3f5f07d3d49142",
+  "phase_verdict": "GO",
+  "ticket_verdicts": {
+    "360": {
+      "verdict": "GO",
+      "reason": "既有 ReadyQA 前置核心（單一 knowledge.json 原子 lock/replace、入庫／審核／精確舊版引用與 CLI 相容契約）未改動，核心檔案 SHA-256 與前輪一致，且本版 223 項回歸全數通過，前置條件成立。"
+    },
+    "361": {
+      "verdict": "GO",
+      "reason": "在原已獲雙審 local GO 之審核工作台與真模型整理基礎上，本批補齊原 CompanyServer 的容量准入／停損、--check-only、有限前景期限、GET /api/health 與本機 NIC+TLS 兩假身分獨立 TCP 請求＋SIGKILL 重啟回執不變驗證；符合 Owner 明示假 CUA 階段結案範圍（正式 CUA adapter 與常駐部署另案交接）。"
+    },
+    "358": {
+      "verdict": "GO",
+      "reason": "既獲雙審 local GO（2c1fb67）之 CUA 查用受理、原子批次結果回報、待回報清單、精確舊版引用、Store I/O 503+outcome_unknown 與 11 項真 HTTP 測試皆保留於 223 項通過；並於本輪 TLS+NIC 實測完成 query→report→SIGKILL 重啟同回執與撤權 404／復權 200 驗證，符合 Owner 假 CUA 階段結案範圍。"
+    },
+    "365": {
+      "verdict": "GO",
+      "reason": "前置 SSP-361 本輪已補齊；既獲雙審 local GO（2c1fb67）之有來源評估核心與 CUA Host 接線（含部分來源故障阻斷截短資料、Store I/O 503 與模型中撤用途保護）未退化，且本輪透過正常 POST /api/usage-evaluation 以原生 CodexClient (gpt-5.6-luna) 完成固定合成一次真模型評估（保留實際 usage/warning/逐字引文、implementation_result=UNKNOWN）與 SIGKILL 重啟 0 次重呼驗證，符合 Owner 假 CUA 階段結案範圍。"
+    }
+  },
+  "production_verdict": "NO_GO",
+  "blocking_findings": [],
+  "nonblocking_findings": [
+    {
+      "location": "product/company-knowledge/bin/knowledge_server.py:168-173 (CompanyServer.service_actions)",
+      "cause": "service_actions() 在 L171 呼叫 self.check_resources()（其內部 L162-163 已檢查 time.monotonic() >= self.deadline）後，L172-173 再次檢查相同 deadline 條件。",
+      "impact": "無功能錯誤或安全風險，僅為輕微重複判斷。",
+      "evidence": "knowledge_server.py:162-163 與 L171-173。",
+      "minimum_fix": "保留 check_resources() 內檢查或維持現狀皆可，不影響正確性。",
+      "verification": "既有 test_deadline_stops_cleanly_releases_port_and_keeps_store_bytes 持續通過。"
+    },
+    {
+      "location": "product/company-knowledge/python/test_company_service.py:41-135 (CompanyServiceTest)",
+      "cause": "6 項新測試覆蓋了低容量啟動、Store 超預算、--check-only 正常路徑、/api/health（含 CUA 暫時故障恢復）、期限退出、運行中低容量停損與模型逾時/配額失敗不重呼，但未單獨測試 FILESYSTEM_CHANGED（st_dev 改變）與 --check-only 指向未初始化目錄（exit 2）。",
+      "impact": "對應程式路徑（knowledge_server.py:165-166, 219-220）經靜態審查皆明確成立，缺口僅限回歸覆蓋完整度，不阻擋本階段結案。",
+      "evidence": "test_company_service.py:41-135。",
+      "minimum_fix": "後續維護時可於 test_company_service.py 補測 st_dev 變更回 exit 3 與未初始化目錄 --check-only 回 exit 2。",
+      "verification": "執行 test_company_service.py 確認新增斷言通過。"
+    }
+  ],
+  "coverage": [
+    {
+      "path": "product/company-knowledge/bin/knowledge_server.py",
+      "lines": "1-256 (本次 delta 重點 L25-44, L79, L101-105, L128-138, L156-174, L196-252)",
+      "symbols": [
+        "ServiceStopped",
+        "storage_capacity",
+        "CompanyHandler._dispatch",
+        "CompanyServer.check_resources",
+        "CompanyServer.service_actions",
+        "main"
+      ],
+      "checks_and_counterexamples": [
+        "storage_capacity (L29-44): 往最深存在父目錄核實際寫入卷，計算 reserve=max(20GiB, total//10) 與 projected=2*max_store_bytes+64MiB，超限即拋 ServiceStopped('LOW_STORAGE' / 'STORE_BUDGET_EXCEEDED') 並回傳 device(st_dev) 供運行中比對。",
+        "_dispatch (L78-79, L101-105, L128-138): 先 authenticate 再 check_resources()，未認證維持 401；資源不足／超時記 server.stop_reason 並回 503；GET /api/health 再核 authority.current 與唯讀 store.approved_revisions，僅回 READY/storage/model 不吐路徑或知識正文，且 /api/health 遇任何 StoreRejected 皆回 503；暫時性 CUA HostRejected(503) 不設 stop_reason，服務維持存活。",
+        "CompanyServer (L156-174): check_resources 於每請求前及 service_actions(poll_interval=0.2) 原生週期重核 stop_reason、deadline、容量與 st_dev；無 capacity/deadline 屬性時安全略過，不破壞既有單元測試直接實例化。",
+        "main (L196-252): --max-seconds 限 0 < x <= 900（亦拒絕 NaN/Inf）、--max-store-bytes 限 1..1GiB；storage_capacity 置於 CompanyStore 與 CompanyServer 之前，確保容量不足不建新目錄不 bind port 且 exit 3；--check-only 拒未初始化目錄（exit 2）且唯讀驗畢回 exit 0 不 bind port；TIME_LIMIT 回 exit 0，其餘 ServiceStopped 回 exit 3；非 loopback 仍強制 TLS。"
+      ]
+    },
+    {
+      "path": "product/company-knowledge/python/test_company_service.py",
+      "lines": "1-161",
+      "symbols": [
+        "CompanyServiceTest",
+        "--serve-fixture"
+      ],
+      "checks_and_counterexamples": [
+        "核對 6 項測試皆走真實 knowledge_server.main 邏輯與子程序（含 socket port 釋放、Store bytes 不變、CUA 503 暫時故障不退出且恢復 200、運行中低容量退出 3、TIMEOUT/QUOTA 保存 metadata 與重啟不重呼模型），屬有效反例驗證。"
+      ]
+    },
+    {
+      "path": ".work/JIRA-KNOWLEDGE-20261005/reviews/SSP-361-358-365-SERVICE-20261223/service_acceptance.py",
+      "lines": "1-195",
+      "symbols": [
+        "assert_synthetic",
+        "serve",
+        "run"
+      ],
+      "checks_and_counterexamples": [
+        "核對 en0 NIC 監聽與自簽含 IP SAN 憑證之 TLS 連線；驗證 rd/finance/empty 三假身分各自權限矩陣。",
+        "核對 assert_synthetic 與 exact fixed-request.json 比對，確保原生 CodexClient (gpt-5.6-luna, timeout_seconds=180) 只送固定合成資料，不洩漏真實公司資料。",
+        "核對 SIGKILL (helper.stop) 後同 port 重啟、Store bytes 不變、query/report/evaluation 三類原回執與 attempts 一致、model_replay_calls==0、撤權 404 與復權 200。"
+      ]
+    },
+    {
+      "path": "EVIDENCE integration.json",
+      "lines": "完整內嵌 JSON",
+      "symbols": [
+        "status",
+        "tls_nic_matrix",
+        "model_event",
+        "capacity"
+      ],
+      "checks_and_counterexamples": [
+        "核對實測證據：status=PASS、model_calls=1、model=gpt-5.6-luna、transport=codex_cli、cleanup_status=CONFIRMED、process_reap_status=REAPED、保留 usage/raw_usage/runtime_warnings、implementation_result=UNKNOWN、findings 具逐字 quote 與 source_digest、restart_same_* 皆為 true 且 model_replay_calls=0、誠實標註同一機器兩獨立 TCP 請求非兩台實機。"
+      ]
+    },
+    {
+      "path": "product/company-knowledge/README.md",
+      "lines": "1-85 (本次 delta L71-75)",
+      "symbols": [
+        "## 公司查用收件與評估接點"
+      ],
+      "checks_and_counterexamples": [
+        "核對 --check-only、900 秒前景期限、容量保留公式與 16MiB 預算、/api/health 行為、假 CUA／同機 NIC 兩 TCP 請求邊界、無開機自啟與 production 另驗等敘述皆與程式一致。"
+      ]
+    },
+    {
+      "path": "未變動已接受核心檔案（沿 2c1fb67 同 SHA-256 有效審查）",
+      "lines": "company_host.py:1-342; test_cua_usage.py:1-280; knowledge_evaluation.py:1-331; knowledge_usage.py:1-273; knowledge_read.py:1-99; company_store.py:25-27,51-104,120-184,681-726; test_cua_permissions.py:1-245; test_knowledge_evaluation.py:16-38",
+      "symbols": [
+        "CompanyHost",
+        "CuaUsageHTTPTest",
+        "evaluate_usage",
+        "report_usage",
+        "CompanyStore"
+      ],
+      "checks_and_counterexamples": [
+        "八檔 SHA-256 與前輪已接受候選 2c1fb67 完全相同，未受本次 knowledge_server.py 生命週期／容量變更破壞。"
+      ]
+    }
+  ],
+  "failure_recovery": {
+    "startup_capacity_and_check_only": "啟動前即檢查實際寫入卷保留量 max(20GiB,10%) 與 Store 預算（預設 16MiB）；不足或超限在建立 Store／綁定 port 前回 exit 3，不改原件。--check-only 只讀驗既有已初始化 Store 與設定，不綁定 port 不改 bytes，回 exit 0（未初始化回 exit 2）。",
+    "runtime_capacity_deadline_and_cua_outage": "每請求前與原生 0.2s service_actions 週期重核時間、容量與 st_dev；故障請求回 503 並記 stop_reason，隨即於原生週期退出並釋放 port（TIME_LIMIT 回 exit 0、容量／卷改變回 exit 3），不覆寫原件。CUA 暫時故障回 503 但不觸發停機，恢復後 /api/health 立即回復 200。",
+    "model_timeout_quota_and_sigkill_restart": "CodexClient 保留 180 秒 deadline 與子程序回收；逾時或配額失敗將 error 與 model_metadata 保存於原 attempt，SIGKILL 重啟後同 attempt 重送直接 replay 失敗紀錄不重呼模型。正常完成後 SIGKILL 同 port 重啟，Store bytes 不變，query/report/evaluation 三類原回執不變且 0 次重呼；撤權舊引用回 404、復權回 200。"
+  },
+  "unverified": [
+    "獨立實測執行：依唯讀審查規範未執行任何工具或重跑測試；223 tests PASS（65.181s，log SHA-256 5cfdd99fde1d2a2c2627ffcf0e457d60be5dce76e5d302f0ea162594bb98acee）、test_company_service 6 tests PASS（4.068s）與 service_acceptance TLS+NIC+真模型整合（17.791s）均引用 Mainline 提供之原始證據。",
+    "候選檔案雜湊與 Git 狀態：未讀取本機檔案或執行 git/shasum，未獨立驗證 commit fb126314535ce675b64d1302fd3f5f07d3d49142 與 12 檔 SHA-256。",
+    "未內嵌之相依模組與行號：codex_client.py（180 秒 deadline 與子程序回收實作）、knowledge_retrieval.py、synthetic_model.py、test_company_host.py、company_store.py 未內嵌行號（L1-24, L28-50, L105-119, L185-680, L727 至檔尾）及 test_knowledge_evaluation.py 未內嵌行號（L1-15, L39 至檔尾）均未讀取。",
+    "正式 production／部署範圍（屬另案工程師交接，非本輪假 CUA 階段前置）：正式公司 CUA adapter、兩台實體電腦跨網段實測、正式常駐／開機自啟部署、正式模型與用途授權 provider、真實磁碟填滿／swap 壓力測試。"
+  ]
+}

@@ -1,0 +1,168 @@
+{
+  "candidate_sha256": "701e58c160624f957def758452100f2a5ca6c51a5d6600cb65860cbd36acc78d",
+  "commit": "fb126314535ce675b64d1302fd3f5f07d3d49142",
+  "phase_verdict": "GO",
+  "phase_scope": {
+    "judged_as": "Owner 明示的「假 CUA＋有限前景服務」階段：SSP-360 既有 ReadyQA 前置、SSP-361 整合缺口、SSP-358／365 查用與評估接線。",
+    "explicitly_excluded": "正式公司 CUA adapter、開機自啟／常駐、production 部署與實機多台驗收——依 Owner 明示已延後，本輪不當作前置，也不因身分為假資料而否定範圍。",
+    "basis": "只複核本次 delta（knowledge_server.py、test_company_service.py、service_acceptance.py、README 71-75）與受影響 caller；company_host.py(3625ce14…)、test_cua_usage.py(362f60a2…)、knowledge_evaluation.py、knowledge_usage.py、knowledge_read.py、company_store.py、test_cua_permissions.py、test_knowledge_evaluation.py 之 sha256 與 2c1fb67 完全相同，沿用前兩輪已接受結論，未重掃。",
+    "count_reconciliation": "測試數自洽：首輪 214 → 加 test_cua_usage 三項新測試 217 → 加 test_company_service 六項 223，與各輪宣稱一致，無既有測試被移除的跡象。"
+  },
+  "ticket_verdicts": {
+    "SSP-360": {
+      "verdict": "GO",
+      "reason": "作為本輪前置而非重做：入庫／舊引用／CLI 與相容性所依賴的 company_store.py 雜湊與前兩輪逐字相同（16f369d9…），本次 delta 未觸及 Store 本體、資料格式或原子 lock/replace；223 項回歸宣稱全過且與 214→217→223 的增量自洽。限制：bin/knowledge 與 test_company_store.py 等 360 本體檔案不在本次 12 檔雜湊清單內，僅能依「所附 diff 為完整」此一前提認定未變。"
+    },
+    "SSP-361": {
+      "verdict": "GO",
+      "reason": "原票缺口為「正式公司網路／兩既有身分的整合驗收」。本輪以 service_acceptance.py 在本機 NIC（--listen 取 ipconfig getifaddr en0、非 loopback，故經 knowledge_server.py:211-212 強制 TLS）起服務，三個假身分各自獨立 TCP 請求取得 rd／finance／empty 的精確結果集，並完成 query→report→真模型一次評估→SIGKILL→同 port 重啟→三類回執與 model event 逐字相同、模型未重呼、撤權 404／復權 200、Store bytes 不變。另補齊有限前景服務所需的容量准入、期限與 health。該腳本以 authorize 要求與事前算好的固定 request 完全相等（service_acceptance.py:66-74）並以 assert_synthetic 逐條限定來源字面值，確認真模型只能收到固定合成資料。屬同一台機器的兩身分，腳本與 README:75 均已自述未冒稱兩台實機。"
+    },
+    "SSP-358": {
+      "verdict": "GO",
+      "reason": "查用收件／回報核心與 CompanyHost 接線在 2c1fb67 已取得同版兩方 GO 且本輪雜湊未變；本次新增的 check_resources 只插在 authenticate 之後、路由之前（knowledge_server.py:78-79），不改 host.query／report／usage 的資料與身分流，亦未改 Store 原子性與重送對帳。test_cua_usage 的 11 項（含保存故障兩階段、撤權、用途撤銷）仍在 223 項內。"
+    },
+    "SSP-365": {
+      "verdict": "GO",
+      "reason": "原唯一票面 blocking 為 SSP-361 前置未完成；該前置於本輪在同一範圍內補齊後解除。評估接線本身（company_host.evaluate、CheckedClient／ensure_available 閘門）雜湊未變，且本輪另以真模型 gpt-5.6-luna 單次呼叫驗證 implementation_result 仍為 UNKNOWN、findings 皆附逐字 quote 與 source_digest、improvement 僅為待審、usage 與 runtime_warning 原樣保留（integration.json model_event）。模型逾時／配額故障則由 test_company_service 驗證留存 error 與 model_metadata、重啟不重呼。"
+    }
+  },
+  "production_verdict": "NO_GO",
+  "production_reasons": [
+    "正式公司 CUA adapter 未接入：knowledge_server.py:213-215 無 authority 仍 exit 2，本輪全部身分來自測試專用 FakeCuaAuthority。",
+    "無常駐能力且刻意封頂：--max-seconds 上限 900 秒（knowledge_server.py:202），無 launchd／systemd／cron 或開機自啟，到期即停。",
+    "TLS 僅驗流程不驗 PKI：驗收用 openssl 自簽 1 天憑證、以 cafile 指向自身（service_acceptance.py:95-98），非正式憑證鏈、輪替或私鑰保管。",
+    "單機單身分來源：NIC 驗收為同一台機器的兩個 TCP 連線，未涵蓋跨機、並行多連線、反向代理或公司網段策略。",
+    "容量證據為正常負載觀測（integration.json capacity、waited_child_peak_rss 138379264），Owner 明示未做填磁碟／swap 壓力驗證；LOW_STORAGE 在服務期間僅以注入的假 disk_usage 重現。",
+    "未改票、未 push、未部署，release 仍依 README:16 為 NO_GO。"
+  ],
+  "blocking_findings": [],
+  "nonblocking_findings": [
+    {
+      "id": "S-1",
+      "path_symbol": "bin/knowledge_server.py:79 CompanyHandler._dispatch 的 check_resources 呼叫與 128-131 的 except ServiceStopped，對照 CompanyServer.service_actions:168-173",
+      "cause": "CPython BaseServer.serve_forever 的迴圈在每次 _handle_request_noblock 之後立即呼叫 service_actions；服務為單執行緒，請求期間不會輪詢，請求結束後輪詢必定先於下一個請求被接受。因此「請求前檢出容量／期限→回 503 並記 stop_reason→下一輪退出 3」這條路徑，只有在同一輪 0.2 秒窗內容量剛好劣化時才可能被觀察到。",
+      "impact": "Owner 宣稱的「容量故障→503 並記 stop_reason」實際上幾乎不可觀察，且六項新測試中沒有任何一項讓請求真的撞上 ServiceStopped：test_health 在 authenticate（line 78）就先 401／503，test_deadline 與 test_low_storage 都在設定後直接 communicate 等程序結束，test_capacity 在 bind 前就返回。故 128-131 的 stop_reason 指派與 503 回件屬未覆蓋程式碼。真正生效的停損是 service_actions，該路徑已被驗證。",
+      "evidence": "knowledge_server.py:79 的檢查位於 authenticate 之後；128-131 設定 stop_reason 後僅回 503；156-166 的 check_resources 先讀 stop_reason；168-173 每輪輪詢重複同一檢查；test_company_service.py:100-110 的低容量案例未發出任何請求即斷言程序以 3 結束。",
+      "minimum_fix": "改以不依賴競態的方式覆蓋：在程序內直接建構 CompanyServer（或以 stub server）設好 capacity／max_store_bytes／deadline 後呼叫 check_resources 斷言 ServiceStopped，並以假的 handler 驗證 128-131 會回 503 且寫入 stop_reason。程式本身不需改動。",
+      "verification": "新增上述程序內單元測試；若要保留端對端覆蓋，可讓假 disk_usage 僅在某 marker 檔存在時回低容量，並在同一連線內先後送兩個請求。"
+    },
+    {
+      "id": "S-2",
+      "path_symbol": "bin/knowledge_server.py:101-105 /api/health 分支，相依 company_store.py:143-144 CompanyStore._load",
+      "cause": "health 的儲存可用性判定是 `host.store.approved_revisions(scope=host.scope)` 成功即回 `storage: \"AVAILABLE\"`；但原 _load 在 knowledge.json 不存在時回 `{\"schema_version\": 1, \"records\": []}` 而非錯誤。",
+      "impact": "若知識檔在服務執行中被外部移除（目錄仍在），health 很可能仍回 200 READY／AVAILABLE，運維會把它讀成「資料還在」；storage_capacity 也不會攔（file.exists() 為 False→size 0→不觸發 STORE_BUDGET_EXCEEDED，device 取自同一目錄故不觸發 FILESYSTEM_CHANGED）。另外每次 health 都會在共用鎖下完整讀取並解析整個 knowledge.json，已認證同仁可反覆觸發（預算上限 16 MiB）。",
+      "evidence": "knowledge_server.py:103-105 只判成功與否、storage 為常數字串；company_store.py:143-144 的缺檔回空；storage_capacity（29-44）對缺檔只記 size 0。注意：approved_revisions 的實作未附，無法斷言它是否對空 records 拋錯，故此項以「依 _load 行為推導、未實測」陳述。",
+      "minimum_fix": "health 另行確認 `(store.directory / \"knowledge.json\").is_file()`，或回一個不含路徑／內容的存在性旗標（例如 `records_present: true/false`）；必要時對 health 的 Store 讀取加簡單節流。",
+      "verification": "服務執行中移除 knowledge.json 後打 GET /api/health，斷言其不再回 READY／AVAILABLE；並確認回件仍不含任何路徑或知識內容。"
+    },
+    {
+      "id": "S-3",
+      "path_symbol": "bin/knowledge_server.py:134 `if self.path == \"/api/health\" or isinstance(error.__cause__, OSError)`",
+      "cause": "503／404 的分流以原始請求目標 `self.path` 比對，而路由本身用的是 `urlsplit(self.path).path`（80-81、101）。",
+      "impact": "以 HTTP/1.1 的 absolute-form 目標（例如 `GET http://host/api/health`）發出時，路由仍會進入 health 分支，但其 StoreRejected 會落回 404 NOT_FOUND 而非 503，與同一路徑的 origin-form 行為不一致。方向上仍失敗關閉、無內容外洩；反向（self.path 恰為 /api/health 卻執行其他分支）不可能發生，故不會把業務 404 誤升為 503。",
+      "evidence": "knowledge_server.py:80（url = urlsplit(self.path)）與 134（直接比對 self.path）；101 的 health 分支條件用 url.path。",
+      "minimum_fix": "在進入 health 分支時設一個區域旗標並於 134 改用該旗標，或把 134 改為比對 `urlsplit(self.path).path`。",
+      "verification": "以 absolute-form 目標在 Store 不可讀情況下打 health，斷言回 503。"
+    },
+    {
+      "id": "S-4",
+      "path_symbol": ".work/.../service_acceptance.py:122-128 的 tls_nic_matrix 組裝（line 127 `\"unauthorized_body\": False`）",
+      "cause": "該欄位是硬寫入的字面值，整個 NIC／TLS 回合只斷言回傳的知識 id 集合相等（line 126），並未像既有 test_cua_permissions.py:144-145 那樣斷言未授權的正文與 id 不出現在回應 JSON 中。",
+      "impact": "integration.json 的 `unauthorized_body: false` 是未經量測的宣稱；若回應中混入未授權正文，本回合不會失敗。該性質本身在 223 項內的 test_cua_permissions（loopback）已有逐字斷言，故屬驗收紀錄用詞過強而非功能缺陷，但會讓收件讀者高估此回合的覆蓋。",
+      "evidence": "service_acceptance.py:123-127 的迴圈只有 `assert {row[\"id\"] …} == {helper.ids[name] …}`；對照 test_cua_permissions.py:143-146 另有 assertNotIn 正文與 404 斷言。",
+      "minimum_fix": "在該迴圈補上對未授權名稱的 `assert \"權限驗收正文 \" + name not in json.dumps(reply, ensure_ascii=False)` 與 id 不出現的斷言後再寫入該欄位；或把欄位改名為 `returned_ids_exact` 以符實際檢查。",
+      "verification": "補斷言後重跑該腳本，並確認 integration.json 的欄位語意與實際檢查一致。"
+    },
+    {
+      "id": "S-5",
+      "path_symbol": "bin/knowledge_server.py:156-159 與 168-170 的就緒守衛不一致",
+      "cause": "check_resources 以 `hasattr(self, \"capacity\")` 判斷是否已配置，卻接著使用 self.deadline 與 self.max_store_bytes；service_actions 則以 `hasattr(self, \"deadline\")` 判斷。",
+      "impact": "任何只設 capacity 而未設 deadline 的建構方式（目前只有測試可能這樣做；main 於 232-234 三者同時設妥，且 serve_forever 尚未啟動前不會有 handler 執行）會在 service_actions 拋出 AttributeError 而非 ServiceStopped，繞過 STOPPED 輸出與 0／3 退出碼契約。現行流程不可達，屬可維護性風險。",
+      "evidence": "knowledge_server.py:158（守 capacity）、162（用 deadline）、164（用 max_store_bytes）、169（守 deadline）；main:230-234 的設定順序。",
+      "minimum_fix": "統一守衛，例如以 `if not hasattr(self, \"deadline\") or not hasattr(self, \"capacity\"): return`，或在 main 設一個 `server.configured = True` 單一旗標。",
+      "verification": "在程序內建構只設部分屬性的 CompanyServer，斷言 check_resources／service_actions 皆安全跳過。"
+    },
+    {
+      "id": "S-6",
+      "path_symbol": "bin/knowledge_server.py:29-44 storage_capacity 的門檻語意",
+      "cause": "保留量為 `max(20 GiB, total // 10)`，在本輪機器上即 49.4 GiB（integration.json reserve_bytes）；判定為「停止」而非「拒寫後續寫入」，且 Store 預算預設 16 MiB，超過即 STORE_BUDGET_EXCEEDED。",
+      "impact": "(a) 既有 knowledge.json 一旦超過 16 MiB，未明示 --max-store-bytes 時服務無法啟動（exit 3）；(b) 服務期間可用空間短暫跌破門檻（他程序寫大檔）會讓整個服務退出 3，需人工重啟，而非降級為唯讀；(c) 在剩餘空間長期低於 10% 的機器上此服務形同不可用。三者皆已載於 README:73 且均保留原件、不刪他人資料，屬刻意保守的政策選擇。",
+      "evidence": "knowledge_server.py:35-42 的 reserve／projected 計算與兩個 raise；197 的 16 MiB 預設；integration.json 顯示 free 57.3 GiB 對 reserve 49.4 GiB，餘裕約 7.8 GiB。",
+      "minimum_fix": "維持現狀即可（階段內合理）；若要降低誤停，可把 LOW_STORAGE 在服務期間改為「拒絕寫入入口但維持讀取與 health」，並只在連續 N 次仍不足時才停止。屬後續增強，不在本批範圍。",
+      "verification": "若採降級方案，需新增「低容量時 GET 仍 200、POST 回 503、程序不退出」的測試。"
+    },
+    {
+      "id": "S-7",
+      "path_symbol": ".work/.../service_acceptance.py:144-151（使用 CompanyHost._access 私有介面）與 52-57（把 CompanyStore 的 fault 掛鉤改用作尺寸量測）",
+      "cause": "驗收腳本為了預先算出「固定 request」而直接進入 Host 的私有 _access 並自行呼叫 prepare_evaluation；同時把原本用於注入保存故障的 fault 參數改成寫 sizes.jsonl 的量測鉤子。",
+      "impact": "量測鉤子不拋例外故不改變行為；但驗收證據與 Host 內部實作耦合，_access 或 prepare_evaluation 介面變動會讓此腳本失效或默默算出不同的固定 request（屆時 authorize 的 exact 比對會直接變成 403，屬失敗關閉）。可接受，但應視為一次性驗收工具而非常態介面。",
+      "evidence": "service_acceptance.py:146-149 的 `with host._access(...)` 與 prepare_evaluation 呼叫；52-57 的 `original_store(directory, fault=metrics)`。",
+      "minimum_fix": "在收件紀錄中標註此腳本依賴 Host 私有介面；若日後要保留為長期驗收，改由 Host 提供一個明示的「預覽待送 request」唯讀接點。",
+      "verification": "不適用（本批不改）。"
+    },
+    {
+      "id": "S-8",
+      "path_symbol": "既有、未變、Owner 明示延後之項目（僅供追蹤，不作為本輪門檻）",
+      "cause": "前輪 R2-NB-1（Store 非 OSError／無 cause 的基礎設施拒絕仍回 404）本輪只在 /api/health 單一路徑被部分涵蓋（line 134），其餘入口不變；R2-NB-2（503 回件形狀不一致，新增的 ServiceStopped 503 同樣不帶 outcome_unknown，line 130）仍在；EvaluationRejected 分類、驗權扇出與 AUTHORITY_BUDGET_SECONDS、report_id／attempt_id 全域命名空間亦維持原狀。",
+      "impact": "與本輪兩項新功能無交互影響；不重新開啟，不以此移動本階段門檻。",
+      "evidence": "knowledge_server.py:130（ServiceStopped 503 無 outcome_unknown）、134（只對 health 放寬）；其餘見前兩輪行號。",
+      "minimum_fix": "維持現狀，待正式 adapter 接線後一併處理。",
+      "verification": "不適用。"
+    }
+  ],
+  "coverage": [
+    {
+      "path": "product/company-knowledge/bin/knowledge_server.py",
+      "lines": "本輪全檔重讀 1-256；新增重點 25-26 ServiceStopped、29-44 storage_capacity、79 請求前檢查、101-105 /api/health、128-131 ServiceStopped 處理、134 health 分流、156-166 check_resources、168-173 service_actions、196-203 新參數與上限、218-220 容量與 check-only 前置、227-229 CHECKED 早退、230-243 伺服器屬性與 READY、243 poll_interval、244-246 STOPPED 與退出碼",
+      "traced": "逐條推演生命週期：(1) 期限到期由 service_actions 於 ≤0.2 秒內拋 ServiceStopped，逸出 serve_forever→`with` 關閉 socket 釋放 port→main 以 TIME_LIMIT 回 0；(2) LOW_STORAGE／STORE_BUDGET_EXCEEDED／FILESYSTEM_CHANGED 同路徑但回 3；(3) stop_reason 一旦寫入即黏著，後續一律以原因停止；(4) 啟動時 storage_capacity 在 CompanyStore 之前執行，容量不足即不建立目錄亦不 bind（與 test 第 48-50 行一致）；(5) device 於啟動取最近存在的祖先、執行期取 Store 目錄本身，但目錄只能建立在父層同一檔案系統上，故不會誤判 FILESYSTEM_CHANGED；(6) authenticate 先於 check_resources，故 CUA 故障只回 503 而不會讓服務停機（與 test 第 79-86 行一致）。"
+    },
+    {
+      "path": "product/company-knowledge/python/test_company_service.py",
+      "lines": "本輪全檔重讀 1-161；逐項核對 41-57 容量／預算准入、59-69 check-only、71-86 health 與 CUA 暫時故障、88-98 期限與 port 釋放、100-110 低容量停機、112-134 模型逾時／配額與重啟不重呼、137-159 fixture（disk 注入、CodexUnavailable 注入）",
+      "traced": "確認三項斷言方向與程式一致：容量不足回 3 且 CompanyServer 未被呼叫、目標目錄未被建立、既有 Store bytes 不變；check-only 回 0 且印出 CHECKED；逾時案例回 200 但 result 為 None、error 為 CODEX_TIMEOUT、model_metadata 保留 process_reap_status，重啟後同 attempt 逐字相同且 calls.jsonl 僅 2 行（兩個不同 attempt 各一次，重播 0 次）。另確認 fixture 以 `module.shutil.disk_usage = disk` 覆寫全域 shutil（僅在子程序內），不影響 Store 的 tempfile/os.replace 路徑。"
+    },
+    {
+      "path": ".work/JIRA-KNOWLEDGE-20261005/reviews/SSP-361-358-365-SERVICE-20261223/service_acceptance.py",
+      "lines": "本輪全檔重讀 1-195；重點 33-45 assert_synthetic、47-78 serve（TLS 參數、real/replay 模式、authorize exact 比對）、81-189 run（NIC 取得、自簽憑證與 SAN、三身分矩陣、query→report→固定 request→真模型、重啟回執、撤權／復權、finally 收尾與 summary）",
+      "traced": "驗證「真模型只能收到固定合成資料」的機制為雙重：assert_synthetic 逐條限定來源字面值（含 report 的 notes／reason／evidence 與 original_problem／personal_final_answer 為 null），且 authorize 要求 request 與事前落檔的 fixed-request.json 完全相等並限定 account_id 為 employee-rd；calls.jsonl 在真假 client 分流之前就寫入，故任何一次呼叫都會被計數，支撐「重啟後 model_calls 仍為 1」。另確認 summary 預設 status=RUNNING、斷言失敗時不會被改寫為 PASS。"
+    },
+    {
+      "path": "product/company-knowledge/README.md",
+      "lines": "本輪重讀 69-85，新增 71-75",
+      "traced": "逐句對程式核對：check-only 不 bind 不改原件（227-229 早退於 230 之前）、預設 900 秒與 --max-seconds、到期於當前請求結束後停止接新件、模型 client 自帶 deadline 且未完成評估沿原 attempt、max(20 GiB, 10%) 與 2×Store＋64 MiB 預扣、16 MiB 預設與 --max-store-bytes、寫入卷改變即停、health 須先過 CUA 且不回路徑與知識內容、NIC 須 TLS、未冒稱兩台實機、無開機自啟。以上敘述與實作一致；唯 73 的「容量不足…停止」未點明是整個服務退出而非降級，見 S-6。"
+    },
+    {
+      "evidence_artifacts_read": "integration.json（capacity 數值與 reserve／projected 推算一致：free 57318830080 − projected 100663296 = 57218166784 > reserve 49438479564，對應 LOW_STORAGE 未觸發；model_event 的 findings 皆附 ref／quote／start／end／source_digest 且 implementation_result 為 UNKNOWN、unknowns 含 IMPLEMENTATION_EVIDENCE_NOT_VERIFIED 等三項、source_current_at_save 與 current_at_save 皆 true、runtime_warning_count 1 原樣保留）、service-tests.log（6 項 ok／4.068s）、223 項回歸摘要與其 SHA256。"
+    },
+    {
+      "carried_over_unchanged": "company_host.py:1-342、test_cua_usage.py:1-280、knowledge_evaluation.py、knowledge_usage.py、knowledge_read.py、company_store.py（僅前輪所附片段）、test_cua_permissions.py、test_knowledge_evaluation.py 之 FakeEvaluationClient——雜湊與 2c1fb67 相同，沿用前輪逐行結論，本輪只定點回溯 _load／_with_data／_save 與 approved_revisions 的呼叫面以判斷 health 與容量檢查的交互。"
+    }
+  ],
+  "failure_recovery": {
+    "time_limit": "service_actions 於 ≤0.2 秒內偵測到期→ServiceStopped 逸出 serve_forever→`with` 關閉伺服器釋放連接埠→印 {\"status\":\"STOPPED\",\"reason\":\"TIME_LIMIT\"} 並回 0；Store bytes 不變。實際上限為 max_seconds 加上當前一個有界請求（評估最長受 CodexClient 180 秒 deadline 約束），README:71 的敘述與此一致。",
+    "low_storage_or_budget": "啟動階段於建立 Store 與 bind 之前即判定，容量不足時不建立新目錄、不綁 port、回 3；服務期間由 service_actions 偵測後以 reason LOW_STORAGE／STORE_BUDGET_EXCEEDED 退出 3，原件保留且不清除任何其他資料。恢復需人工重啟（刻意不自動復服）。",
+    "filesystem_changed": "執行期比對 st_dev 與啟動快照，不一致即停止；啟動時目錄若尚未存在則取最近存在祖先，但新目錄必然落在父層同一檔案系統，故不會因此誤停。",
+    "stop_reason_stickiness": "由請求路徑記下的 stop_reason 會黏著，下一個原生週期必定以同一原因停止；短暫的容量回復不會自動續服，屬刻意失敗關閉。",
+    "cua_outage_during_service": "authenticate 先於 check_resources，CUA 暫時故障只讓個別請求回 401／503，服務不會停機；恢復後同一程序即可繼續服務（test_company_service.py:79-86 的設計前提）。",
+    "model_timeout_or_quota": "既有 CodexClient 自帶 180 秒 deadline 並回收子程序；評估失敗沿原 attempt 以 error／model_metadata（含 process_reap_status、failure_category）落檔，result 為 None，HTTP 回 200 但內容不宣稱成功；同 attempt 重送不重呼模型，需要新評估必須給新 attempt_id。",
+    "restart_replay": "SIGKILL 後以同 port 重啟，query／report／evaluation 三類回執與 model event 逐字相同、模型呼叫次數不增、Store bytes 不變（integration.json restart_* 欄位與 store_sha256）。",
+    "permission_change_after_restart": "撤權後舊引用回 404、復權後回 200，清單的 reported_solved 仍為 1，確認權限以目前狀態重核而非沿用舊回執。",
+    "store_io_fault": "沿前輪修正：__cause__ 為 OSError 時回 503 並附 outcome_unknown，呼叫端以原 report_id／attempt_id 重送對帳；本輪新增的 ServiceStopped 503 不帶該欄位（見 S-8）。",
+    "check_only": "--check-only 於 bind 前完成容量、既有 Store、tokenizer 與注入接點驗證後回 0，不綁 port、不改 knowledge.json（會依原 Store 行為取得共用鎖，必要時建立 .knowledge.lock）；未初始化的 Store 則以 ValueError→exit 2 拒絕。"
+  },
+  "unverified": [
+    "本審查者未執行任何工具、測試或網路存取：223 項（65.181s）、6 項服務測試（4.068s）、TLS/NIC 整合（17.791s）、integration.json 與各 log SHA256 全為 Owner 提供之紀錄，僅作內部自洽性比對，不冒稱重跑，也無法確認其確實在本機執行過。",
+    "候選雜湊未自行計算，僅核對清單與所附 diff 的自洽性；本輪 12 檔清單未涵蓋 bin/knowledge、test_company_store.py 等 SSP-360 本體檔案，「核心檔案未改」只能依「所附 diff 完整」此一前提成立。",
+    "company_store.approved_revisions 的實作仍未提供，S-2 關於 health 對缺檔仍回 READY 的推論依 _load:143-144 的行為推導，未實測。",
+    "company_store.py 其餘未附區段（propose／review／_find／_check_paths／proposal_workspace／proposal_conflict／pending_conflict_revisions）仍未覆蓋。",
+    "codex_client.CodexClient 本體（180 秒 deadline、子程序回收、usage 與 warning 擷取）未附；integration.json 的 model_metadata 與 test_company_service 的 CodexUnavailable 注入都只能視為介面層證據。",
+    "真模型回合僅一次、一個固定封包、一個身分（employee-rd），未涵蓋多案例批次、長封包逼近 64000 bytes 上限或模型回件違規時的 HTTP 行為。",
+    "LOW_STORAGE 僅以注入的假 disk_usage 重現；實際填滿磁碟、swap 壓力、磁碟配額與 ENOSPC 期間的 os.replace 行為未驗（Owner 明示未做）。",
+    "S-1 所述的「請求撞上 ServiceStopped→503＋stop_reason」在現有測試中無覆蓋，結論為讀碼推導。",
+    "FILESYSTEM_CHANGED 無任何測試覆蓋（需真實掛載切換），僅由 st_dev 比對邏輯推導。",
+    "223 項的完整項目清單本輪未內嵌（僅有總數與 SHA256），無法逐項確認 SSP-360 相關測試名稱仍在其中；僅能以 214→217→223 的增量自洽作間接佐證。",
+    "TLS 僅驗自簽憑證下的連線與身分隔離，未驗憑證鏈、主機名驗證策略、TLS 版本協商矩陣或私鑰保護。",
+    "Jira 票面狀態、是否已可結案、以及結案後的實際內容均未經本審查者檢視（無工具、不連網）。",
+    "另一方審查結論未取得，本回件為獨立判斷，未納入亦未比對。"
+  ]
+}

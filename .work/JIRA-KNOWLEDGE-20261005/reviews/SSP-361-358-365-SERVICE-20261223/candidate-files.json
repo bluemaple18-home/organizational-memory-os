@@ -1,0 +1,54 @@
+{
+  "commit": "fb126314535ce675b64d1302fd3f5f07d3d49142",
+  "files": [
+    {
+      "path": "product/company-knowledge/python/company_host.py",
+      "sha256": "3625ce14c40bb1b3870997976e361793def0c451f4a6a0b54a5af388c67742cb"
+    },
+    {
+      "path": "product/company-knowledge/bin/knowledge_server.py",
+      "sha256": "1c13a55b82610e6adeeb96f9ce29dc366d5f3a50bce846aa50804f348ed0f82a"
+    },
+    {
+      "path": "product/company-knowledge/python/test_cua_usage.py",
+      "sha256": "362f60a25cd926e16376c34eb9475841f432caca8585cc473e6ad7baf58aa2bc"
+    },
+    {
+      "path": "product/company-knowledge/README.md",
+      "sha256": "7841bd1491ad31d6ce8de97cb3c78a65c47b89b399728cf78b00501a5805ee23"
+    },
+    {
+      "path": "product/company-knowledge/python/knowledge_evaluation.py",
+      "sha256": "2dc91d984b280ff673fadeea19efc1366438a91b2abf33ece03d1860723bb60a"
+    },
+    {
+      "path": "product/company-knowledge/python/knowledge_usage.py",
+      "sha256": "5ee3554b56579ae414140217e9ea5c62aa3ce0576d34d135876ccd8de12eef83"
+    },
+    {
+      "path": "product/company-knowledge/python/knowledge_read.py",
+      "sha256": "0e1d64af29ca54604e0e60023f00953062dfff236eb17a7114717366df8ecfd9"
+    },
+    {
+      "path": "product/company-knowledge/python/company_store.py",
+      "sha256": "16f369d963ad2bedfb999ee015eb67f928a4420a587e18ac8ba922d75b6e9896"
+    },
+    {
+      "path": "product/company-knowledge/python/test_cua_permissions.py",
+      "sha256": "76a4d32176fb65afdae76298864826ce3f72f2e7423d1931ef897d98ecbc6fd6"
+    },
+    {
+      "path": "product/company-knowledge/python/test_knowledge_evaluation.py",
+      "sha256": "02de554e52ce545c0ac169487e04f21f0a9847dd760b688922dcb4593b56ecc8"
+    },
+    {
+      "path": "product/company-knowledge/python/test_company_service.py",
+      "sha256": "d2da02356a121cec64bfc43bc31ab62246e36c3ebd9d124a6d8ae59f5a09cdc0"
+    },
+    {
+      "path": ".work/JIRA-KNOWLEDGE-20261005/reviews/SSP-361-358-365-SERVICE-20261223/service_acceptance.py",
+      "sha256": "fbc3ad073d93284b75e56d3a9286bf8b6c69ae75bafceb6c8deed74991eadf0f"
+    }
+  ],
+  "candidate_sha256": "701e58c160624f957def758452100f2a5ca6c51a5d6600cb65860cbd36acc78d"
+}

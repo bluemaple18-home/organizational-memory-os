@@ -1,0 +1,17 @@
+{
+  "candidate-files.json": "75b5c5a7e8f144883c2c1bceda184bbbebc03f7b367125e85b4927487f1047fe",
+  "CC-report.json": "bf1f98d8407bbacec04e25aa87554b62623559d337957d8efcfb821699848666",
+  "GEMINI-report.json": "bcbc745c75b47500d5b635e2bdacce9277eca3357512cf0570b9af64aa79dd15",
+  "full-tests.log": "5cfdd99fde1d2a2c2627ffcf0e457d60be5dce76e5d302f0ea162594bb98acee",
+  "service-tests.log": "7d4e5a6971206ed66c18216a566f1c805f782195e13fbc78b7ecae1b029e17ec",
+  "integration.json": "dae3a62845265e744e7a29648fa9fde76748e310e9f039c0a2b162c91524d4d1",
+  "integration.log": "1c856d1835fa90edc804529a471c55adbd4b6702edb220c353364719aa67507b",
+  "console-result.json": "5549dc5780ae05ce3bc641364f77ce27cec02b601765fd1fa269510d35361a7d",
+  "console_acceptance.py": "7c7e91238b326fa08632befeedf173df278025bd1bb69fec769a59071db243ed",
+  "service_acceptance.py": "fbc3ad073d93284b75e56d3a9286bf8b6c69ae75bafceb6c8deed74991eadf0f",
+  "ssp360-unchanged.json": "dbe2dfb51feb7c573aaacd6440f9314c5e10b28d66ea6c05b5e3134ae26d6375",
+  "jira-final-readback.json": "d53febe98da0fc8467913cc13bbcf4788af9aaf54860a6debc76ad830520335e",
+  "acceptance.json": "1dab9e8c494d5592c40e6da457cb996dfdc4784540f24fb36951861589c50799",
+  "acceptance.md": "cf6adefac2edbd2d590dc104485b9b00126dc88f72a4a6e9e26139bc194a1256",
+  "review-request.md": "ef234f6588d475566d0916cc24dfda190e9fbad120101e681621c97f4260026e"
+}

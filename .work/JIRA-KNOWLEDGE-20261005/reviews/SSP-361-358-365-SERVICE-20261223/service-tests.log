@@ -1,0 +1,11 @@
+test_capacity_and_store_budget_reject_before_binding_or_creating_new_store (test_company_service.CompanyServiceTest.test_capacity_and_store_budget_reject_before_binding_or_creating_new_store) ... ok
+test_check_only_reads_existing_store_without_binding_or_changing_bytes (test_company_service.CompanyServiceTest.test_check_only_reads_existing_store_without_binding_or_changing_bytes) ... ok
+test_deadline_stops_cleanly_releases_port_and_keeps_store_bytes (test_company_service.CompanyServiceTest.test_deadline_stops_cleanly_releases_port_and_keeps_store_bytes) ... ok
+test_health_requires_identity_and_exposes_no_knowledge_or_storage_path (test_company_service.CompanyServiceTest.test_health_requires_identity_and_exposes_no_knowledge_or_storage_path) ... ok
+test_low_storage_during_service_stops_without_new_writes (test_company_service.CompanyServiceTest.test_low_storage_during_service_stops_without_new_writes) ... ok
+test_timeout_or_quota_keeps_failure_and_restart_does_not_repeat_model (test_company_service.CompanyServiceTest.test_timeout_or_quota_keeps_failure_and_restart_does_not_repeat_model) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 4.068s
+
+OK

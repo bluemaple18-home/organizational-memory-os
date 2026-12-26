@@ -1,0 +1,702 @@
+{
+  "schema_version": 1,
+  "records": [
+    {
+      "title": "權限驗收 common",
+      "body": "權限驗收正文 common",
+      "scope": "COMPANY",
+      "source_refs": [
+        {
+          "ref": "CUA-common",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "proposer": "fixture-author",
+      "id": "c77fca7a-8579-48df-b375-08165fa1246b",
+      "supersedes": null,
+      "state": "APPROVED",
+      "revision": 2,
+      "history": [
+        {
+          "action": "PROPOSED",
+          "actor": "fixture-author",
+          "at": "2026-12-23T10:40:48Z"
+        },
+        {
+          "action": "APPROVED",
+          "actor": "fixture-owner",
+          "at": "2026-12-23T10:40:48Z"
+        }
+      ],
+      "idempotency_key": "common",
+      "proposal_request_digest": "060191e2e66485bfc2125c79e85c1660e5f4dc9a09cfd9e40319b38a71c31fa9",
+      "proposal_receipt": {
+        "id": "c77fca7a-8579-48df-b375-08165fa1246b",
+        "state": "PROPOSAL",
+        "revision": 1
+      },
+      "submission_context": {
+        "group": "staff",
+        "primary_owner": "fixture-owner"
+      },
+      "classification": {
+        "storage_path": "公司 KM / 待 LLM 整理",
+        "location_basis": "PENDING_ORGANIZATION",
+        "pending_organization": true,
+        "approved_revision": 2
+      },
+      "approved_snapshot": {
+        "revision": 2,
+        "title": "權限驗收 common",
+        "body": "權限驗收正文 common",
+        "source_refs": [
+          {
+            "ref": "CUA-common",
+            "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "aspects": [],
+        "reviewer": "fixture-owner",
+        "classification": {
+          "storage_path": "公司 KM / 待 LLM 整理",
+          "location_basis": "PENDING_ORGANIZATION",
+          "pending_organization": true,
+          "approved_revision": 2
+        },
+        "classification_suggestion": null,
+        "submission_context": {
+          "group": "staff",
+          "primary_owner": "fixture-owner"
+        }
+      },
+      "review_receipt": {
+        "request": {
+          "expected_revision": 1,
+          "reviewer": "fixture-owner",
+          "decision": "APPROVE",
+          "reviewer_role": null,
+          "review_note": null
+        },
+        "result": {
+          "id": "c77fca7a-8579-48df-b375-08165fa1246b",
+          "state": "APPROVED",
+          "revision": 2
+        }
+      }
+    },
+    {
+      "title": "權限驗收 rd",
+      "body": "權限驗收正文 rd",
+      "scope": "COMPANY",
+      "source_refs": [
+        {
+          "ref": "CUA-rd",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "proposer": "fixture-author",
+      "id": "019289d6-ebf4-42e6-a6f1-9ffde17aafee",
+      "supersedes": null,
+      "state": "APPROVED",
+      "revision": 2,
+      "history": [
+        {
+          "action": "PROPOSED",
+          "actor": "fixture-author",
+          "at": "2026-12-23T10:40:48Z"
+        },
+        {
+          "action": "APPROVED",
+          "actor": "fixture-owner",
+          "at": "2026-12-23T10:40:48Z"
+        }
+      ],
+      "idempotency_key": "rd",
+      "proposal_request_digest": "078b02b785bbc3043bd816cc2186f298cd04fea6697bb61f9b63403e419fef87",
+      "proposal_receipt": {
+        "id": "019289d6-ebf4-42e6-a6f1-9ffde17aafee",
+        "state": "PROPOSAL",
+        "revision": 1
+      },
+      "submission_context": {
+        "group": "staff",
+        "primary_owner": "fixture-owner"
+      },
+      "classification": {
+        "storage_path": "公司 KM / 待 LLM 整理",
+        "location_basis": "PENDING_ORGANIZATION",
+        "pending_organization": true,
+        "approved_revision": 2
+      },
+      "approved_snapshot": {
+        "revision": 2,
+        "title": "權限驗收 rd",
+        "body": "權限驗收正文 rd",
+        "source_refs": [
+          {
+            "ref": "CUA-rd",
+            "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "aspects": [],
+        "reviewer": "fixture-owner",
+        "classification": {
+          "storage_path": "公司 KM / 待 LLM 整理",
+          "location_basis": "PENDING_ORGANIZATION",
+          "pending_organization": true,
+          "approved_revision": 2
+        },
+        "classification_suggestion": null,
+        "submission_context": {
+          "group": "staff",
+          "primary_owner": "fixture-owner"
+        }
+      },
+      "review_receipt": {
+        "request": {
+          "expected_revision": 1,
+          "reviewer": "fixture-owner",
+          "decision": "APPROVE",
+          "reviewer_role": null,
+          "review_note": null
+        },
+        "result": {
+          "id": "019289d6-ebf4-42e6-a6f1-9ffde17aafee",
+          "state": "APPROVED",
+          "revision": 2
+        }
+      }
+    },
+    {
+      "title": "權限驗收 finance",
+      "body": "權限驗收正文 finance",
+      "scope": "COMPANY",
+      "source_refs": [
+        {
+          "ref": "CUA-finance",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "proposer": "fixture-author",
+      "id": "6d97ba56-49c8-45fb-9a20-7d06eac22bce",
+      "supersedes": null,
+      "state": "APPROVED",
+      "revision": 2,
+      "history": [
+        {
+          "action": "PROPOSED",
+          "actor": "fixture-author",
+          "at": "2026-12-23T10:40:48Z"
+        },
+        {
+          "action": "APPROVED",
+          "actor": "fixture-owner",
+          "at": "2026-12-23T10:40:48Z"
+        }
+      ],
+      "idempotency_key": "finance",
+      "proposal_request_digest": "8992135857e74af689ca0ce03031490b46201c24568800da57ed98c0624b2f99",
+      "proposal_receipt": {
+        "id": "6d97ba56-49c8-45fb-9a20-7d06eac22bce",
+        "state": "PROPOSAL",
+        "revision": 1
+      },
+      "submission_context": {
+        "group": "staff",
+        "primary_owner": "fixture-owner"
+      },
+      "classification": {
+        "storage_path": "公司 KM / 待 LLM 整理",
+        "location_basis": "PENDING_ORGANIZATION",
+        "pending_organization": true,
+        "approved_revision": 2
+      },
+      "approved_snapshot": {
+        "revision": 2,
+        "title": "權限驗收 finance",
+        "body": "權限驗收正文 finance",
+        "source_refs": [
+          {
+            "ref": "CUA-finance",
+            "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "aspects": [],
+        "reviewer": "fixture-owner",
+        "classification": {
+          "storage_path": "公司 KM / 待 LLM 整理",
+          "location_basis": "PENDING_ORGANIZATION",
+          "pending_organization": true,
+          "approved_revision": 2
+        },
+        "classification_suggestion": null,
+        "submission_context": {
+          "group": "staff",
+          "primary_owner": "fixture-owner"
+        }
+      },
+      "review_receipt": {
+        "request": {
+          "expected_revision": 1,
+          "reviewer": "fixture-owner",
+          "decision": "APPROVE",
+          "reviewer_role": null,
+          "review_note": null
+        },
+        "result": {
+          "id": "6d97ba56-49c8-45fb-9a20-7d06eac22bce",
+          "state": "APPROVED",
+          "revision": 2
+        }
+      }
+    }
+  ],
+  "usage_cases": [
+    {
+      "query_id": "cc8218da-addb-4da3-82a7-98190387c3a8",
+      "reply_id": "56254af0-ed89-42e7-b00b-8e908803c800",
+      "request": {
+        "request_id": "service-acceptance-query",
+        "identity": "employee-rd",
+        "scope": "COMPANY",
+        "task_ref": "固定合成服務任務",
+        "query": "權限驗收"
+      },
+      "group": "COMPANY",
+      "request_digest": "73afe620201c844f0cfcffdcca6b278ea4f0912c450f4a2fa4718987c193674e",
+      "receipt": {
+        "request_id": "service-acceptance-query",
+        "query_id": "cc8218da-addb-4da3-82a7-98190387c3a8",
+        "reply_id": "56254af0-ed89-42e7-b00b-8e908803c800",
+        "revision": 1,
+        "status": "PENDING",
+        "accepted_at": "2026-12-23T10:40:50.323383Z",
+        "trace_persisted": true,
+        "reply_metadata": {
+          "status": "CITED_RESULTS",
+          "reason": "MATCHED",
+          "retrieval_config": "haystack-bm25-3.5.0-bge-chunks-v1",
+          "timing_ms": 29.749,
+          "budget": {
+            "scope": "context_text",
+            "unit": "utf8_bytes",
+            "used": 257,
+            "limit": 16000,
+            "max_items": 5,
+            "answer_model_tokens": null
+          },
+          "result_versions": [
+            {
+              "id": "c77fca7a-8579-48df-b375-08165fa1246b",
+              "revision": 2,
+              "sections": [
+                {
+                  "id": "c77fca7a-8579-48df-b375-08165fa1246b",
+                  "revision": 2,
+                  "aspect_id": null,
+                  "title": "權限驗收 common",
+                  "start": 0,
+                  "end": 13,
+                  "embedding_token_count": 9,
+                  "source_refs": [
+                    {
+                      "ref": "CUA-common",
+                      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                    }
+                  ],
+                  "context_start": 67,
+                  "context_end": 80
+                }
+              ]
+            },
+            {
+              "id": "019289d6-ebf4-42e6-a6f1-9ffde17aafee",
+              "revision": 2,
+              "sections": [
+                {
+                  "id": "019289d6-ebf4-42e6-a6f1-9ffde17aafee",
+                  "revision": 2,
+                  "aspect_id": null,
+                  "title": "權限驗收 rd",
+                  "start": 0,
+                  "end": 9,
+                  "embedding_token_count": 9,
+                  "source_refs": [
+                    {
+                      "ref": "CUA-rd",
+                      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                    }
+                  ],
+                  "context_start": 158,
+                  "context_end": 167
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "reply": {
+        "query_id": "cc8218da-addb-4da3-82a7-98190387c3a8",
+        "reply_id": "56254af0-ed89-42e7-b00b-8e908803c800",
+        "query": "權限驗收",
+        "status": "CITED_RESULTS",
+        "reason": "MATCHED",
+        "results": [
+          {
+            "id": "c77fca7a-8579-48df-b375-08165fa1246b",
+            "revision": 2,
+            "title": "權限驗收 common",
+            "match_basis": [
+              "LITERAL_MATCH"
+            ],
+            "sections": [
+              {
+                "id": "c77fca7a-8579-48df-b375-08165fa1246b",
+                "revision": 2,
+                "aspect_id": null,
+                "title": "權限驗收 common",
+                "start": 0,
+                "end": 13,
+                "embedding_token_count": 9,
+                "source_refs": [
+                  {
+                    "ref": "CUA-common",
+                    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  }
+                ],
+                "context_start": 67,
+                "context_end": 80
+              }
+            ],
+            "conflicts": [],
+            "conflict_visibility": "HOST_FILTERED"
+          },
+          {
+            "id": "019289d6-ebf4-42e6-a6f1-9ffde17aafee",
+            "revision": 2,
+            "title": "權限驗收 rd",
+            "match_basis": [
+              "LITERAL_MATCH"
+            ],
+            "sections": [
+              {
+                "id": "019289d6-ebf4-42e6-a6f1-9ffde17aafee",
+                "revision": 2,
+                "aspect_id": null,
+                "title": "權限驗收 rd",
+                "start": 0,
+                "end": 9,
+                "embedding_token_count": 9,
+                "source_refs": [
+                  {
+                    "ref": "CUA-rd",
+                    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  }
+                ],
+                "context_start": 158,
+                "context_end": 167
+              }
+            ],
+            "conflicts": [],
+            "conflict_visibility": "HOST_FILTERED"
+          }
+        ],
+        "context": "[c77fca7a-8579-48df-b375-08165fa1246b@2]\n權限驗收 common\n面向 主文／字元 0:13\n權限驗收正文 common\n來源：CUA-common\n\n[019289d6-ebf4-42e6-a6f1-9ffde17aafee@2]\n權限驗收 rd\n面向 主文／字元 0:9\n權限驗收正文 rd\n來源：CUA-rd",
+        "candidates": [
+          {
+            "id": "c77fca7a-8579-48df-b375-08165fa1246b",
+            "revision": 2,
+            "state": "CANDIDATES_ONLY"
+          },
+          {
+            "id": "019289d6-ebf4-42e6-a6f1-9ffde17aafee",
+            "revision": 2,
+            "state": "CANDIDATES_ONLY"
+          }
+        ],
+        "omitted": [],
+        "budget": {
+          "scope": "context_text",
+          "unit": "utf8_bytes",
+          "used": 257,
+          "limit": 16000,
+          "max_items": 5,
+          "answer_model_tokens": null
+        },
+        "retrieval_config": "haystack-bm25-3.5.0-bge-chunks-v1",
+        "trace_persisted": true,
+        "timing_ms": 29.749
+      },
+      "revision": 2,
+      "status": "COMPLETE",
+      "latest": {
+        "query_id": "cc8218da-addb-4da3-82a7-98190387c3a8",
+        "reply_id": "56254af0-ed89-42e7-b00b-8e908803c800",
+        "expected_revision": 1,
+        "outcome": "SOLVED",
+        "notes": "固定合成驗收，尚未獨立驗證實作結果。",
+        "reason": "固定合成情境",
+        "used": [
+          {
+            "id": "c77fca7a-8579-48df-b375-08165fa1246b",
+            "revision": 2,
+            "selected_sections": [
+              {
+                "id": "c77fca7a-8579-48df-b375-08165fa1246b",
+                "revision": 2,
+                "aspect_id": null,
+                "title": "權限驗收 common",
+                "start": 0,
+                "end": 13,
+                "embedding_token_count": 9,
+                "source_refs": [
+                  {
+                    "ref": "CUA-common",
+                    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  }
+                ],
+                "context_start": 67,
+                "context_end": 80
+              }
+            ]
+          }
+        ],
+        "unused": [
+          {
+            "id": "019289d6-ebf4-42e6-a6f1-9ffde17aafee",
+            "revision": 2,
+            "selected_sections": [
+              {
+                "id": "019289d6-ebf4-42e6-a6f1-9ffde17aafee",
+                "revision": 2,
+                "aspect_id": null,
+                "title": "權限驗收 rd",
+                "start": 0,
+                "end": 9,
+                "embedding_token_count": 9,
+                "source_refs": [
+                  {
+                    "ref": "CUA-rd",
+                    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  }
+                ],
+                "context_start": 158,
+                "context_end": 167
+              }
+            ]
+          }
+        ],
+        "evidence": [
+          {
+            "kind": "SELF_REPORTED",
+            "refs": [
+              "CUA-synthetic-task"
+            ],
+            "notes": "固定合成同仁回報"
+          }
+        ],
+        "status": "COMPLETE",
+        "attribution": "SUCCESS",
+        "result_basis": "REPORTED",
+        "evidence_verified": false,
+        "used_at": null,
+        "verified_at": null,
+        "received_at": "2026-12-23T10:40:50.336107Z"
+      },
+      "history": [
+        {
+          "report_id": "service-acceptance-report",
+          "identity": "employee-rd",
+          "scope": "COMPANY",
+          "request_digest": "5ca22f44f2ede65cdea11e857f69721777c3974b638cd792e4b5013871c3bc82",
+          "received_at": "2026-12-23T10:40:50.336107Z",
+          "case": {
+            "query_id": "cc8218da-addb-4da3-82a7-98190387c3a8",
+            "reply_id": "56254af0-ed89-42e7-b00b-8e908803c800",
+            "expected_revision": 1,
+            "outcome": "SOLVED",
+            "notes": "固定合成驗收，尚未獨立驗證實作結果。",
+            "reason": "固定合成情境",
+            "used": [
+              {
+                "id": "c77fca7a-8579-48df-b375-08165fa1246b",
+                "revision": 2,
+                "selected_sections": [
+                  {
+                    "id": "c77fca7a-8579-48df-b375-08165fa1246b",
+                    "revision": 2,
+                    "aspect_id": null,
+                    "title": "權限驗收 common",
+                    "start": 0,
+                    "end": 13,
+                    "embedding_token_count": 9,
+                    "source_refs": [
+                      {
+                        "ref": "CUA-common",
+                        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                      }
+                    ],
+                    "context_start": 67,
+                    "context_end": 80
+                  }
+                ]
+              }
+            ],
+            "unused": [
+              {
+                "id": "019289d6-ebf4-42e6-a6f1-9ffde17aafee",
+                "revision": 2,
+                "selected_sections": [
+                  {
+                    "id": "019289d6-ebf4-42e6-a6f1-9ffde17aafee",
+                    "revision": 2,
+                    "aspect_id": null,
+                    "title": "權限驗收 rd",
+                    "start": 0,
+                    "end": 9,
+                    "embedding_token_count": 9,
+                    "source_refs": [
+                      {
+                        "ref": "CUA-rd",
+                        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                      }
+                    ],
+                    "context_start": 158,
+                    "context_end": 167
+                  }
+                ]
+              }
+            ],
+            "evidence": [
+              {
+                "kind": "SELF_REPORTED",
+                "refs": [
+                  "CUA-synthetic-task"
+                ],
+                "notes": "固定合成同仁回報"
+              }
+            ]
+          },
+          "receipt": {
+            "report_id": "service-acceptance-report",
+            "received_at": "2026-12-23T10:40:50.336107Z",
+            "cases": [
+              {
+                "query_id": "cc8218da-addb-4da3-82a7-98190387c3a8",
+                "reply_id": "56254af0-ed89-42e7-b00b-8e908803c800",
+                "revision": 2,
+                "status": "COMPLETE",
+                "attribution": "SUCCESS",
+                "result_basis": "REPORTED",
+                "evidence_verified": false,
+                "used_at": null,
+                "verified_at": null
+              }
+            ]
+          }
+        }
+      ],
+      "evaluations": [
+        {
+          "attempt_id": "service-fixed-synthetic-model-1",
+          "query_id": "cc8218da-addb-4da3-82a7-98190387c3a8",
+          "input_revision": 2,
+          "input_digest": "bc31284807b73199582f69f1c7e2b039186d021b682949e94be4e8d2cd4aab0f",
+          "request_digest": "87c547648b52cf6e8086f532190f1c0b637c5af93311241ed382032bee891759",
+          "model": "gpt-5.6-luna",
+          "started_at": "2026-12-23T10:40:50.371040+00:00",
+          "finished_at": "2026-12-23T10:41:06.050497+00:00",
+          "result": {
+            "query_id": "cc8218da-addb-4da3-82a7-98190387c3a8",
+            "revision": 2,
+            "findings": [
+              {
+                "kind": "UNKNOWN",
+                "summary": "缺少個人原問題與最終答案，無法判定查詢是否適用、是否解決或是否存在漏檢。",
+                "next_step": "補齊個人原問題與最終答案後重新比對。",
+                "evidence": [
+                  {
+                    "ref": "report/cc8218da-addb-4da3-82a7-98190387c3a8/2",
+                    "quote": "\"original_problem\": null, \"personal_final_answer\": null",
+                    "start": 355,
+                    "end": 410,
+                    "source_digest": "ea0bcfb1ebfd5831d95b6cecdcc3b4b3e81c9687153d3a3a0798196fdd00e687"
+                  }
+                ]
+              },
+              {
+                "kind": "REPORTED_UNRESOLVED",
+                "summary": "SOLVED僅為同仁回報，實作結果仍未知，不能確認已成功。",
+                "next_step": "取得獨立實測結果或可核驗產物以確認實作是否成功。",
+                "evidence": [
+                  {
+                    "ref": "report/cc8218da-addb-4da3-82a7-98190387c3a8/2",
+                    "quote": "固定合成驗收，尚未獨立驗證實作結果。",
+                    "start": 155,
+                    "end": 173,
+                    "source_digest": "ea0bcfb1ebfd5831d95b6cecdcc3b4b3e81c9687153d3a3a0798196fdd00e687"
+                  },
+                  {
+                    "ref": "report/cc8218da-addb-4da3-82a7-98190387c3a8/2",
+                    "quote": "\"evidence\": [{\"kind\": \"SELF_REPORTED\", \"refs\": [\"CUA-synthetic-task\"], \"notes\": \"固定合成同仁回報\"}]",
+                    "start": 196,
+                    "end": 288,
+                    "source_digest": "ea0bcfb1ebfd5831d95b6cecdcc3b4b3e81c9687153d3a3a0798196fdd00e687"
+                  }
+                ]
+              }
+            ],
+            "unknowns": [
+              "無法確認兩筆已匹配知識是否適用於個人原問題。",
+              "無法確認實作結果、使用時間與驗證時間。",
+              "IMPLEMENTATION_EVIDENCE_NOT_VERIFIED",
+              "ORIGINAL_PROBLEM_NOT_PROVIDED",
+              "PERSONAL_FINAL_ANSWER_NOT_PROVIDED"
+            ],
+            "reply_id": "56254af0-ed89-42e7-b00b-8e908803c800",
+            "reported_outcome": "SOLVED",
+            "implementation_result": "UNKNOWN",
+            "result_basis": "REPORTED",
+            "original_problem": "NOT_PROVIDED",
+            "personal_final_answer": "NOT_PROVIDED"
+          },
+          "error": null,
+          "model_metadata": {
+            "usage": {
+              "input_tokens": 16279,
+              "cached_input_tokens": 0,
+              "output_tokens": 515
+            },
+            "raw_usage": {
+              "input_tokens": 16279,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 515,
+              "reasoning_output_tokens": 135
+            },
+            "response_id": "01a2a27d-50b0-7540-8508-7ac35818bf82:item_1",
+            "response_id_source": "codex_runtime_thread_item",
+            "response_model": "gpt-5.6-luna",
+            "response_model_source": "requested_config",
+            "runtime_warning_count": 1,
+            "runtime_warnings": [
+              {
+                "id": "item_0",
+                "category": "UNKNOWN"
+              }
+            ],
+            "transport": "codex_cli",
+            "model_calls": 1,
+            "api_calls": 0,
+            "cleanup_status": "CONFIRMED",
+            "process_reap_status": "REAPED",
+            "output_token_limit_enforcement": "prompt_only",
+            "requested_max_output_tokens": 4096
+          },
+          "source_current_at_save": true,
+          "current_at_save": true
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "status": "PASS_BROWSER_OBSERVED",
+  "same_store": true,
+  "query_id": "83e9123c-0bc3-4106-9a33-5c4623191b12",
+  "task": "公司查用整合驗收",
+  "source_version": "v2",
+  "pending_before": 3,
+  "pending_after": 2,
+  "completed_after": 1,
+  "outcome": "已解決／同仁回報",
+  "evidence": "證據未核對",
+  "console_errors_warnings": [],
+  "screenshot": "對話工具中已輸出，未另存本機檔",
+  "additional_http_readback": "沙箱拒絕本機socket，未取得；不以此替代已觀察的UI結果",
+  "cleanup": "具名程序7816退出0；finally清除測試Store與服務"
+}

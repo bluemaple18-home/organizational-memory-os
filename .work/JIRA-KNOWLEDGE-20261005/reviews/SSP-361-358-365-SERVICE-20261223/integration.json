@@ -1,0 +1,150 @@
+{
+  "status": "PASS",
+  "data": "FIXED_SYNTHETIC_ONLY",
+  "identity_provider": "CUA_FIXTURE",
+  "physical_clients": "同一台機器兩個獨立TCP請求，非兩台實體電腦",
+  "model_calls": 1,
+  "capacity": {
+    "device": 16777234,
+    "total_bytes": 494384795648,
+    "free_bytes": 57318830080,
+    "reserve_bytes": 49438479564,
+    "projected_bytes": 100663296,
+    "store_bytes": 23727
+  },
+  "tls_nic_matrix": [
+    {
+      "identity": "cua-rd",
+      "returned": [
+        "common",
+        "rd"
+      ],
+      "unauthorized_body": false
+    },
+    {
+      "identity": "cua-finance",
+      "returned": [
+        "common",
+        "finance"
+      ],
+      "unauthorized_body": false
+    },
+    {
+      "identity": "cua-empty",
+      "returned": [],
+      "unauthorized_body": false
+    }
+  ],
+  "model_event": {
+    "attempt_id": "service-fixed-synthetic-model-1",
+    "query_id": "cc8218da-addb-4da3-82a7-98190387c3a8",
+    "input_revision": 2,
+    "input_digest": "bc31284807b73199582f69f1c7e2b039186d021b682949e94be4e8d2cd4aab0f",
+    "request_digest": "87c547648b52cf6e8086f532190f1c0b637c5af93311241ed382032bee891759",
+    "model": "gpt-5.6-luna",
+    "started_at": "2026-12-23T10:40:50.371040+00:00",
+    "finished_at": "2026-12-23T10:41:06.050497+00:00",
+    "result": {
+      "query_id": "cc8218da-addb-4da3-82a7-98190387c3a8",
+      "revision": 2,
+      "findings": [
+        {
+          "kind": "UNKNOWN",
+          "summary": "缺少個人原問題與最終答案，無法判定查詢是否適用、是否解決或是否存在漏檢。",
+          "next_step": "補齊個人原問題與最終答案後重新比對。",
+          "evidence": [
+            {
+              "ref": "report/cc8218da-addb-4da3-82a7-98190387c3a8/2",
+              "quote": "\"original_problem\": null, \"personal_final_answer\": null",
+              "start": 355,
+              "end": 410,
+              "source_digest": "ea0bcfb1ebfd5831d95b6cecdcc3b4b3e81c9687153d3a3a0798196fdd00e687"
+            }
+          ]
+        },
+        {
+          "kind": "REPORTED_UNRESOLVED",
+          "summary": "SOLVED僅為同仁回報，實作結果仍未知，不能確認已成功。",
+          "next_step": "取得獨立實測結果或可核驗產物以確認實作是否成功。",
+          "evidence": [
+            {
+              "ref": "report/cc8218da-addb-4da3-82a7-98190387c3a8/2",
+              "quote": "固定合成驗收，尚未獨立驗證實作結果。",
+              "start": 155,
+              "end": 173,
+              "source_digest": "ea0bcfb1ebfd5831d95b6cecdcc3b4b3e81c9687153d3a3a0798196fdd00e687"
+            },
+            {
+              "ref": "report/cc8218da-addb-4da3-82a7-98190387c3a8/2",
+              "quote": "\"evidence\": [{\"kind\": \"SELF_REPORTED\", \"refs\": [\"CUA-synthetic-task\"], \"notes\": \"固定合成同仁回報\"}]",
+              "start": 196,
+              "end": 288,
+              "source_digest": "ea0bcfb1ebfd5831d95b6cecdcc3b4b3e81c9687153d3a3a0798196fdd00e687"
+            }
+          ]
+        }
+      ],
+      "unknowns": [
+        "無法確認兩筆已匹配知識是否適用於個人原問題。",
+        "無法確認實作結果、使用時間與驗證時間。",
+        "IMPLEMENTATION_EVIDENCE_NOT_VERIFIED",
+        "ORIGINAL_PROBLEM_NOT_PROVIDED",
+        "PERSONAL_FINAL_ANSWER_NOT_PROVIDED"
+      ],
+      "reply_id": "56254af0-ed89-42e7-b00b-8e908803c800",
+      "reported_outcome": "SOLVED",
+      "implementation_result": "UNKNOWN",
+      "result_basis": "REPORTED",
+      "original_problem": "NOT_PROVIDED",
+      "personal_final_answer": "NOT_PROVIDED"
+    },
+    "error": null,
+    "model_metadata": {
+      "usage": {
+        "input_tokens": 16279,
+        "cached_input_tokens": 0,
+        "output_tokens": 515
+      },
+      "raw_usage": {
+        "input_tokens": 16279,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 515,
+        "reasoning_output_tokens": 135
+      },
+      "response_id": "01a2a27d-50b0-7540-8508-7ac35818bf82:item_1",
+      "response_id_source": "codex_runtime_thread_item",
+      "response_model": "gpt-5.6-luna",
+      "response_model_source": "requested_config",
+      "runtime_warning_count": 1,
+      "runtime_warnings": [
+        {
+          "id": "item_0",
+          "category": "UNKNOWN"
+        }
+      ],
+      "transport": "codex_cli",
+      "model_calls": 1,
+      "api_calls": 0,
+      "cleanup_status": "CONFIRMED",
+      "process_reap_status": "REAPED",
+      "output_token_limit_enforcement": "prompt_only",
+      "requested_max_output_tokens": 4096
+    },
+    "source_current_at_save": true,
+    "current_at_save": true
+  },
+  "query_id": "cc8218da-addb-4da3-82a7-98190387c3a8",
+  "reply_id": "56254af0-ed89-42e7-b00b-8e908803c800",
+  "restart_same_query_receipt": true,
+  "restart_same_report_receipt": true,
+  "restart_same_model_event": true,
+  "model_replay_calls": 0,
+  "revoked_reference_status": 404,
+  "restored_reference_status": 200,
+  "restart_bytes_unchanged": true,
+  "source_version": "原查詢精確核准版本",
+  "store_sha256": "850b89cf30fca2cbb654bb9e9d8d50504dca0afdc50b15150942d1b8b970482b",
+  "elapsed_seconds": 17.791,
+  "waited_child_peak_rss": 138379264
+}
